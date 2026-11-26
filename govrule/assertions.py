@@ -19,9 +19,10 @@ from .astnodes import Call, Rule, Str, StructuredAssert
 from .diagnostics import Diagnostic, DiagnosticError
 from .evaluator import RuleResult
 from .facts import Item, Repo, extract_files, extract_md_links
+from .mdparse import first_mismatch, parse as parse_md
 from .values import Verdict
 
-SUPPORTED = {"bijection"}
+SUPPORTED = {"bijection", "paired_shape"}
 EXTRACTOR_ARITY = {"files": 1, "md-links": 0}
 
 
@@ -46,6 +47,9 @@ def evaluate(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
     if a.name not in SUPPORTED:
         raise DiagnosticError(Diagnostic("E-TYPE-ASSERT", "<rule>", rule.line, 1,
                                          f"未知的结构化断言 {a.name}", " / ".join(SUPPORTED), a.name))
+    if a.name == "paired_shape":
+        return _paired_shape(rule, repo, scope_files)
+
     if len(a.args) != 2:
         raise DiagnosticError(Diagnostic("E-TYPE-ASSERT", "<rule>", rule.line, 1,
                                          "bijection 需要两个参数", "bijection(left, right)", str(len(a.args))))
@@ -80,3 +84,49 @@ def evaluate(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
 
     verdict = Verdict.FAIL if findings else Verdict.PASS
     return RuleResult(rule.rule_id, verdict, scanned, findings=findings, matched=len(findings))
+
+
+DEFAULT_KEYS = ("headings", "list_count", "markers")
+
+
+def _paired_shape(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
+    """双语配对文档的结构形状比较。
+
+    配对规则：`foo.md` ⇄ `foo<suffix>`（默认 `.en.md`）。选后缀而不是目录，
+    是因为本仓与多数双语文档仓都按后缀放，且不用改目录结构（依据见 CST 调研笔记）。
+    """
+    suffix = ".en.md"
+    a = rule.assertion
+    assert isinstance(a, StructuredAssert)
+    if a.args:
+        from .astnodes import Str as _S
+        if isinstance(a.args[0], _S):
+            suffix = a.args[0].value
+
+    pairs: list[tuple[str, str]] = []
+    for rel in scope_files:
+        if rel.endswith(suffix):
+            continue
+        mate = rel[:-3] + suffix
+        if mate in scope_files:
+            pairs.append((rel, mate))
+
+    if not pairs:
+        return RuleResult(rule.rule_id, Verdict.UNKNOWN, len(scope_files),
+                          note=f"没有找到 {suffix} 配对；判不了不等于形状一致")
+
+    findings: list[Diagnostic] = []
+    for base, mate in pairs:
+        tb, tm = repo.read(base), repo.read(mate)
+        if tb is None or tm is None:
+            continue
+        i, probe, want, got = first_mismatch(parse_md(tb), parse_md(tm), DEFAULT_KEYS)
+        if i < 0 or probe is None:
+            continue
+        findings.append(Diagnostic(
+            "F-SHAPE-MISMATCH", base, probe.line, probe.col,
+            f"第 {i + 1} 个结构块与 {mate} 不一致",
+            expected=want, found=got))
+
+    verdict = Verdict.FAIL if findings else Verdict.PASS
+    return RuleResult(rule.rule_id, verdict, len(pairs), findings=findings, matched=len(findings))

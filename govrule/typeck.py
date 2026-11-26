@@ -156,8 +156,10 @@ def check(rule: Rule) -> list[Diagnostic]:
 
     a = rule.assertion
     if isinstance(a, StructuredAssert):
-        if a.name not in {"bijection"}:
+        if a.name not in {"bijection", "paired_shape"}:
             out.append(_err("E-TYPE-ASSERT", rule.line, f"未知的结构化断言 {a.name}", "bijection", a.name))
+        if a.name == "paired_shape":
+            return out
         for arg in a.args:
             if not isinstance(arg, Call) or arg.name not in {"files", "md-links"}:
                 got = arg.name if isinstance(arg, Call) else type(arg).__name__

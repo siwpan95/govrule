@@ -340,3 +340,73 @@ class TestBijection(unittest.TestCase):
         root = self._repo({"docs/INDEX.md": "[A](a.md)\n[A2](a.md)\n", "docs/a.md": "x\n"})
         r = self._run(root)
         self.assertIn("F-BIJ-DUP", {f.code for f in r.findings})
+
+
+class TestMdParse(unittest.TestCase):
+    def test_structure_signature(self):
+        from govrule import mdparse
+        md = "# T\n\n- a\n- b\n\n1. x\n2. y\n3. z\n\n```\n- not a list\n```\n"
+        sig = mdparse.shape(mdparse.parse(md))
+        self.assertEqual(sig, ["h1", "ul[2]", "ol[3](1,2,3)", "fence"])
+
+    def test_fence_content_is_not_list(self):
+        from govrule import mdparse
+        sig = mdparse.shape(mdparse.parse("```\n- a\n- b\n```\n"))
+        self.assertEqual(sig, ["fence"])
+
+    def test_chinese_columns_are_char_based(self):
+        from govrule import mdparse
+        blocks = mdparse.parse("  中文标题\n")
+        self.assertEqual(blocks[0].col, 3)     # 字符列，不是字节列
+
+
+class TestPairedShape(unittest.TestCase):
+    def _repo(self, files):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        for rel, text in files.items():
+            p = root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text, encoding="utf-8")
+        return root
+
+    def _run(self, root):
+        rule = parse(
+            'rule t.shape\ncode F-SHAPE-MISMATCH\nscope repo "docs/**/*.md"\n'
+            'assert paired_shape(".en.md")\nseverity blocking\napplies platforms=[nt]\n', "t.rule")[0]
+        return evaluate(rule, Repo(root))
+
+    def test_matching_shapes_pass(self):
+        root = self._repo({
+            "docs/a.md": "# 标题\n\n- 一\n- 二\n",
+            "docs/a.en.md": "# Title\n\n- one\n- two\n",
+        })
+        r = self._run(root)
+        self.assertIs(r.verdict, Verdict.PASS, [f.render() for f in r.findings])
+
+    def test_list_count_mismatch_fails(self):
+        root = self._repo({
+            "docs/a.md": "# 标题\n\n- 一\n- 二\n- 三\n",
+            "docs/a.en.md": "# Title\n\n- one\n- two\n",
+        })
+        r = self._run(root)
+        self.assertIs(r.verdict, Verdict.FAIL)
+        f = r.findings[0]
+        self.assertEqual(f.code, "F-SHAPE-MISMATCH")
+        self.assertIn("ul", f.expected + f.found)
+
+    def test_marker_sequence_mismatch_fails(self):
+        root = self._repo({
+            "docs/a.md": "1. 一\n2. 二\n",
+            "docs/a.en.md": "1. one\n3. two\n",
+        })
+        r = self._run(root)
+        self.assertIs(r.verdict, Verdict.FAIL)
+        self.assertIn("1,2", r.findings[0].expected)
+        self.assertIn("1,3", r.findings[0].found)
+
+    def test_no_pairs_is_unknown(self):
+        root = self._repo({"docs/a.md": "# 标题\n"})
+        r = self._run(root)
+        self.assertIs(r.verdict, Verdict.UNKNOWN)
