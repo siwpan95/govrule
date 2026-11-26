@@ -36,7 +36,11 @@ combine(a, b) 取最坏（Fail > Unknown > Skip > Pass）
 ## 快速开始
 
 ```bash
-python -m govrule run --rules rules --root G:/repos/allin-governance
+govrule check --rules rules                    # 静态检查：规则本身写对了吗
+govrule run --rules rules --root G:/repos/allin-governance
+govrule run --rules rules --root . --format sarif   # 给编辑器/扫描平台
+govrule shadow --rules rules --root . \        # 影子运行：只观察不掌权
+        --reference-cmd "python gates/g01_paths.py --root ."         --ledger shadow.jsonl --require 20
 python -m govrule list --rules rules
 python -m govrule baseline-write --rules rules --root . --out baseline.txt --reason "冻结存量"
 python -m govrule run --rules rules --root . --baseline baseline.txt
@@ -79,11 +83,24 @@ exempt  doc     when matches(path, /\.(md|html?)$/i) severity warn
 
 绑定：`line`（当前行文本）、`path`（相对路径）、`line.span`、`line.size`、`line.name`。
 
+## 三道闸门
+
+| 阶段 | 命令 | 作用 |
+|---|---|---|
+| 写规则时 | `govrule check` | 类型/契约错误在提交前暴露（域、名、型、码） |
+| 跑规则时 | `govrule run` | 四值判定 + 证据 + 退出码（0/1/2/3） |
+| 换实现时 | `govrule shadow` | 与参照实现比 `(path,line)` 与退出码，台账满 N 次零分歧才允许切换 |
+
+`shadow` 的判据是 **同一份规则摘要 + 最近 N 次零分歧**：改了规则，旧账不算数——
+否则可以靠不断放宽规则把分歧清零。
+
 ## 边界（不要误用）
 
 - **不是通用策略引擎**：没有 Datalog、没有 join、没有跨文档聚合。
 - **不做语义分析**：`text-lines` 是文本层，不建 AST。
 - **`is-dead` 是本机视角**：在 A 机上判「死」的路径，在 B 机上可能存在。
+- **还没有 CST / join / 结构化断言**：`same_shape`、`bijection` 只有设计位，未实现。
+- **SARIF 只覆盖 finding**，不覆盖「规则本身有类型错误」（那走 `check --json`）。
 - **未声明 scope = 不可判定**，不是「全部」。
 
 ## 许可
