@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
-LIST_ITEM = re.compile(r"^(\s*)([-*+]|(\d{1,9})[.)])\s+")
+LIST_ITEM = re.compile(r"^(\s*)([-*+]|(\d{1,9})([.)]))\s+")
 
 BLOCK_KINDS = {"heading", "list", "fence", "paragraph"}
 
@@ -30,6 +30,7 @@ class Block:
     col: int                  # 1-based 字符列
     level: int = 0            # heading 的 # 数
     ordered: bool = False
+    delim: str = ""           # 列表分隔符：`.` / `)`（有序）或 `-` / `*` / `+`（无序）
     start: int = 0            # 有序列表首项编号
     markers: list[str] = field(default_factory=list)   # 有序列表逐项编号（原样字符串）
     items: int = 0            # 列表项数
@@ -42,9 +43,17 @@ class Block:
             parts.append("h" if "headings" not in keys else f"h{self.level}")
         elif self.kind == "list":
             mark = "ol" if self.ordered else "ul"
+            # 分隔符是**结构**：CommonMark「换分隔符即新列表」（§5.2）
+            if "delim" in keys:
+                mark += self.delim
             if "list_count" in keys:
                 mark += f"[{self.items}]"
-            if self.ordered and "markers" in keys:
+            # 首项 start 是结构：CommonMark 只用它决定 <ol start="N">
+            if "start" in keys and self.ordered:
+                mark += f"@{self.start}"
+            # 编号不是结构：规范明说 subsequent numbers are disregarded；
+            # 判它等于判「本项目约定」，必须显式开启（MD029 的 style 同理）。
+            if "markers" in keys and self.ordered:
                 mark += "(" + ",".join(self.markers) + ")"
             parts.append(mark)
         else:
@@ -83,17 +92,19 @@ def parse(text: str) -> list[Block]:
 
         m_l = LIST_ITEM.match(line)
         if m_l:
-            indent = len(m_l.group(1).expandtabs(4))
-            marker = m_l.group(2)
+            prefix = m_l.group(1).expandtabs(4)
+            indent = len(prefix)
             ordered = m_l.group(3) is not None
-            # 同一列表：同级 + 同类；缩进变化或有序/无序切换视为新列表
-            if cur_list and cur_list.level == indent and cur_list.ordered == ordered:
+            delim = m_l.group(4) if ordered else m_l.group(2)
+            # 同一列表：同级 + 同类 + **同分隔符**（换分隔符即新列表，CommonMark §5.2）
+            if cur_list and cur_list.level == indent and cur_list.ordered == ordered                     and cur_list.delim == delim:
                 cur_list.items += 1
                 # 只记编号本身，不记分隔符（`1.` 与 `1)` 是排版风格，不是形状）
                 cur_list.markers.append(m_l.group(3) if ordered else "-")
             else:
-                cur_list = Block("list", lineno, indent + 1, ordered=ordered,
+                cur_list = Block("list", lineno, _u16_col(prefix) , ordered=ordered,
                                  start=int(m_l.group(3)) if ordered else 0,
+                                 delim=delim,
                                  markers=[m_l.group(3) if ordered else "-"], items=1,
                                  level=indent)
                 blocks.append(cur_list)
@@ -111,10 +122,22 @@ def parse(text: str) -> list[Block]:
 
 
 def _col(line: str) -> int:
-    return len(line) - len(line.lstrip()) + 1
+    """1-based **UTF-16 code unit** 列号（与 LSP / unist 对齐）。
+
+    不用 Python 的字符下标：BMP 内两者相同，emoji 等星平面字符会差 1，
+    而 M3 要接 LSP，现在就用同一套坐标能省一次全量迁移。
+    """
+    return _u16_col(line[: len(line) - len(line.lstrip())])
 
 
-def shape(blocks: list[Block], keys: tuple[str, ...] = ("headings", "list_count", "markers")) -> list[str]:
+def _u16_col(prefix: str) -> int:
+    return len(prefix.encode("utf-16-le")) // 2 + 1
+
+
+DEFAULT_KEYS = ("headings", "list_count", "delim", "start")
+
+
+def shape(blocks: list[Block], keys: tuple[str, ...] = DEFAULT_KEYS) -> list[str]:
     """整篇文档的结构签名序列（逐块，保序）。"""
     return [b.signature(keys) for b in blocks]
 

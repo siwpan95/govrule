@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## 0.4.1 —— 2026-11-27
+
+**纠正 0.4.0 的一处判据错误**（由 CST 调研核实后改，见 `docs/记录/2026-11-27-CST调研笔记.md`）。
+
+- **编号连续性不再是默认判据**。CommonMark 明说 "The numbers of subsequent list items are
+  disregarded" —— `1,1,1` 与 `1,2,3` 在规范里是同一棵树。把它当结构，等于把
+  **本项目的排版约定**冒充成规范。现在默认关闭，需要时显式传 `"numbering"`。
+- **分隔符成为结构判据**。规范："Changing the bullet or ordered list delimiter starts a new
+  list." —— `1.` 后接 `1)` 会裂成两个列表，0.4.0 之前把它们并成一个，是错的。
+- **首项 `start` 纳入签名**（`ol.[2]@3` 表示 2 项、首项编号 3）。
+- **列号改为 UTF-16 code unit（1-based）**。0.4.0 用的是码点，BMP 内相同，
+  emoji 等星平面字符会与 LSP / unist 差 1；现在直接对齐，省一次全量迁移。
+
+42 个测试（新增/改写 4 例）。
+
 ## 0.4.0 —— 2026-11-27
 
 ### 新增

@@ -347,7 +347,7 @@ class TestMdParse(unittest.TestCase):
         from govrule import mdparse
         md = "# T\n\n- a\n- b\n\n1. x\n2. y\n3. z\n\n```\n- not a list\n```\n"
         sig = mdparse.shape(mdparse.parse(md))
-        self.assertEqual(sig, ["h1", "ul[2]", "ol[3](1,2,3)", "fence"])
+        self.assertEqual(sig, ["h1", "ul-[2]", "ol.[3]@1", "fence"])
 
     def test_fence_content_is_not_list(self):
         from govrule import mdparse
@@ -397,11 +397,17 @@ class TestPairedShape(unittest.TestCase):
         self.assertIn("ul", f.expected + f.found)
 
     def test_marker_sequence_mismatch_fails(self):
+        """编号默认不判；显式开启 "numbering" 后才判连续（本项目约定，非规范）。"""
         root = self._repo({
             "docs/a.md": "1. 一\n2. 二\n",
             "docs/a.en.md": "1. one\n3. two\n",
         })
-        r = self._run(root)
+        self.assertIs(self._run(root).verdict, Verdict.PASS)
+        rule = parse(
+            'rule t.shape\ncode F-SHAPE-MISMATCH\nscope repo "docs/**/*.md"\n'
+            'assert paired_shape(".en.md", "numbering")\nseverity blocking\napplies platforms=[nt]\n',
+            "t.rule")[0]
+        r = evaluate(rule, Repo(root))
         self.assertIs(r.verdict, Verdict.FAIL)
         self.assertIn("1,2", r.findings[0].expected)
         self.assertIn("1,3", r.findings[0].found)

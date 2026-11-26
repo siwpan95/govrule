@@ -19,7 +19,7 @@ from .astnodes import Call, Rule, Str, StructuredAssert
 from .diagnostics import Diagnostic, DiagnosticError
 from .evaluator import RuleResult
 from .facts import Item, Repo, extract_files, extract_md_links
-from .mdparse import first_mismatch, parse as parse_md
+from .mdparse import DEFAULT_KEYS, first_mismatch, parse as parse_md
 from .values import Verdict
 
 SUPPORTED = {"bijection", "paired_shape"}
@@ -86,9 +86,6 @@ def evaluate(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
     return RuleResult(rule.rule_id, verdict, scanned, findings=findings, matched=len(findings))
 
 
-DEFAULT_KEYS = ("headings", "list_count", "markers")
-
-
 def _paired_shape(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
     """双语配对文档的结构形状比较。
 
@@ -98,10 +95,13 @@ def _paired_shape(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
     suffix = ".en.md"
     a = rule.assertion
     assert isinstance(a, StructuredAssert)
+    keys = DEFAULT_KEYS
     if a.args:
         from .astnodes import Str as _S
         if isinstance(a.args[0], _S):
             suffix = a.args[0].value
+        if len(a.args) > 1 and isinstance(a.args[1], _S) and a.args[1].value == "numbering":
+            keys = DEFAULT_KEYS + ("markers",)
 
     pairs: list[tuple[str, str]] = []
     for rel in scope_files:
@@ -120,7 +120,7 @@ def _paired_shape(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
         tb, tm = repo.read(base), repo.read(mate)
         if tb is None or tm is None:
             continue
-        i, probe, want, got = first_mismatch(parse_md(tb), parse_md(tm), DEFAULT_KEYS)
+        i, probe, want, got = first_mismatch(parse_md(tb), parse_md(tm), keys)
         if i < 0 or probe is None:
             continue
         findings.append(Diagnostic(
