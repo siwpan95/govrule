@@ -26,7 +26,7 @@ SUPPORTED = {"bijection", "paired_shape", "all_resolve", "all_match",
              "command_ok", "command_fails",
              "python_ok", "imports_resolve",
              "yaml_ok", "expiry_ok",
-             "yaml_fields", "yaml_expiry"}
+             "yaml_fields", "yaml_expiry", "yaml_expect"}
 EXTRACTOR_ARITY = {"files": 1, "md-links": 0}
 
 
@@ -63,6 +63,8 @@ def evaluate(rule: Rule, repo: Repo, scope_files: list[str], allow_exec: bool = 
         return _yaml_ok(rule, repo, scope_files)
     if a.name == "expiry_ok":
         return _expiry_ok(rule, repo)
+    if a.name == "yaml_expect":
+        return _yaml_expect(rule, repo)
     if a.name in {"yaml_fields", "yaml_expiry"}:
         return _ledger(rule, repo)
     if a.name in {"command_ok", "command_fails"}:
@@ -424,3 +426,55 @@ def _ledger(rule: Rule, repo: Repo) -> RuleResult:
                                            f"{label} 已过期（{d}）", expected=f">= {today}", found=raw))
     verdict = Verdict.FAIL if findings else Verdict.PASS
     return RuleResult(rule.rule_id, verdict, len(rows), findings=findings, matched=len(rows))
+
+
+def _yaml_expect(rule: Rule, repo: Repo) -> RuleResult:
+    """按查询取值，并要求**每个**命中值都匹配正则。
+
+    三条硬约定（见 docs/记录/2026-11-27-路径查询调研笔记.md）：
+    - 查不到 → FAIL（前提不成立，多半是查询写错或台账改结构）；
+    - 通配多值 → **全部**满足才算通过（all 语义）；
+    - 值不是标量 → FAIL（把列表/映射当值比，说明查询少了一层）。
+    """
+    import re as _re
+    from .astnodes import Regex as _R
+    from .query import QueryError, select
+    from .yamlite import YamlError, parse_all
+
+    a = rule.assertion
+    assert isinstance(a, StructuredAssert)
+    if len(a.args) != 3 or not isinstance(a.args[0], Str) or not isinstance(a.args[1], Str)             or not isinstance(a.args[2], _R):
+        raise DiagnosticError(Diagnostic("E-TYPE-ASSERT", "<rule>", rule.line, 1,
+                                         "yaml_expect 需要 (路径, 查询, /正则/)",
+                                         'yaml_expect("f.yml", "a.b[0]", /re/)', ""))
+    rel, expr, rx_lit = a.args[0].value, a.args[1].value, a.args[2].pattern
+    text = repo.read(rel)
+    if text is None:
+        return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0, note=f"读不到 {rel}")
+    try:
+        docs = parse_all(text)
+        if len(docs) != 1:
+            return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0,
+                              note=f"{rel} 有 {len(docs)} 个文档；查询只对单文档成立")
+        hits = select(docs[0].data, expr)
+    except (YamlError, QueryError) as e:
+        return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0, note=f"{rel} 无法查询：{e}")
+
+    if not hits:
+        return RuleResult(rule.rule_id, Verdict.FAIL, 1,
+                          findings=[Diagnostic("F-YAML-QUERY", rel, 1, 1,
+                                               f"查询 {expr} 落空", expected="至少命中一个值", found="0 个")])
+
+    rx = _re.compile(rx_lit)
+    findings: list[Diagnostic] = []
+    for idx, hit in enumerate(hits, start=1):
+        if isinstance(hit, (dict, list)):
+            findings.append(Diagnostic("F-YAML-QUERY", rel, 1, 1,
+                                       f"查询 {expr} 的第 {idx} 个命中不是标量",
+                                       expected="标量", found=type(hit).__name__))
+        elif not rx.search(str(hit)):
+            findings.append(Diagnostic("F-YAML-QUERY", rel, 1, 1,
+                                       f"查询 {expr} 的第 {idx} 个取值不符",
+                                       expected=rx_lit, found=str(hit)))
+    verdict = Verdict.FAIL if findings else Verdict.PASS
+    return RuleResult(rule.rule_id, verdict, len(hits), findings=findings, matched=len(hits))

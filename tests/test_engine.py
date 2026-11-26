@@ -710,3 +710,60 @@ class TestYamliteRegressions(unittest.TestCase):
         with self.assertRaises(YamlError) as ctx:
             parse_all("a: 1\nb:\n\t- x\n")
         self.assertEqual(ctx.exception.line, 3)
+
+
+class TestQuery(unittest.TestCase):
+    def test_name_index_wildcard(self):
+        from govrule.query import select
+        data = {"a": {"b": [{"c": 1}, {"c": 2}]}}
+        self.assertEqual(select(data, "a.b[0].c"), [1])
+        self.assertEqual(select(data, "a.b[*].c"), [1, 2])
+
+    def test_missing_returns_empty_not_none(self):
+        from govrule.query import select
+        self.assertEqual(select({"a": 1}, "b"), [])
+        self.assertEqual(select({"a": [1]}, "a[5]"), [])
+
+    def test_recursive_descent_rejected(self):
+        from govrule.query import QueryError, parse
+        with self.assertRaises(QueryError):
+            parse("a..b")
+
+
+class TestYamlExpect(unittest.TestCase):
+    def _repo(self, text):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "f.yml").write_text(text, encoding="utf-8")
+        return root
+
+    def _rule(self, expr, regex):
+        return parse("\n".join([
+            "rule t.q", "code F-YAML-QUERY", 'scope repo "f.yml"',
+            f'assert yaml_expect("f.yml", "{expr}", /{regex}/)',
+            "severity blocking", "applies platforms=[nt]", "",
+        ]), "t")[0]
+
+    def test_pass_and_mismatch(self):
+        root = self._repo("a:\n  b: preset-allin\n")
+        self.assertIs(evaluate(self._rule("a.b", "^preset-allin$"), Repo(root)).verdict, Verdict.PASS)
+        r = evaluate(self._rule("a.b", "^other$"), Repo(root))
+        self.assertIs(r.verdict, Verdict.FAIL)
+        self.assertIn("preset-allin", r.findings[0].found)
+
+    def test_empty_query_fails_loud(self):
+        root = self._repo("a: 1\n")
+        r = evaluate(self._rule("a.b.c", ".+"), Repo(root))
+        self.assertIs(r.verdict, Verdict.FAIL)
+        self.assertIn("落空", r.findings[0].message)
+
+    def test_wildcard_requires_all(self):
+        root = self._repo("xs:\n  - id: ok\n  - id: BAD ID\n")
+        r = evaluate(self._rule("xs[*].id", "^[a-z-]+$"), Repo(root))
+        self.assertIs(r.verdict, Verdict.FAIL)
+        self.assertEqual(len(r.findings), 1)
+
+    def test_multi_document_is_unknown(self):
+        root = self._repo("a: 1\n---\na: 2\n")
+        self.assertIs(evaluate(self._rule("a", ".+"), Repo(root)).verdict, Verdict.UNKNOWN)

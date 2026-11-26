@@ -160,7 +160,8 @@ def check(rule: Rule) -> list[Diagnostic]:
                           "command_ok", "command_fails",
                           "python_ok", "imports_resolve",
                           "yaml_ok", "expiry_ok",
-                          "yaml_fields", "yaml_expiry"}:
+                          "yaml_fields", "yaml_expiry",
+                          "yaml_expect"}:
             out.append(_err("E-TYPE-ASSERT", rule.line, f"未知的结构化断言 {a.name}", "bijection", a.name))
         if a.name == "paired_shape":
             return out
@@ -168,6 +169,13 @@ def check(rule: Rule) -> list[Diagnostic]:
             if a.args:
                 out.append(_err("E-TYPE-ASSERT", rule.line, f"{a.name} 不接受参数",
                                 "无参数", str(len(a.args))))
+            return out
+        if a.name == "yaml_expect":
+            ok = (len(a.args) == 3 and isinstance(a.args[0], Str)
+                  and isinstance(a.args[1], Str) and isinstance(a.args[2], Regex))
+            if not ok:
+                out.append(_err("E-TYPE-ASSERT", rule.line, "yaml_expect 需要 (字符串, 字符串, 正则)",
+                                'yaml_expect("f.yml", "a.b[0]", /re/)', str(len(a.args))))
             return out
         if a.name in {"yaml_fields", "yaml_expiry"}:
             if len(a.args) != 3 or not all(isinstance(x, Str) for x in a.args):

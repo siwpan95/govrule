@@ -1,0 +1,18 @@
+# g14 的结构面（不是与 bundle 的逐字一致性——那需要文本比对，属另一层）
+# 目标：preset 的骨架字段必须存在且形状正确；插件的 id 必须是合法标识符。
+
+rule g14.preset-id
+code    F-YAML-QUERY
+scope   repo "preset/allin/allin.patch.yml"
+select  each file
+assert  yaml_expect("preset/allin/allin.patch.yml", "[0].insert[0].id", /^preset-allin$/)
+severity blocking
+applies platforms=[nt, posix]
+
+rule g14.preset-plugin-ids
+code    F-YAML-QUERY
+scope   repo "preset/allin/allin.patch.yml"
+select  each file
+assert  yaml_expect("preset/allin/allin.patch.yml", "[0].insert[0].config.plugins[*].id", /^[a-z0-9][a-z0-9@.\/-]*[a-z0-9]$/)
+severity blocking
+applies platforms=[nt, posix]
