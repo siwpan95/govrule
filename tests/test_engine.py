@@ -579,3 +579,87 @@ class TestPythonEncoding(unittest.TestCase):
         from govrule.pyast import scan
         raw = b"# -*- coding: not-a-codec -*-\nx = 1\n"
         self.assertTrue(scan(raw, "bad.py").encoding_error)
+
+
+class TestYamlite(unittest.TestCase):
+    def test_block_map_and_seq(self):
+        from govrule.yamlite import parse_all
+        doc = parse_all("a: 1\nb:\n  - x\n  - y: 2\n")[0].data
+        self.assertEqual(doc, {"a": 1, "b": ["x", {"y": 2}]})
+
+    def test_flow_and_quotes(self):
+        from govrule.yamlite import parse_all
+        doc = parse_all('a: [1, "two", {k: v}]\nb: "x\ty"\n')[0].data
+        self.assertEqual(doc["a"], [1, "two", {"k": "v"}])
+        self.assertEqual(doc["b"], "x\ty")
+
+    def test_block_scalar_folded_and_literal(self):
+        from govrule.yamlite import parse_all
+        doc = parse_all("a: |\n  l1\n  l2\nb: >-\n  p1\n  p2\n")[0].data
+        self.assertEqual(doc["a"], "l1\nl2\n")
+        self.assertEqual(doc["b"], "p1 p2")
+
+    def test_multi_line_plain_scalar(self):
+        from govrule.yamlite import parse_all
+        doc = parse_all("a: 第一行\n  续行\nb: 2\n")[0].data
+        self.assertEqual(doc["a"], "第一行 续行")
+        self.assertEqual(doc["b"], 2)
+
+    def test_multi_document(self):
+        from govrule.yamlite import parse_all
+        docs = parse_all("---\na: 1\n---\na: 2\n")
+        self.assertEqual([d.data["a"] for d in docs], [1, 2])
+
+    def test_bom_and_comments(self):
+        from govrule.yamlite import parse_all
+        doc = parse_all("\ufeff# 注释\na: 1  # 尾注\n")[0].data
+        self.assertEqual(doc, {"a": 1})
+
+    def test_tab_indent_rejected(self):
+        from govrule.yamlite import YamlError, parse_all
+        with self.assertRaises(YamlError):
+            parse_all("a:\n\t- x\n")
+
+    def test_unsupported_anchor_rejected(self):
+        from govrule.yamlite import YamlError, parse_all
+        with self.assertRaises(YamlError):
+            parse_all("a: &anchor 1\nb: *anchor\n")
+
+
+class TestLedgerAssert(unittest.TestCase):
+    def _repo(self, files):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        for rel, text in files.items():
+            p = root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text, encoding="utf-8")
+        return root
+
+    def test_missing_field_detected(self):
+        root = self._repo({"f.yml": "exceptions:\n  - id: EX-1\n    kind: k\n"})
+        rule = parse('rule t\ncode F-LEDGER-FIELD\nscope repo "f.yml"\n'
+                     'assert yaml_fields("f.yml", "exceptions", "id,kind,expires")\n'
+                     'severity blocking\napplies platforms=[nt]\n', "t")[0]
+        r = evaluate(rule, Repo(root))
+        self.assertIs(r.verdict, Verdict.FAIL)
+        self.assertIn("expires", r.findings[0].found)
+
+    def test_expired_vs_closed(self):
+        root = self._repo({"f.yml": "exceptions:\n  - id: A\n    expires: 2000-01-01\n"
+                                   "  - id: B\n    expires: 2000-01-01\n    status: closed\n"})
+        rule = parse('rule t\ncode F-EXPIRED\nscope repo "f.yml"\n'
+                     'assert yaml_expiry("f.yml", "exceptions", "expires")\n'
+                     'severity blocking\napplies platforms=[nt]\n', "t")[0]
+        r = evaluate(rule, Repo(root))
+        self.assertIs(r.verdict, Verdict.FAIL)
+        self.assertEqual(len(r.findings), 1)          # 只有 A 过期，closed 的 B 跳过
+        self.assertIn("A", r.findings[0].message)
+
+    def test_ledger_zero_rows_is_unknown(self):
+        root = self._repo({"f.yml": "exceptions: []\n"})
+        rule = parse('rule t\ncode F-EXPIRED\nscope repo "f.yml"\n'
+                     'assert yaml_expiry("f.yml", "exceptions", "expires")\n'
+                     'severity blocking\napplies platforms=[nt]\n', "t")[0]
+        self.assertIs(evaluate(rule, Repo(root)).verdict, Verdict.UNKNOWN)

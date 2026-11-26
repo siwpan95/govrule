@@ -53,6 +53,7 @@ class Item:
     text: str
     size: int = 0
     name: str = ""
+    data: dict = field(default_factory=dict)   # 结构化抽取（YAML/CSV）携带的列
 
 
 @dataclass

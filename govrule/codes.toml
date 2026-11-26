@@ -128,6 +128,30 @@ kind = "finding"
 severity = "error"
 since = "0.2.0"
 
+[codes.F-YAML-BAD]
+title = "台账无法解析（YAML 子集之外或格式错误）"
+kind = "finding"
+severity = "error"
+since = "0.8.0"
+
+[codes.F-LEDGER-FIELD]
+title = "台账条目缺必填字段"
+kind = "finding"
+severity = "error"
+since = "0.8.0"
+
+[codes.F-EXPIRED]
+title = "台账条目已过期（日期早于今天）"
+kind = "finding"
+severity = "error"
+since = "0.8.0"
+
+[codes.F-BAD-DATE]
+title = "台账日期字段缺失或无法解析"
+kind = "finding"
+severity = "error"
+since = "0.8.0"
+
 [codes.F-PY-SYNTAX]
 title = "Python 源码无法解析"
 kind = "finding"

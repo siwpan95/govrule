@@ -1,0 +1,10 @@
+# 全仓 YAML 必须落在本解析器子集内（对 allin 仓根跑）
+# 目的不是证明解析器万能，而是把「读不懂」变成可计数的数字。
+
+rule yaml.subset
+code    F-YAML-BAD
+scope   repo "**/*.yaml" exclude ["**/.venv*/**", "**/node_modules/**", "**/build/**", "**/packages/**"]
+select  each file
+assert  yaml_ok()
+severity blocking
+applies platforms=[nt, posix]

@@ -1,0 +1,18 @@
+# g18：例外台账的字段完备性与到期复核
+# 目标文件是公共核随包分发的台账；本规则对 allin-governance 仓根跑。
+
+rule g18.exceptions-fields
+code    F-LEDGER-FIELD
+scope   repo "src/allin_governance/_gatesuite/exceptions.yml"
+select  each file
+assert  yaml_fields("src/allin_governance/_gatesuite/exceptions.yml", "exceptions", "id,kind,gate,target,reason,compensating,approver,expires,status")
+severity blocking
+applies platforms=[nt, posix]
+
+rule g18.exceptions-expiry
+code    F-EXPIRED
+scope   repo "src/allin_governance/_gatesuite/exceptions.yml"
+select  each file
+assert  yaml_expiry("src/allin_governance/_gatesuite/exceptions.yml", "exceptions", "expires")
+severity blocking
+applies platforms=[nt, posix]

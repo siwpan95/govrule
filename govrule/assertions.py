@@ -24,7 +24,9 @@ from .values import Verdict
 
 SUPPORTED = {"bijection", "paired_shape", "all_resolve", "all_match",
              "command_ok", "command_fails",
-             "python_ok", "imports_resolve"}
+             "python_ok", "imports_resolve",
+             "yaml_ok", "expiry_ok",
+             "yaml_fields", "yaml_expiry"}
 EXTRACTOR_ARITY = {"files": 1, "md-links": 0}
 
 
@@ -57,6 +59,12 @@ def evaluate(rule: Rule, repo: Repo, scope_files: list[str], allow_exec: bool = 
         return _all_match(rule, repo, scope_files)
     if a.name in {"python_ok", "imports_resolve"}:
         return _python(rule, repo, scope_files)
+    if a.name == "yaml_ok":
+        return _yaml_ok(rule, repo, scope_files)
+    if a.name == "expiry_ok":
+        return _expiry_ok(rule, repo)
+    if a.name in {"yaml_fields", "yaml_expiry"}:
+        return _ledger(rule, repo)
     if a.name in {"command_ok", "command_fails"}:
         return _command(rule, repo, allow_exec)
 
@@ -269,3 +277,150 @@ def _python(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
     verdict = Verdict.FAIL if blocking else Verdict.PASS
     return RuleResult(rule.rule_id, verdict, len(files), findings=blocking,
                       warned=warned, matched=len(findings))
+
+
+def _yaml_ok(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
+    """scope 内每份 YAML 都必须能被子集解析器读懂。
+
+    为什么「读不懂」要判红而不是降级：读错一份台账会给出**确定但错误**的结论，
+    比判 UNKNOWN 危险得多。
+    """
+    from .yamlite import YamlError, parse_all
+    files = [f for f in scope_files if f.endswith((".yaml", ".yml"))]
+    if not files:
+        return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0, note="scope 内没有 YAML 文件")
+    findings: list[Diagnostic] = []
+    for rel in files:
+        text = repo.read(rel)
+        if text is None:
+            continue
+        try:
+            parse_all(text)
+        except YamlError as e:
+            findings.append(Diagnostic("F-YAML-BAD", rel, e.line, 1,
+                                       "台账无法解析", expected="本解析器支持的子集", found=e.message))
+    verdict = Verdict.FAIL if findings else Verdict.PASS
+    return RuleResult(rule.rule_id, verdict, len(files), findings=findings, matched=len(findings))
+
+
+DATE_RE = None
+
+
+def _parse_date(text: str):
+    import re as _re
+    global DATE_RE
+    if DATE_RE is None:
+        DATE_RE = _re.compile(r"^(\d{4})-(\d{2})-(\d{2})")
+    m = DATE_RE.match((text or "").strip())
+    if not m:
+        return None
+    import datetime as _dt
+    try:
+        return _dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    except ValueError:
+        return None
+
+
+def _expiry_ok(rule: Rule, repo: Repo) -> RuleResult:
+    """台账的日期列必须不早于今天。到期日当天仍算有效（业界常见口径，详见 YAML 调研笔记）。"""
+    import csv as _csv
+    import datetime as _dt
+    import io as _io
+    a = rule.assertion
+    assert isinstance(a, StructuredAssert)
+    if len(a.args) != 2 or not isinstance(a.args[0], Str) or not isinstance(a.args[1], Str):
+        raise DiagnosticError(Diagnostic("E-TYPE-ASSERT", "<rule>", rule.line, 1,
+                                         "expiry_ok 需要 (路径, 列名)", 'expiry_ok("ledger.csv", "expires")', ""))
+    rel, column = a.args[0].value, a.args[1].value
+    text = repo.read(rel)
+    if text is None:
+        return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0, note=f"读不到 {rel}")
+
+    rows = list(_csv.DictReader(_io.StringIO(text)))
+    if not rows:
+        return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0, note=f"{rel} 没有数据行")
+    today = _dt.date.today()
+    findings: list[Diagnostic] = []
+    for idx, row in enumerate(rows, start=2):   # 1 是表头
+        raw = (row.get(column) or "").strip()
+        if not raw:
+            continue                                  # 空值 = 无期限
+        d = _parse_date(raw)
+        if d is None:
+            findings.append(Diagnostic("F-BAD-DATE", rel, idx, 1,
+                                       f"列 {column} 无法解析为日期", expected="YYYY-MM-DD", found=raw))
+        elif d < today:
+            findings.append(Diagnostic("F-EXPIRED", rel, idx, 1,
+                                       f"条目已过期（{d}）", expected=f">= {today}", found=raw))
+    verdict = Verdict.FAIL if findings else Verdict.PASS
+    return RuleResult(rule.rule_id, verdict, len(rows), findings=findings, matched=len(rows))
+
+
+def _ledger_rows(repo: Repo, rel: str, seq_key: str):
+    """读台账：顶层映射 → 指定序列 → 每项是映射。返回 (rows, error)。"""
+    from .yamlite import YamlError, parse_all
+    text = repo.read(rel)
+    if text is None:
+        return None, f"读不到 {rel}"
+    try:
+        docs = parse_all(text)
+    except YamlError as e:
+        return None, f"{rel} 无法解析：{e.message}（line {e.line}）"
+    if not docs:
+        return None, f"{rel} 是空文档"
+    data = docs[0].data
+    if not isinstance(data, dict) or seq_key not in data:
+        return None, f"{rel} 缺少顶层序列 {seq_key}"
+    rows = data[seq_key]
+    if not isinstance(rows, list):
+        return None, f"{rel} 的 {seq_key} 不是序列"
+    return rows, ""
+
+
+def _ledger(rule: Rule, repo: Repo) -> RuleResult:
+    a = rule.assertion
+    assert isinstance(a, StructuredAssert)
+    if len(a.args) != 3 or not all(isinstance(x, Str) for x in a.args):
+        raise DiagnosticError(Diagnostic("E-TYPE-ASSERT", "<rule>", rule.line, 1,
+                                         f"{a.name} 需要三个字符串",
+                                         'yaml_fields("f.yml", "exceptions", "id,kind,...")', ""))
+    rel, seq_key, spec = a.args[0].value, a.args[1].value, a.args[2].value
+    rows, err = _ledger_rows(repo, rel, seq_key)
+    if rows is None:
+        return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0, note=err)
+    if not rows:
+        return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0, note=f"{rel} 的 {seq_key} 为空")
+
+    findings: list[Diagnostic] = []
+    if a.name == "yaml_fields":
+        required = [x.strip() for x in spec.split(",") if x.strip()]
+        for idx, row in enumerate(rows, start=1):
+            if not isinstance(row, dict):
+                findings.append(Diagnostic("F-LEDGER-FIELD", rel, idx, 1,
+                                           "条目不是映射", expected="键值映射", found=type(row).__name__))
+                continue
+            missing = [k for k in required if row.get(k) in (None, "")]
+            if missing:
+                label = row.get("id") or f"第 {idx} 条"
+                findings.append(Diagnostic("F-LEDGER-FIELD", rel, idx, 1,
+                                           f"{label} 缺必填字段", expected=",".join(required), found=",".join(missing)))
+    else:
+        import datetime as _dt
+        today = _dt.date.today()
+        for idx, row in enumerate(rows, start=1):
+            if not isinstance(row, dict):
+                continue
+            if (row.get("status") or "").strip() == "closed":
+                continue                       # 已关闭的不再计入燃尽
+            raw = str(row.get(spec) or "").strip()
+            d = _parse_date(raw)
+            label = row.get("id") or f"第 {idx} 条"
+            if d is None:
+                findings.append(Diagnostic("F-BAD-DATE", rel, idx, 1,
+                                           f"{label} 的 {spec} 缺失或无法解析",
+                                           expected="YYYY-MM-DD", found=raw or "空"))
+            elif d < today:
+                findings.append(Diagnostic("F-EXPIRED", rel, idx, 1,
+                                           f"{label} 已过期（{d}）", expected=f">= {today}", found=raw))
+    verdict = Verdict.FAIL if findings else Verdict.PASS
+    return RuleResult(rule.rule_id, verdict, len(rows), findings=findings, matched=len(rows))

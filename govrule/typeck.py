@@ -158,14 +158,26 @@ def check(rule: Rule) -> list[Diagnostic]:
     if isinstance(a, StructuredAssert):
         if a.name not in {"bijection", "paired_shape", "all_resolve", "all_match",
                           "command_ok", "command_fails",
-                          "python_ok", "imports_resolve"}:
+                          "python_ok", "imports_resolve",
+                          "yaml_ok", "expiry_ok",
+                          "yaml_fields", "yaml_expiry"}:
             out.append(_err("E-TYPE-ASSERT", rule.line, f"未知的结构化断言 {a.name}", "bijection", a.name))
         if a.name == "paired_shape":
             return out
-        if a.name in {"python_ok", "imports_resolve"}:
+        if a.name in {"python_ok", "imports_resolve", "yaml_ok"}:
             if a.args:
                 out.append(_err("E-TYPE-ASSERT", rule.line, f"{a.name} 不接受参数",
                                 "无参数", str(len(a.args))))
+            return out
+        if a.name in {"yaml_fields", "yaml_expiry"}:
+            if len(a.args) != 3 or not all(isinstance(x, Str) for x in a.args):
+                out.append(_err("E-TYPE-ASSERT", rule.line, f"{a.name} 需要三个字符串",
+                                'yaml_fields("f.yml", "exceptions", "id,kind")', str(len(a.args))))
+            return out
+        if a.name == "expiry_ok":
+            if len(a.args) != 2 or not all(isinstance(x, Str) for x in a.args):
+                out.append(_err("E-TYPE-ASSERT", rule.line, "expiry_ok 需要两个字符串",
+                                'expiry_ok("ledger.csv", "expires")', str(len(a.args))))
             return out
         if a.name in {"command_ok", "command_fails"}:
             if not a.args or not isinstance(a.args[0], Str):
