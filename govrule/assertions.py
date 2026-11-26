@@ -18,7 +18,7 @@ from collections import Counter
 from .astnodes import Call, Rule, Str, StructuredAssert
 from .diagnostics import Diagnostic, DiagnosticError
 from .evaluator import RuleResult
-from .facts import Item, Repo, extract_files, extract_md_links
+from .facts import Item, Repo, extract_files, extract_md_links, extract_siblings, extract_yaml_query
 from .mdparse import DEFAULT_KEYS, first_mismatch, parse as parse_md
 from .values import Verdict
 
@@ -26,7 +26,7 @@ SUPPORTED = {"bijection", "paired_shape", "all_resolve", "all_match",
              "command_ok", "command_fails",
              "python_ok", "imports_resolve",
              "yaml_ok", "expiry_ok",
-             "yaml_fields", "yaml_expiry", "yaml_expect"}
+             "yaml_fields", "yaml_expiry", "yaml_expect", "covers"}
 EXTRACTOR_ARITY = {"files": 1, "md-links": 0}
 
 
@@ -41,6 +41,15 @@ def items_from(expr, repo: Repo, scope_files: list[str]) -> list[Item]:
         return extract_files(pat, excl)(repo, [])[0]
     if expr.name == "md-links":
         return extract_md_links(repo, scope_files)[0]
+    if expr.name == "siblings":
+        return extract_siblings(repo, [])[0]
+    if expr.name == "yaml-query":
+        if len(expr.args) not in (2, 3) or not all(isinstance(x, Str) for x in expr.args):
+            raise DiagnosticError(Diagnostic("E-TYPE-ASSERT", "<rule>", 0, 1,
+                                             "yaml-query 需要 (模式, 查询[, 变换])",
+                                             'yaml-query("p/*.yaml", "id")', ""))
+        vals = [x.value for x in expr.args]
+        return extract_yaml_query(vals[0], vals[1], vals[2] if len(vals) > 2 else "raw")(repo, [])[0]
     raise DiagnosticError(Diagnostic("E-TYPE-ASSERT", "<rule>", 0, 1,
                                      f"未知的抽取 {expr.name}", "files / md-links", expr.name))
 
@@ -65,6 +74,8 @@ def evaluate(rule: Rule, repo: Repo, scope_files: list[str], allow_exec: bool = 
         return _expiry_ok(rule, repo)
     if a.name == "yaml_expect":
         return _yaml_expect(rule, repo)
+    if a.name == "covers":
+        return _covers(rule, repo, scope_files)
     if a.name in {"yaml_fields", "yaml_expiry"}:
         return _ledger(rule, repo)
     if a.name in {"command_ok", "command_fails"}:
@@ -478,3 +489,30 @@ def _yaml_expect(rule: Rule, repo: Repo) -> RuleResult:
                                        expected=rx_lit, found=str(hit)))
     verdict = Verdict.FAIL if findings else Verdict.PASS
     return RuleResult(rule.rule_id, verdict, len(hits), findings=findings, matched=len(hits))
+
+
+def _covers(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
+    """`covers(全集, 必须被覆盖的集合)`：后者每个元素都必须出现在前者里。
+
+    为什么不是 bijection：登记表通常**多于**本地实存（有的仓没克隆、有的迁走了），
+    真正要判的是「本地有的都必须登记」，单方向。
+    """
+    a = rule.assertion
+    assert isinstance(a, StructuredAssert)
+    if len(a.args) < 2:
+        raise DiagnosticError(Diagnostic("E-TYPE-ASSERT", "<rule>", rule.line, 1,
+                                         "covers 至少需要两个集合参数",
+                                         "covers(u1, u2, required)", str(len(a.args))))
+    universe: list = []
+    for arg in a.args[:-1]:
+        universe.extend(items_from(arg, repo, scope_files))
+    required = items_from(a.args[-1], repo, scope_files)
+    if not required:
+        return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0, note="没有待覆盖对象；判不了覆盖率")
+    have = {i.text for i in universe}
+    missing = [i for i in required if i.text not in have]
+    findings = [Diagnostic("F-NOT-COVERED", i.path, i.line, i.col,
+                           "实对象未在台账登记", expected="应出现在登记表中", found=i.text)
+                for i in missing]
+    verdict = Verdict.FAIL if findings else Verdict.PASS
+    return RuleResult(rule.rule_id, verdict, len(required), findings=findings, matched=len(required))

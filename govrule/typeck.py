@@ -23,6 +23,8 @@ EXTRACTORS: dict[str, tuple[int, int, frozenset[str]]] = {
     "file-meta": (0, 0, frozenset()),
     "md-links": (0, 0, frozenset()),
     "files": (1, 9, frozenset()),
+    "siblings": (0, 0, frozenset()),
+    "yaml-query": (2, 3, frozenset()),
 }
 
 PLATFORMS = {"nt", "posix"}
@@ -161,7 +163,7 @@ def check(rule: Rule) -> list[Diagnostic]:
                           "python_ok", "imports_resolve",
                           "yaml_ok", "expiry_ok",
                           "yaml_fields", "yaml_expiry",
-                          "yaml_expect"}:
+                          "yaml_expect", "covers"}:
             out.append(_err("E-TYPE-ASSERT", rule.line, f"未知的结构化断言 {a.name}", "bijection", a.name))
         if a.name == "paired_shape":
             return out
@@ -169,6 +171,11 @@ def check(rule: Rule) -> list[Diagnostic]:
             if a.args:
                 out.append(_err("E-TYPE-ASSERT", rule.line, f"{a.name} 不接受参数",
                                 "无参数", str(len(a.args))))
+            return out
+        if a.name == "covers":
+            if len(a.args) < 2:
+                out.append(_err("E-TYPE-ASSERT", rule.line, "covers 至少两个集合参数",
+                                "covers(u1, u2, required)", str(len(a.args))))
             return out
         if a.name == "yaml_expect":
             ok = (len(a.args) == 3 and isinstance(a.args[0], Str)

@@ -128,6 +128,12 @@ kind = "finding"
 severity = "error"
 since = "0.2.0"
 
+[codes.F-NOT-COVERED]
+title = "存在未被台账覆盖的实对象（目录/文件没登记）"
+kind = "finding"
+severity = "error"
+since = "0.9.1"
+
 [codes.F-YAML-QUERY]
 title = "结构化查询落空或取值不符（前提不成立）"
 kind = "finding"

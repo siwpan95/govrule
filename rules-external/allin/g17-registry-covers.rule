@@ -1,0 +1,12 @@
+# g17 的可判面：发布区里每个 git 工作树都必须出现在登记表中。
+# 登记有两个身份（公共核 g17 的实际口径）：条目的 `id`，或条目 `path` 的目录名。
+# 单方向：登记表可以多于本地实存（没克隆的仓），但本地有的必须都登记。
+# siblings() 是本项目唯一越出仓根的读取——只读目录名，不递归、不读内容。
+
+rule g17.registry-covers
+code    F-NOT-COVERED
+scope   repo "platform/registry/projects/*.yaml"
+select  each file
+assert  covers(yaml-query("platform/registry/projects/*.yaml", "id"), yaml-query("platform/registry/projects/*.yaml", "path", "basename"), siblings())
+severity blocking
+applies platforms=[nt, posix]

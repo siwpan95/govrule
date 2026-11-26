@@ -767,3 +767,63 @@ class TestYamlExpect(unittest.TestCase):
     def test_multi_document_is_unknown(self):
         root = self._repo("a: 1\n---\na: 2\n")
         self.assertIs(evaluate(self._rule("a", ".+"), Repo(root)).verdict, Verdict.UNKNOWN)
+
+
+class TestCovers(unittest.TestCase):
+    def _fleet(self, names, registry_ids):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        root = base / "registryrepo"
+        (root / "platform" / "registry" / "projects").mkdir(parents=True)
+        for i in registry_ids:
+            (root / "platform" / "registry" / "projects" / f"{i}.yaml").write_text(
+                f"id: {i}\npath: repos/{i}\n", encoding="utf-8")
+        for n in names:
+            d = base / n
+            d.mkdir()
+            (d / ".git").mkdir()
+        return root
+
+    def _run(self, root):
+        rule = parse("\n".join([
+            "rule g17", "code F-NOT-COVERED", 'scope repo "platform/registry/projects/*.yaml"',
+            "select each file",
+            'assert covers(yaml-query("platform/registry/projects/*.yaml", "id"), siblings())',
+            "severity blocking", "applies platforms=[nt]", "",
+        ]), "t")[0]
+        return evaluate(rule, Repo(root))
+
+    def test_all_covered_passes(self):
+        root = self._fleet(["a", "b"], ["a", "b"])
+        r = self._run(root)
+        self.assertIs(r.verdict, Verdict.PASS, [f.render() for f in r.findings])
+
+    def test_unregistered_dir_flagged(self):
+        root = self._fleet(["a", "b", "ghost"], ["a", "b"])
+        r = self._run(root)
+        self.assertIs(r.verdict, Verdict.FAIL)
+        self.assertIn("ghost", r.findings[0].found)
+
+    def test_non_git_dir_ignored(self):
+        root = self._fleet(["a"], ["a"])
+        (root.parent / "data-only").mkdir()
+        self.assertIs(self._run(root).verdict, Verdict.PASS)
+
+    def test_path_basename_also_counts(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        root = base / "registryrepo"
+        (root / "platform" / "registry" / "projects").mkdir(parents=True)
+        (root / "platform" / "registry" / "projects" / "x.yaml").write_text(
+            "id: different-id\npath: repos/actual-dir\n", encoding="utf-8")
+        d = base / "actual-dir"; d.mkdir(); (d / ".git").mkdir()
+        rule = parse("\n".join([
+            "rule g17", "code F-NOT-COVERED", 'scope repo "platform/registry/projects/*.yaml"',
+            "select each file",
+            'assert covers(yaml-query("platform/registry/projects/*.yaml", "id"), '
+            'yaml-query("platform/registry/projects/*.yaml", "path", "basename"), siblings())',
+            "severity blocking", "applies platforms=[nt]", "",
+        ]), "t")[0]
+        self.assertIs(evaluate(rule, Repo(root)).verdict, Verdict.PASS)

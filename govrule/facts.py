@@ -220,6 +220,59 @@ def _norm_join(base: str, target: str) -> str:
     return "/".join(out)
 
 
+def extract_siblings(repo: Repo, files: list[str] | None = None) -> tuple[list[Item], int]:
+    """列出**发布区**里的兄弟目录（root 的父目录下的直接子目录）。
+
+    这是本项目唯一允许越出仓根的读取，理由：g17 判的是「本地检出是否都已登记」，
+    而被登记对象天然在仓外。它只读目录名，不读内容，也不递归。
+    """
+    base = repo.root.resolve().parent
+    skip = {"node_modules", "__pycache__", ".git", ".venv"}
+    out: list[Item] = []
+    try:
+        for p in sorted(base.iterdir()):
+            if not p.is_dir() or p.name in skip or p.name.startswith("."):
+                continue
+            # 只算**工作树**：g17 判的是「本地 git 检出是否都已登记」，
+            # 数据目录/归档目录不是登记对象（allin 的实际口径）。
+            if not (p / ".git").exists():
+                continue
+            out.append(Item(path=p.name, line=1, col=1, text=p.name, name=p.name))
+    except OSError:
+        return [], 0
+    return out, len(out)
+
+
+def extract_yaml_query(pattern: str, expr: str, transform: str = "raw"):
+    """按路径查询取值：一个命中值算一条 Item（text=值的字符串形式）。"""
+    def _run(repo: Repo, files: list[str]) -> tuple[list[Item], int]:
+        from .query import QueryError, select
+        from .yamlite import YamlError, parse_all
+        out: list[Item] = []
+        scanned = 0
+        for rel in repo.files(pattern):
+            text = repo.read(rel)
+            if text is None:
+                continue
+            scanned += 1
+            try:
+                docs = parse_all(text)
+            except YamlError:
+                continue
+            for doc in docs:
+                try:
+                    hits = select(doc.data, expr)
+                except QueryError:
+                    continue
+                for hit in hits:
+                    text = str(hit)
+                    if transform == "basename":
+                        text = text.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+                    out.append(Item(path=rel, line=1, col=1, text=text, data={"value": hit}))
+        return out, scanned
+    return _run
+
+
 def extract_files(pattern: str, excludes: tuple[str, ...] = ()):
     def _run(repo: Repo, files: list[str]) -> tuple[list[Item], int]:
         picked = repo.files(pattern, excludes)
