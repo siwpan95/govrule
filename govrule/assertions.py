@@ -468,7 +468,7 @@ def _yaml_expect(rule: Rule, repo: Repo) -> RuleResult:
             return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0,
                               note=f"{rel} 有 {len(docs)} 个文档；查询只对单文档成立")
         hits = select(docs[0].data, expr)
-    except (YamlError, QueryError) as e:
+    except (YamlError, QueryError, RecursionError) as e:
         return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0, note=f"{rel} 无法查询：{e}")
 
     if not hits:

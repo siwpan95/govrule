@@ -827,3 +827,42 @@ class TestCovers(unittest.TestCase):
             "severity blocking", "applies platforms=[nt]", "",
         ]), "t")[0]
         self.assertIs(evaluate(rule, Repo(root)).verdict, Verdict.PASS)
+
+
+class TestQueryGuards(unittest.TestCase):
+    def test_optional_dollar_prefix(self):
+        from govrule.query import select
+        self.assertEqual(select({"a": {"b": 1}}, "$.a.b"), [1])
+        self.assertEqual(select({"a": {"b": 1}}, "a.b"), [1])
+
+    def test_deep_nesting_raises_yaml_error_not_recursion(self):
+        """900 层嵌套曾抛 RecursionError，绕过 except 变成裸 traceback。"""
+        from govrule.yamlite import YamlError, parse_all
+        deep = "a:\n" + "".join("  " * i + "k:\n" for i in range(1, 300))
+        with self.assertRaises(YamlError):
+            parse_all(deep)
+
+    def test_result_cap(self):
+        from govrule.query import MAX_RESULTS, QueryError, select
+        data = {"xs": [{"id": i} for i in range(MAX_RESULTS + 5)]}
+        with self.assertRaises(QueryError):
+            select(data, "xs[*].id")
+
+
+class TestQueryGrammar(unittest.TestCase):
+    """按 RFC 9535 的 member-name-shorthand 与 index-selector 收紧语法。"""
+
+    def test_hyphen_and_space_rejected(self):
+        from govrule.query import QueryError, parse
+        for bad in ("a-b", "a b"):
+            with self.assertRaises(QueryError):
+                parse(bad)
+
+    def test_leading_zero_index_rejected(self):
+        from govrule.query import QueryError, parse
+        with self.assertRaises(QueryError):
+            parse("a[01]")
+
+    def test_chinese_name_allowed(self):
+        from govrule.query import select
+        self.assertEqual(select({"名字": {"值": 1}}, "名字.值"), [1])

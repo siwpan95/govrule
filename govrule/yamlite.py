@@ -46,8 +46,16 @@ BLOCK_SCALAR = re.compile(r"^([|>])([+-]?)\s*$")
 KEY_LINE = re.compile(r"^(?P<key>\"[^\"]*\"|'[^']*'|[^:#]+?)\s*:(?:\s+(?P<rest>.*))?$")
 
 
+#: 嵌套深度上限。RFC 9535 §4.1 要求实现自己做资源管理，但没给数字，这个值是我们定的：
+#: 真实台账最深 6 层，200 层留足余量，同时把「900 层 → RecursionError 穿透成裸 traceback」挡在外面。
+MAX_DEPTH = 200
+
+
 def parse_all(text: str) -> list[Doc]:
-    return Parser(text).parse()
+    try:
+        return Parser(text).parse()
+    except RecursionError:
+        raise YamlError(0, f"嵌套超过 {MAX_DEPTH} 层（资源上限，见 RFC 9535 §4.1）") from None
 
 
 class Parser:
@@ -150,6 +158,8 @@ class Parser:
                 break
             if ind > indent:
                 raise YamlError(self.i + 1, "映射值缩进不一致")
+            if ind > MAX_DEPTH * 2:
+                raise YamlError(self.i + 1, f"缩进超过 {MAX_DEPTH * 2} 列，疑似异常输入")
             if body.startswith("- ") or body == "-":
                 break
             lineno = self.i + 1
