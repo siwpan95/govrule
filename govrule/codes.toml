@@ -134,6 +134,12 @@ kind = "finding"
 severity = "error"
 since = "0.7.0"
 
+[codes.F-PY-ENCODING]
+title = "Python 源码的编码声明无法识别（PEP 263）"
+kind = "finding"
+severity = "error"
+since = "0.7.2"
+
 [codes.F-PY-WARN]
 title = "Python 源码触发 SyntaxWarning（典型：非法转义）"
 kind = "finding"

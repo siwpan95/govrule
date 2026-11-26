@@ -566,3 +566,16 @@ class TestPythonAst(unittest.TestCase):
         r = evaluate(rule, Repo(root))
         self.assertIs(r.verdict, Verdict.FAIL)
         self.assertEqual(r.findings[0].code, "F-PY-IMPORT")
+
+
+class TestPythonEncoding(unittest.TestCase):
+    def test_gbk_with_cookie_parses(self):
+        """PEP 263：编码声明只有把 bytes 交给 ast.parse 才生效；读成 str 会静默变问号。"""
+        from govrule.pyast import scan
+        raw = b"# -*- coding: gbk -*-\nx = \"" + "中".encode("gbk") + b"\"\n"
+        self.assertEqual(scan(raw, "gbk.py").syntax_error, "")
+
+    def test_unknown_encoding_reported(self):
+        from govrule.pyast import scan
+        raw = b"# -*- coding: not-a-codec -*-\nx = 1\n"
+        self.assertTrue(scan(raw, "bad.py").encoding_error)

@@ -99,6 +99,23 @@ class Repo:
             return None
         return raw.decode("utf-8", errors="replace")
 
+    def read_bytes(self, rel: str) -> bytes | None:
+        """按字节读：编码声明（PEP 263）只有把 bytes 喂给 ast.parse 才生效。
+
+        `read()` 走的是 utf-8/replace，遇到 GBK 源码会静默变成一堆问号——
+        那会让「语法检查」在错误的内容上通过。
+        """
+        full = self.root / rel
+        try:
+            if full.stat().st_size > MAX_BYTES:
+                return None
+            raw = full.read_bytes()
+        except OSError:
+            return None
+        if b"\x00" in raw[:BINARY_SNIFF]:
+            return None
+        return raw
+
     def size(self, rel: str) -> int:
         try:
             return (self.root / rel).stat().st_size

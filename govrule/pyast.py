@@ -18,25 +18,30 @@ import ast
 import importlib.util
 import warnings
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 
 @dataclass
 class PyReport:
     syntax_error: str = ""
+    encoding_error: str = ""
     line: int = 1
     warnings: list[tuple[int, str]] = field(default_factory=list)
     imports: list[tuple[int, str]] = field(default_factory=list)
 
 
-def scan(text: str, filename: str = "<src>") -> PyReport:
+def scan(text: str | bytes, filename: str = "<src>") -> PyReport:
     rep = PyReport()
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         try:
             tree = ast.parse(text, filename=filename)
         except SyntaxError as e:
-            rep.syntax_error = f"{e.msg}"
+            msg = f"{e.msg}"
+            rep.syntax_error = msg
+            if "encoding" in msg.lower():
+                rep.encoding_error = msg       # 与语法错误分开：这是文件encoding声明的问题
             rep.line = e.lineno or 1
             return rep
         except (ValueError, MemoryError) as e:   # 含 NUL 字节等
@@ -56,12 +61,23 @@ def scan(text: str, filename: str = "<src>") -> PyReport:
     return rep
 
 
-def resolvable(name: str, root: Path) -> bool:
-    """能解析 = 标准库/已装包/find_spec 找得到，或仓根下有同名模块/包。"""
+@lru_cache(maxsize=4096)
+def _spec_ok(name: str) -> bool:
+    """只对**顶层**名字调用：find_spec 对含点号的名字会自动 import 父包（官方文档明说），
+    那等于执行用户代码。缓存是因为实测 find_spec 约 0.14 ms/名。"""
     try:
-        if importlib.util.find_spec(name) is not None:
-            return True
+        return importlib.util.find_spec(name) is not None
     except (ImportError, ValueError, AttributeError):
-        pass
+        return False
+
+
+def resolvable(name: str, root: Path) -> bool:
+    """能解析 = 标准库/已装包找得到，或仓根下有同名模块/包。
+
+    这是 pyright `reportMissingImports` 的弱化版，**不是** pyflakes F821 的弱化版：
+    F821 判「名字有没有绑定」，与「模块能不能解析」是正交的两件事。
+    """
+    if "." not in name and _spec_ok(name):
+        return True
     base = root / name
     return any((base.with_suffix(".py").is_file(), (base / "__init__.py").is_file()))

@@ -243,13 +243,15 @@ def _python(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
 
     findings: list[Diagnostic] = []
     for rel in files:
-        text = repo.read(rel)
-        if text is None:
+        raw = repo.read_bytes(rel)          # 必须是 bytes：编码声明只有交给 ast 才生效
+        if raw is None:
             continue
-        rep = scan(text, rel)
+        rep = scan(raw, rel)
         if rep.syntax_error:
-            findings.append(Diagnostic("F-PY-SYNTAX", rel, rep.line, 1,
-                                       "语法错误", expected="可解析的 Python", found=rep.syntax_error))
+            code = "F-PY-ENCODING" if rep.encoding_error else "F-PY-SYNTAX"
+            findings.append(Diagnostic(code, rel, rep.line, 1,
+                                       "编码声明无法识别" if rep.encoding_error else "语法错误",
+                                       expected="可解析的 Python", found=rep.syntax_error))
             continue
         if a.name == "python_ok":
             for line, msg in rep.warnings:
