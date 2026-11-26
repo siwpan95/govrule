@@ -22,7 +22,8 @@ from .facts import Item, Repo, extract_files, extract_md_links
 from .mdparse import DEFAULT_KEYS, first_mismatch, parse as parse_md
 from .values import Verdict
 
-SUPPORTED = {"bijection", "paired_shape", "all_resolve", "all_match"}
+SUPPORTED = {"bijection", "paired_shape", "all_resolve", "all_match",
+             "command_ok", "command_fails"}
 EXTRACTOR_ARITY = {"files": 1, "md-links": 0}
 
 
@@ -41,7 +42,7 @@ def items_from(expr, repo: Repo, scope_files: list[str]) -> list[Item]:
                                      f"未知的抽取 {expr.name}", "files / md-links", expr.name))
 
 
-def evaluate(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
+def evaluate(rule: Rule, repo: Repo, scope_files: list[str], allow_exec: bool = False) -> RuleResult:
     a = rule.assertion
     assert isinstance(a, StructuredAssert)
     if a.name not in SUPPORTED:
@@ -53,6 +54,8 @@ def evaluate(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
         return _all_resolve(rule, repo, scope_files)
     if a.name == "all_match":
         return _all_match(rule, repo, scope_files)
+    if a.name in {"command_ok", "command_fails"}:
+        return _command(rule, repo, allow_exec)
 
     if len(a.args) != 2:
         raise DiagnosticError(Diagnostic("E-TYPE-ASSERT", "<rule>", rule.line, 1,
@@ -182,3 +185,40 @@ def _all_match(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
                                        expected=a.args[1].pattern, found="未命中"))
     verdict = Verdict.FAIL if findings else Verdict.PASS
     return RuleResult(rule.rule_id, verdict, len(items), findings=findings, matched=len(items))
+
+
+def _command(rule: Rule, repo: Repo, allow_exec: bool) -> RuleResult:
+    """跑一条命令，按退出码判定。默认不执行，除非显式放行。"""
+    from .astnodes import Int as _I
+    from .proc import run_command
+    a = rule.assertion
+    assert isinstance(a, StructuredAssert)
+    if not a.args or not isinstance(a.args[0], Str):
+        raise DiagnosticError(Diagnostic("E-TYPE-ASSERT", "<rule>", rule.line, 1,
+                                         "命令断言需要命令字符串", 'command_ok("cmd")', ""))
+    cmd = a.args[0].value
+    timeout = a.args[1].value if len(a.args) > 1 and isinstance(a.args[1], _I) else 30
+
+    if not allow_exec:
+        return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0,
+                          note="命令未执行：需要 --allow-exec 或 GOVRULE_ALLOW_EXEC=1")
+
+    res = run_command(cmd, repo.root, timeout)
+    if not res.launched:
+        return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0, note=res.note)
+
+    if a.name == "command_ok":
+        ok = res.code == 0
+        code = "F-CMD-FAILED"
+        msg = "命令未通过"
+        expected = "exit 0"
+    else:
+        ok = res.code != 0
+        code = "F-CMD-SILENT"
+        msg = "命令本该报错却成功了"
+        expected = "exit != 0"
+
+    findings = [] if ok else [Diagnostic(code, cmd, 1, 1, msg,
+                                         expected=expected, found=f"exit {res.code}：{res.tail[:300]}")]
+    verdict = Verdict.PASS if ok else Verdict.FAIL
+    return RuleResult(rule.rule_id, verdict, 1, findings=findings, matched=1)

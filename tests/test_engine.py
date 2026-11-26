@@ -470,3 +470,43 @@ class TestNestedAndAssert(unittest.TestCase):
         rule = parse(src, "t")[0]
         r = evaluate(rule, Repo(root))
         self.assertIs(r.verdict, Verdict.FAIL)
+
+
+class TestCommandAssert(unittest.TestCase):
+    def _rule(self, expr):
+        return parse(f'rule t.cmd\ncode F-CMD-FAILED\nscope repo "pyproject.toml"\n'
+                     f'assert {expr}\nseverity blocking\napplies platforms=[nt]\n', "t")[0]
+
+    def test_default_is_unknown_not_pass(self):
+        rule = self._rule('command_ok("python -c \\"raise SystemExit(0)\\"")')
+        r = evaluate(rule, Repo(Path(".")))
+        self.assertIs(r.verdict, Verdict.UNKNOWN)
+        self.assertIn("allow-exec", r.note)
+
+    def test_command_ok_passes_on_zero(self):
+        rule = self._rule('command_ok("python -c \\"raise SystemExit(0)\\"")')
+        r = evaluate(rule, Repo(Path(".")), allow_exec=True)
+        self.assertIs(r.verdict, Verdict.PASS)
+
+    def test_command_ok_fails_on_nonzero(self):
+        rule = self._rule('command_ok("python -c \\"raise SystemExit(3)\\"")')
+        r = evaluate(rule, Repo(Path(".")), allow_exec=True)
+        self.assertIs(r.verdict, Verdict.FAIL)
+        self.assertEqual(r.findings[0].code, "F-CMD-FAILED")
+
+    def test_command_fails_catches_silent_success(self):
+        rule = self._rule('command_fails("python -c \\"raise SystemExit(0)\\"")')
+        r = evaluate(rule, Repo(Path(".")), allow_exec=True)
+        self.assertIs(r.verdict, Verdict.FAIL)
+        self.assertEqual(r.findings[0].code, "F-CMD-SILENT")
+
+    def test_missing_command_is_unknown(self):
+        rule = self._rule('command_ok("definitely-not-a-real-binary-xyz")')
+        r = evaluate(rule, Repo(Path(".")), allow_exec=True)
+        self.assertIs(r.verdict, Verdict.UNKNOWN)
+
+    def test_missing_rules_dir_is_usage_error(self):
+        from govrule.cli import _require_rules
+        from govrule.diagnostics import DiagnosticError
+        with self.assertRaises(DiagnosticError):
+            _require_rules(Path("/definitely/not/here"))

@@ -22,11 +22,23 @@ from . import baseline as bl_mod
 from . import sarif as sarif_mod
 from . import shadow as shadow_mod
 from . import typeck as tc
-from .diagnostics import DiagnosticError
+from .diagnostics import Diagnostic, DiagnosticError
 from .evaluator import RuleResult, evaluate
 from .facts import Repo
 from .parser import parse
 from .values import EXIT_BLOCKING, EXIT_INCOMPLETE, EXIT_OK, EXIT_USAGE, Verdict, combine_all, exit_code
+
+
+def _require_rules(rules_dir: Path) -> None:
+    """规则目录必须存在且非空 —— 否则「一条规则都没跑」会被读成「一切正常」。"""
+    if not rules_dir.is_dir():
+        raise DiagnosticError(Diagnostic("E-PARSE-CLAUSE", str(rules_dir), 1, 1,
+                                         "规则目录不存在", expected="一个含 *.rule 的目录",
+                                         found=str(rules_dir)))
+    if not list(rules_dir.glob("*.rule")):
+        raise DiagnosticError(Diagnostic("E-RULE-NOASSERT", str(rules_dir), 1, 1,
+                                         "规则目录里没有 .rule 文件", expected="至少一条规则",
+                                         found="0 条"))
 
 
 def load_rules(rules_dir: Path) -> list:
@@ -38,10 +50,15 @@ def load_rules(rules_dir: Path) -> list:
     return rules
 
 
-def run_rules(rules_dir: Path, root: Path, platform: str = "nt") -> list[RuleResult]:
+def run_rules(rules_dir: Path, root: Path, platform: str = "nt", allow_exec: bool = False) -> list[RuleResult]:
     rules = load_rules(rules_dir)
     repo = Repo(root)
-    return [evaluate(r, repo, platform) for r in rules]
+    return [evaluate(r, repo, platform, allow_exec) for r in rules]
+
+
+def _allow_exec(args) -> bool:
+    import os
+    return bool(getattr(args, "allow_exec", False) or os.environ.get("GOVRULE_ALLOW_EXEC") == "1")
 
 
 def _keys(results: list[RuleResult]) -> set[tuple[str, str, int]]:
@@ -63,6 +80,8 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--rules", required=True, type=Path)
     run.add_argument("--root", required=True, type=Path)
     run.add_argument("--platform", default="nt", choices=["nt", "posix"])
+    run.add_argument("--allow-exec", action="store_true",
+                     help="允许规则执行命令（默认禁止；也可用环境变量 GOVRULE_ALLOW_EXEC=1）")
     run.add_argument("--json", action="store_true")
     run.add_argument("--quiet", action="store_true", help="只打汇总行")
     run.add_argument("--format", default="text", choices=["text", "json", "sarif"])
@@ -104,7 +123,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.ci and args.allow_growth:
                 print("CI 下不允许 --allow-growth（人手开关不能进无人值守）", file=sys.stderr)
                 return EXIT_USAGE
-            results = run_rules(args.rules, args.root, args.platform)
+            results = run_rules(args.rules, args.root, args.platform, _allow_exec(args))
             cur = _keys(results)
             old = bl_mod.load(args.out)
             d = bl_mod.diff(old, cur)
@@ -124,7 +143,7 @@ def main(argv: list[str] | None = None) -> int:
                 ok, why = shadow_mod.promotion_status(args.ledger, args.require, digest)
                 print(("PROMOTE " if ok else "HOLD    ") + why)
                 return EXIT_OK if ok else EXIT_BLOCKING
-            results = run_rules(args.rules, args.root, args.platform)
+            results = run_rules(args.rules, args.root, args.platform, _allow_exec(args))
             if args.rule:
                 results = [r for r in results if r.rule_id in args.rule]
             code, out = shadow_mod.run_reference(args.reference_cmd, args.root)
@@ -143,6 +162,7 @@ def main(argv: list[str] | None = None) -> int:
             return EXIT_OK
 
         if args.cmd == "check":
+            _require_rules(args.rules)
             rules = load_rules(args.rules)
             problems: list = []
             for r in rules:
@@ -162,7 +182,7 @@ def main(argv: list[str] | None = None) -> int:
             for r in load_rules(args.rules):
                 print(f"{r.describe()}  platforms={','.join(r.platforms)}")
             return EXIT_OK
-        results = run_rules(args.rules, args.root, args.platform)
+        results = run_rules(args.rules, args.root, args.platform, _allow_exec(args))
     except DiagnosticError as e:
         print(e.render_all(), file=sys.stderr)
         return EXIT_USAGE

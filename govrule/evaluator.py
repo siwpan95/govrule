@@ -45,7 +45,7 @@ class RuleResult:
         return "; ".join(parts)
 
 
-def evaluate(rule: Rule, repo: Repo, platform: str = "nt") -> RuleResult:
+def evaluate(rule: Rule, repo: Repo, platform: str = "nt", allow_exec: bool = False) -> RuleResult:
     if platform not in rule.platforms:
         return RuleResult(rule.rule_id, Verdict.SKIP, 0, note=f"platform {platform} not in {rule.platforms}")
 
@@ -54,7 +54,7 @@ def evaluate(rule: Rule, repo: Repo, platform: str = "nt") -> RuleResult:
 
     if isinstance(rule.assertion, StructuredAssert):
         from .assertions import evaluate as evaluate_structured
-        return evaluate_structured(rule, repo, files)
+        return evaluate_structured(rule, repo, files, allow_exec)
 
     assert rule.extract is not None
     name = rule.extract.name

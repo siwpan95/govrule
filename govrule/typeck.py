@@ -156,9 +156,19 @@ def check(rule: Rule) -> list[Diagnostic]:
 
     a = rule.assertion
     if isinstance(a, StructuredAssert):
-        if a.name not in {"bijection", "paired_shape", "all_resolve", "all_match"}:
+        if a.name not in {"bijection", "paired_shape", "all_resolve", "all_match",
+                          "command_ok", "command_fails"}:
             out.append(_err("E-TYPE-ASSERT", rule.line, f"未知的结构化断言 {a.name}", "bijection", a.name))
         if a.name == "paired_shape":
+            return out
+        if a.name in {"command_ok", "command_fails"}:
+            if not a.args or not isinstance(a.args[0], Str):
+                out.append(_err("E-TYPE-ASSERT", rule.line, f"{a.name} 第一条参数必须是命令字符串",
+                                "字符串字面量", type(a.args[0]).__name__ if a.args else "无"))
+            if len(a.args) > 1 and not isinstance(a.args[1], Int):
+                out.append(_err("E-TYPE-ASSERT", rule.line, "超时必须是整数秒", "整数", type(a.args[1]).__name__))
+            if len(a.args) > 2:
+                out.append(_err("E-TYPE-ASSERT", rule.line, f"{a.name} 最多两个参数", "cmd[, timeout]", str(len(a.args))))
             return out
         for idx, arg in enumerate(a.args):
             ok_regex = (a.name == "all_match" and idx == 1 and isinstance(arg, Regex))

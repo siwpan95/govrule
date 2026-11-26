@@ -1,0 +1,11 @@
+# g10 的语义：门禁对坏输入必须**响亮地**失败，而不是退出 0。
+# 这里用本仓自己的 CLI 做被检对象：喂一个不存在的规则目录，必须非零退出。
+# 需要 --allow-exec（默认禁止执行命令）。
+
+rule g10.failloud
+code    F-CMD-SILENT
+scope   repo "pyproject.toml"
+select  each file
+assert  command_fails("python -m govrule check --rules /nonexistent-rules-dir", 20)
+severity blocking
+applies platforms=[nt, posix]

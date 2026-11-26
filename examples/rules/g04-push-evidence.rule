@@ -1,0 +1,10 @@
+# g04 的语义：推送前必须有**远端可验证**的证据，而不是「我推过了」。
+# 这里取最弱的一种：远端能应答且分支存在。需要网络，因此不进主规则集。
+
+rule g04.push-evidence
+code    F-CMD-FAILED
+scope   repo "pyproject.toml"
+select  each file
+assert  command_ok("git ls-remote origin refs/heads/main", 30)
+severity blocking
+applies platforms=[nt, posix]

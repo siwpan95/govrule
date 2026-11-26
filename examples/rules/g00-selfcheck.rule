@@ -1,0 +1,11 @@
+# g00 的语义：门禁套件自身必须能通过自证（--selfcheck）。
+# 命令里的 python 由调用者保证指向装了 allin-governance 的解释器；
+# 找不到依赖时会判 UNKNOWN 而不是 FAIL —— 环境缺解释器不等于判据失效。
+
+rule g00.selfcheck
+code    F-CMD-FAILED
+scope   repo "tools/gate/governance/GENERATED.json"
+select  each file
+assert  command_ok("python tools/gate/governance/gates/g00_meta.py --root . --selfcheck", 120)
+severity blocking
+applies platforms=[nt, posix]

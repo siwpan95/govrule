@@ -128,6 +128,18 @@ kind = "finding"
 severity = "error"
 since = "0.2.0"
 
+[codes.F-CMD-FAILED]
+title = "命令以非零退出码结束（应当通过的那条没通过）"
+kind = "finding"
+severity = "error"
+since = "0.6.0"
+
+[codes.F-CMD-SILENT]
+title = "命令以 0 退出（应当报错的那条没报错）"
+kind = "finding"
+severity = "error"
+since = "0.6.0"
+
 [codes.F-CREDENTIAL]
 title = "被跟踪内容里出现疑似凭据"
 kind = "finding"
