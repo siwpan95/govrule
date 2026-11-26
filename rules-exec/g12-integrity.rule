@@ -1,0 +1,10 @@
+# g12 的可判形态：对象库完整（git fsck 连不上对象就是坏的）
+# 只判连通性，不判 dangling——悬空对象是正常历史残留，判它必然误报。
+
+rule g12.integrity
+code    F-CMD-FAILED
+scope   repo ".git/HEAD"
+select  each file
+assert  command_ok("git fsck --no-progress --connectivity-only", 300)
+severity blocking
+applies platforms=[nt, posix]
