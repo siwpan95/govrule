@@ -663,3 +663,50 @@ class TestLedgerAssert(unittest.TestCase):
                      'assert yaml_expiry("f.yml", "exceptions", "expires")\n'
                      'severity blocking\napplies platforms=[nt]\n', "t")[0]
         self.assertIs(evaluate(rule, Repo(root)).verdict, Verdict.UNKNOWN)
+
+
+class TestYamliteRegressions(unittest.TestCase):
+    """四个缺陷都是真实台账逼出来的，测试防止回退。"""
+
+    def test_quoted_scalars_stay_strings(self):
+        """`\"\"` 不是 null，`\"3.0\"` 不是 float —— 非 plain 标量只能是 str。"""
+        from govrule.yamlite import parse_all
+        d = parse_all('a: ""\nb: "3.0"\nc: 3.0\nd: "null"\n')[0].data
+        self.assertEqual(d["a"], "")
+        self.assertEqual(d["b"], "3.0")
+        self.assertEqual(d["c"], 3.0)
+        self.assertEqual(d["d"], "null")
+
+    def test_sequence_at_same_indent_as_key(self):
+        """`ports:` 换行后 `- port:` 与键同列，是合法 YAML，不能切成两个文档。"""
+        from govrule.yamlite import parse_all
+        docs = parse_all("ports:\n- port: 1\n  name: a\n- port: 2\n  name: b\n")
+        self.assertEqual(len(docs), 1)
+        self.assertEqual(docs[0].data["ports"], [{"port": 1, "name": "a"}, {"port": 2, "name": "b"}])
+
+    def test_flow_mapping_in_sequence(self):
+        """`- { id: x, ... }` 是流式映射，不是「key: value」行。"""
+        from govrule.yamlite import parse_all
+        d = parse_all("routes:\n  - { id: a, forms: [x, y], t: \"2026-11-04\" }\n")[0].data
+        self.assertEqual(d["routes"][0]["id"], "a")
+        self.assertEqual(d["routes"][0]["forms"], ["x", "y"])
+        self.assertEqual(d["routes"][0]["t"], "2026-11-04")
+
+    def test_multiline_single_quoted_scalar(self):
+        from govrule.yamlite import parse_all
+        d = parse_all("a: '第一行\n  第二行'\nb: 2\n")[0].data
+        self.assertEqual(d["a"], "第一行 第二行")
+        self.assertEqual(d["b"], 2)
+
+    def test_merge_key_reports_line_not_crash(self):
+        from govrule.yamlite import YamlError, parse_all
+        with self.assertRaises(YamlError) as ctx:
+            parse_all("a: 1\n<<: x\n")
+        self.assertIn("合并键", str(ctx.exception))
+        self.assertGreater(ctx.exception.line, 0)
+
+    def test_tab_reports_real_line(self):
+        from govrule.yamlite import YamlError, parse_all
+        with self.assertRaises(YamlError) as ctx:
+            parse_all("a: 1\nb:\n\t- x\n")
+        self.assertEqual(ctx.exception.line, 3)

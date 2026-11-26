@@ -66,14 +66,13 @@ class Parser:
                 continue
             break
 
-    @staticmethod
-    def _indent(line: str) -> int:
+    def _indent(self, line: str) -> int:
         n = 0
         for ch in line:
             if ch == " ":
                 n += 1
             elif ch == "\t":
-                raise YamlError(0, "tab 缩进：规范禁止，本解析器不猜")
+                raise YamlError(self.i + 1, "tab 缩进：规范禁止，本解析器不猜")
             else:
                 break
         return n
@@ -127,7 +126,7 @@ class Parser:
             if item == "":
                 out.append(self._parse_block(indent + 1))
                 continue
-            if _looks_like_key(item):
+            if item[:1] not in {"{", "[", "'", '"'} and _looks_like_key(item):
                 # `- key: value`：把这个虚拟行按更深缩进重新解析
                 self.i -= 1
                 self.raw[self.i] = " " * (indent + 2) + item
@@ -153,6 +152,7 @@ class Parser:
                 raise YamlError(self.i + 1, "映射值缩进不一致")
             if body.startswith("- ") or body == "-":
                 break
+            lineno = self.i + 1
             m = KEY_LINE.match(body)
             if not m:
                 raise YamlError(self.i + 1, f"不是合法的键值行：{body[:40]}")
@@ -160,15 +160,22 @@ class Parser:
             if key == "<<":
                 raise YamlError(lineno, "不支持合并键 <<（本子集显式拒绝）")
             rest = (m.group("rest") or "").strip()
-            lineno = self.i + 1
             self.i += 1
 
             bs = BLOCK_SCALAR.match(rest)
             if bs:
                 out[key] = self._block_scalar(indent, bs.group(1), bs.group(2))
             elif rest == "":
-                nxt = self._peek_indent()
-                out[key] = self._parse_block(nxt) if nxt > indent else None
+                nxt, starts_seq = self._peek_indent_ex()
+                if nxt > indent:
+                    out[key] = self._parse_block(nxt)
+                elif nxt == indent and starts_seq:
+                    # 块序列可以与父键同缩进：`ports:` 换行后 `- port:` 就是这种
+                    out[key] = self._parse_seq(indent)
+                else:
+                    out[key] = None
+            elif rest[:1] in {"'", '"'} and not _quote_closed(rest):
+                out[key] = self._quoted_multiline(rest, indent, lineno)
             else:
                 out[key] = self._scalar(rest, lineno)
                 extra = self._continuation(indent)
@@ -176,6 +183,21 @@ class Parser:
                     # 多行 plain 标量：续行按空格折行（YAML 的流标量规则）
                     out[key] = f"{out[key]} {extra}".strip()
         return out
+
+    def _quoted_multiline(self, first: str, indent: int, lineno: int) -> str:
+        """单/双引号标量跨行：按空格折行（YAML 的流标量规则）。"""
+        quote = first[:1]
+        buf = [first]
+        while self.i < len(self.raw):
+            line = self.raw[self.i]
+            buf.append(line.strip())
+            self.i += 1
+            if line.rstrip().endswith(quote) and len(line.strip()) > 0:
+                break
+        text = " ".join(x for x in buf if x)
+        if not text.rstrip().endswith(quote):
+            raise YamlError(lineno, f"引号直到文件末尾都未闭合：{first[:30]}")
+        return _unquote(text)
 
     def _continuation(self, indent: int) -> str:
         """吃掉属于上一个标量的续行：缩进更深、且不是新的键/序列项。"""
@@ -198,6 +220,14 @@ class Parser:
         if self.i >= len(self.raw):
             return -1
         return self._indent(self.raw[self.i])
+
+    def _peek_indent_ex(self) -> tuple[int, bool]:
+        self._skip_blank()
+        if self.i >= len(self.raw):
+            return -1, False
+        line = self.raw[self.i]
+        body = line.strip()
+        return self._indent(line), body.startswith("- ") or body == "-"
 
     def _block_scalar(self, parent_indent: int, style: str, chomp: str) -> str:
         lines: list[str] = []
@@ -225,6 +255,12 @@ class Parser:
     # ---- 标量 ----
     def _scalar(self, text: str, lineno: int):
         text = _strip_comment(text).strip()
+        if text[:1] in {"'", '"'}:
+            # 非 plain 标量只能是字符串：`"3.0"` 不能变成 float，`""` 不能变成 None
+            quoted = _unquote(text)
+            if quoted == text:                 # 引号没闭合
+                raise YamlError(lineno, f"引号未闭合：{text[:20]}")
+            return quoted
         # 锚点/别名是 `&name` / `*name` 这种**整token**形态；
         # `**加粗**` 这类 Markdown 文本不能误判成别名（真实台账里就有）。
         if re.fullmatch(r"[&*][A-Za-z0-9_-]+", text):
@@ -235,6 +271,13 @@ class Parser:
                 raise YamlError(lineno, f"流式集合后有多余内容：{rest[:20]}")
             return value
         return _resolve_scalar(_unquote(text))
+
+
+def _quote_closed(text: str) -> bool:
+    q = text[:1]
+    if q not in {"'", '"'}:
+        return True
+    return len(text) > 1 and text.rstrip().endswith(q) and text.rstrip().count(q) >= 2
 
 
 def _looks_like_key(text: str) -> bool:
