@@ -60,7 +60,14 @@ def tokenize(source: str, path: str = "<rule>") -> list[Token]:
             while i < n and source[i] != '"':
                 if source[i] == "\\" and i + 1 < n:
                     nxt = source[i + 1]
-                    buf.append({"n": "\n", "t": "\t"}.get(nxt, nxt))
+                    mapped = {"n": "\n", "t": "\t", '"': '"', "\\": "\\"}.get(nxt)
+                    if mapped is None:
+                        # 未识别的转义保留反斜杠：吃掉它会让 `**\*` 变成 `***`，
+                        # 于是「glob 里不该有反斜杠」这条判据永远看不到证据。
+                        buf.append("\\")
+                        buf.append(nxt)
+                    else:
+                        buf.append(mapped)
                     adv(2)
                     continue
                 buf.append(source[i])

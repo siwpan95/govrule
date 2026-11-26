@@ -1,0 +1,135 @@
+# 诊断码闭集 —— 唯一事实源。
+#
+# 纪律（抄 SARIF ruleId / rustc error code 的做法，见 research/m1-notes.md）：
+#   1. 码一旦发布就不可复用；废弃只改 status，不回收编号；
+#   2. 同一条判据换实现（Python 门禁 → DSL 规则）时，码必须不变，否则历史基线全部失效；
+#   3. 新增码 = 改这个文件 + 在 CHANGELOG 记账，代码里不许裸写字面量。
+#
+# status: active | deprecated（deprecated 仍可解析，但会在 check 阶段告警）
+
+[meta]
+version = 1
+updated = "2026-11-26"
+
+# ---- 前端（解析/类型）----
+[codes.E-LEX-STRING]
+title = "字符串未闭合"
+kind = "syntax"
+severity = "error"
+
+[codes.E-LEX-REGEX]
+title = "正则未闭合"
+kind = "syntax"
+severity = "error"
+
+[codes.E-LEX-CHAR]
+title = "无法识别的字符"
+kind = "syntax"
+severity = "error"
+
+[codes.E-PARSE-TOKEN]
+title = "语法错误：此处不应出现该 token"
+kind = "syntax"
+severity = "error"
+
+[codes.E-PARSE-CLAUSE]
+title = "未知的子句"
+kind = "syntax"
+severity = "error"
+
+[codes.E-PARSE-EXPR]
+title = "表达式不完整或不可求值"
+kind = "syntax"
+severity = "error"
+
+[codes.E-PARSE-DUP]
+title = "同一子句重复声明"
+kind = "syntax"
+severity = "error"
+
+[codes.E-CODE-UNKNOWN]
+title = "诊断码未在闭集登记"
+kind = "contract"
+severity = "error"
+
+# ---- 语义（typeck）----
+[codes.E-RULE-NOSCOPE]
+title = "规则缺少 scope（未声明 = 不可判定，不是全部）"
+kind = "type"
+severity = "error"
+
+[codes.E-RULE-NOASSERT]
+title = "规则缺少 assert"
+kind = "type"
+severity = "error"
+
+[codes.E-RULE-NOEXTRACT]
+title = "规则缺少 extract"
+kind = "type"
+severity = "error"
+
+[codes.E-TYPE-SCOPE]
+title = "scope 形状非法（禁反斜杠/绝对路径/上跳）"
+kind = "type"
+severity = "error"
+
+[codes.E-TYPE-EXTRACT]
+title = "取值函数未知或参数不匹配"
+kind = "type"
+severity = "error"
+
+[codes.E-TYPE-PRED]
+title = "where / exempt 必须是布尔表达式"
+kind = "type"
+severity = "error"
+
+[codes.E-TYPE-ASSERT]
+title = "assert 的类型不成立"
+kind = "type"
+severity = "error"
+
+[codes.E-TYPE-BINDING]
+title = "表达式引用了未绑定的名字"
+kind = "type"
+severity = "error"
+
+[codes.E-TYPE-CODE]
+title = "诊断码未登记或已废弃"
+kind = "contract"
+severity = "error"
+
+[codes.W-RULE-NOAPPLIES]
+title = "规则未声明适用平台，按全部平台处理"
+kind = "type"
+severity = "warning"
+
+# ---- 判据（finding）----
+[codes.F-DEAD-ROOT]
+title = "源码里出现写死的盘符路径"
+kind = "finding"
+severity = "error"
+since = "0.1.0"
+
+[codes.F-DOCS-EXT]
+title = "docs 树内出现非文档扩展名"
+kind = "finding"
+severity = "error"
+since = "0.1.0"
+
+[codes.F-BIG-FILE]
+title = "被跟踪文件超过体积阈值"
+kind = "finding"
+severity = "error"
+since = "0.1.0"
+
+[codes.F-INDEX-MISMATCH]
+title = "索引条目与磁盘文件不构成双射"
+kind = "finding"
+severity = "error"
+since = "0.2.0"
+
+[codes.F-SHAPE-MISMATCH]
+title = "配对文档的结构形状不一致"
+kind = "finding"
+severity = "error"
+since = "0.2.0"

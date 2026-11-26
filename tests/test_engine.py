@@ -206,3 +206,93 @@ class TestBaseline(unittest.TestCase):
             again = b.load(p)
             self.assertEqual(again.keys, keys)
             self.assertTrue(again.has_meta)
+
+
+class TestTypeck(unittest.TestCase):
+    @staticmethod
+    def _mk(scope: str = '"**/*"', where: str = "matches(line, /x/)") -> str:
+        return "\n".join([
+            "rule t.x",
+            "code F-DEAD-ROOT",
+            f"scope repo {scope}",
+            "select each file",
+            "extract text-lines()",
+            f"where {where}",
+            "assert count == 0",
+            "severity blocking",
+            "applies platforms=[nt]",
+            "",
+        ])
+
+    def _check(self, src: str):
+        from govrule import typeck
+        return typeck.check(parse(src, "t.rule")[0])
+
+    def test_valid_rule_has_no_problem(self):
+        self.assertEqual(self._check(RULE), [])
+
+    def test_absolute_glob_rejected(self):
+        codes = {d.code for d in self._check(self._mk(scope='"/abs/**"'))}
+        self.assertIn("E-TYPE-SCOPE", codes)
+
+    def test_backslash_glob_rejected(self):
+        codes = {d.code for d in self._check(self._mk(scope=r'"**\*"'))}
+        self.assertIn("E-TYPE-SCOPE", codes)
+
+    def test_non_bool_where_rejected(self):
+        codes = {d.code for d in self._check(self._mk(where="line"))}
+        self.assertIn("E-TYPE-PRED", codes)
+
+    def test_unknown_extractor_rejected(self):
+        codes = {d.code for d in self._check(RULE.replace("text-lines(comments)", "magic()"))}
+        self.assertIn("E-TYPE-EXTRACT", codes)
+
+    def test_unbound_name_rejected(self):
+        codes = {d.code for d in self._check(RULE.replace("matches(line,", "matches(buf,"))}
+        self.assertIn("E-TYPE-BINDING", codes)
+
+    def test_unknown_code_rejected(self):
+        # 绕过 parser 的码校验，直接改 AST，验证 typeck 也会兜底
+        from govrule import typeck
+        r = parse(RULE, "t.rule")[0]
+        r.code = "F-NOT-IN-TABLE"
+        self.assertIn("E-TYPE-CODE", {d.code for d in typeck.check(r)})
+
+
+class TestSarif(unittest.TestCase):
+    def test_sarif_shape(self):
+        from govrule import sarif
+        repo = Repo(Path("."))
+        rule = parse(RULE, "t.rule")[0]
+        from govrule.evaluator import RuleResult
+        from govrule.diagnostics import Diagnostic
+        f = Diagnostic("F-DEAD-ROOT", "a.py", 3, 1, "x", expected="e", found="f")
+        res = [RuleResult(rule.rule_id, __import__("govrule.values", fromlist=["Verdict"]).Verdict.FAIL,
+                          1, findings=[f])]
+        out = sarif.build(res, Path("."))
+        self.assertEqual(out["version"], "2.1.0")
+        self.assertEqual(out["runs"][0]["results"][0]["ruleId"], "F-DEAD-ROOT")
+        self.assertEqual(out["runs"][0]["results"][0]["locations"][0]
+                         ["physicalLocation"]["region"]["startLine"], 3)
+
+
+class TestShadow(unittest.TestCase):
+    def test_compare_and_promotion(self):
+        from govrule import shadow
+        from govrule.evaluator import RuleResult
+        from govrule.diagnostics import Diagnostic
+        from govrule.values import Verdict
+        f = Diagnostic("F-DEAD-ROOT", "a.py", 1, 1, "x")
+        res = [RuleResult("r", Verdict.FAIL, 1, findings=[f])]
+        rec = shadow.compare(res, 1, {("a.py", 1)}, Path("."), "dig")
+        self.assertEqual((rec.agree, rec.only_dsl, rec.only_ref), (1, 0, 0))
+        self.assertFalse(rec.diverged)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "l.jsonl"
+            for _ in range(3):
+                shadow.append(p, rec)
+            ok, why = shadow.promotion_status(p, 3, "dig")
+            self.assertTrue(ok, why)
+            ok2, _ = shadow.promotion_status(p, 3, "other-digest")
+            self.assertFalse(ok2)   # 换了规则摘要，历史不算数

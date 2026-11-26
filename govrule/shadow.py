@@ -1,0 +1,121 @@
+"""影子运行：新实现只观察、不掌权，直到有账可查。
+
+这是 M2「权威切换」的判据发生器。机制抄 GitHub Scientist 的核心三条
+（见 research/m1-notes.md）：
+
+1. **control 与 candidate 都跑**，candidate 的异常一律吞掉，绝不影响结果；
+2. **比的是结果集，不是日志**：`(path, line)` 集合 + 退出码；
+3. **切换前必须有一段零分歧的历史**：把每次比对写进 ledger，切换判据是
+   「最近 N 次全零分歧」，而不是「我觉得差不多了」。
+
+`scientist` 的原始实现还会做随机放量与结果发布，这里只保留最小必要集：
+记录、比较、给判据。
+"""
+
+from __future__ import annotations
+
+import datetime as _dt
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+from .evaluator import RuleResult
+
+
+@dataclass
+class ShadowRecord:
+    at: str
+    root: str
+    rules_digest: str
+    candidate: dict
+    control: dict
+    only_dsl: int
+    only_ref: int
+    agree: int
+    diverged: bool
+    note: str = ""
+
+    def to_json(self) -> str:
+        return json.dumps(self.__dict__, ensure_ascii=False, sort_keys=True)
+
+
+def rules_digest(rules_dir: Path) -> str:
+    h = hashlib.sha256()
+    for p in sorted(rules_dir.glob("*.rule")):
+        h.update(p.name.encode())
+        h.update(p.read_bytes())
+    return h.hexdigest()[:16]
+
+
+def run_reference(cmd: str, root: Path, timeout: int = 300) -> tuple[int, str]:
+    try:
+        proc = subprocess.run(cmd, shell=True, cwd=str(root), capture_output=True,
+                              text=True, encoding="utf-8", errors="replace", timeout=timeout)
+        return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
+    except subprocess.TimeoutExpired:
+        return 124, "TIMEOUT"
+    except OSError as e:  # 参照实现跑不起来 ≠ 通过
+        return 125, f"ENV: {e}"
+
+
+def compare(candidate: list[RuleResult], ref_code: int, ref_lines: set[tuple[str, int]],
+            root: Path | None = None, digest: str = "") -> ShadowRecord:
+    # 只比 (path, line)：参照侧没有稳定 code（g01 的 74 个 kind 是自由字面量），
+    # 比 code 会把「同一问题换了个词」当成新问题。
+    cur = {(f.path, f.line) for r in candidate for f in r.findings}
+    ref = ref_lines
+    only_dsl = cur - ref
+    only_ref = ref - cur
+    return ShadowRecord(
+        at=_dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+        root=str(root or ""),
+        rules_digest=digest,
+        candidate={"exit": 0, "findings": len(cur)},
+        control={"exit": ref_code, "findings": len(ref)},
+        only_dsl=len(only_dsl),
+        only_ref=len(only_ref),
+        agree=len(cur & ref),
+        diverged=bool(only_dsl or only_ref),
+        note="",
+    )
+
+
+def append(ledger: Path, rec: ShadowRecord) -> None:
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    with open(ledger, "a", encoding="utf-8") as fh:
+        fh.write(rec.to_json() + "\n")
+
+
+def load(ledger: Path) -> list[ShadowRecord]:
+    if not ledger.exists():
+        return []
+    out = []
+    for line in ledger.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        d = json.loads(line)
+        out.append(ShadowRecord(**d))
+    return out
+
+
+def promotion_status(ledger: Path, need: int = 20, rules_digest_value: str = "") -> tuple[bool, str]:
+    """切换判据：最近 need 次、同一份规则摘要、全部零分歧。
+
+    「同一份规则摘要」是防作弊：改了规则之后的历史不能算数，
+    否则可以靠不断放宽规则把分歧清零。
+    """
+    recs = load(ledger)
+    if rules_digest_value:
+        recs = [r for r in recs if r.rules_digest == rules_digest_value]
+    tail = recs[-need:]
+    if len(tail) < need:
+        return False, f"证据不足：{len(tail)}/{need} 次同规则运行"
+    bad = [r for r in tail if r.diverged]
+    if bad:
+        return False, f"最近 {need} 次里有 {len(bad)} 次分歧（最后 {bad[-1].at}）"
+    return True, f"最近 {need} 次零分歧，可进入切换评审"

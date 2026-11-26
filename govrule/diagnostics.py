@@ -13,9 +13,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
-#: 诊断码闭集。新增码 = 改这个表，不允许在代码里裸写字面量。
-CODES: dict[str, str] = {
+#: 诊断码闭集：从 ``codes.toml`` 加载（数据是唯一事实源）；包内缺文件时退回内建表，
+#: 保证「零依赖 + 单文件」形态也能跑。两处不一致时以 toml 为准，且 CI 用 --list-codes 对账。
+_BUILTIN_CODES = {
     "E-LEX-STRING": "字符串未闭合",
     "E-LEX-REGEX": "正则未闭合",
     "E-LEX-CHAR": "无法识别的字符",
@@ -24,15 +26,44 @@ CODES: dict[str, str] = {
     "E-PARSE-EXPR": "表达式不完整",
     "E-PARSE-DUP": "同一子句重复声明",
     "E-CODE-UNKNOWN": "诊断码未在闭集登记",
-    "E-SEM-VERDICT": "判定结果不可聚合",
     "E-RULE-NOSCOPE": "规则缺少 scope（未声明 = 不可判定，不是全部）",
     "E-RULE-NOASSERT": "规则缺少 assert",
     "E-RULE-NOEXTRACT": "规则缺少 extract",
-    "W-RULE-NOAPPLIES": "规则未声明适用平台，按全部平台处理",
+    "E-TYPE-SCOPE": "scope 形状非法",
+    "E-TYPE-EXTRACT": "取值函数未知或参数不匹配",
+    "E-TYPE-PRED": "where / exempt 必须是布尔表达式",
+    "E-TYPE-ASSERT": "assert 的类型不成立",
+    "E-TYPE-BINDING": "表达式引用了未绑定的名字",
+    "E-TYPE-CODE": "诊断码未登记或已废弃",
+    "W-RULE-NOAPPLIES": "规则未声明适用平台",
     "F-DEAD-ROOT": "源码里出现写死的盘符路径",
     "F-DOCS-EXT": "docs 树内出现非文档扩展名",
     "F-BIG-FILE": "被跟踪文件超过体积阈值",
+    "F-INDEX-MISMATCH": "索引条目与磁盘文件不构成双射",
+    "F-SHAPE-MISMATCH": "配对文档的结构形状不一致",
 }
+
+
+def load_codes(path: Path | None = None) -> dict[str, dict]:
+    p = path or (Path(__file__).with_name("codes.toml"))
+    try:
+        import tomllib
+        with open(p, "rb") as fh:
+            data = tomllib.load(fh)
+        table = data.get("codes", {})
+        if table:
+            return table
+    except (OSError, ValueError):
+        pass
+    return {k: {"title": v, "kind": "builtin", "severity": "error"} for k, v in _BUILTIN_CODES.items()}
+
+
+CODE_TABLE = load_codes()
+CODES: dict[str, str] = {k: v.get("title", "") for k, v in CODE_TABLE.items()}
+
+
+def code_status(code: str) -> str:
+    return CODE_TABLE.get(code, {}).get("status", "active")
 
 
 @dataclass(frozen=True)

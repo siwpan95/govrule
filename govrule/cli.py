@@ -19,6 +19,9 @@ import sys
 from pathlib import Path
 
 from . import baseline as bl_mod
+from . import sarif as sarif_mod
+from . import shadow as shadow_mod
+from . import typeck as tc
 from .diagnostics import DiagnosticError
 from .evaluator import RuleResult, evaluate
 from .facts import Repo
@@ -29,7 +32,9 @@ from .values import EXIT_BLOCKING, EXIT_INCOMPLETE, EXIT_OK, EXIT_USAGE, Verdict
 def load_rules(rules_dir: Path) -> list:
     rules = []
     for p in sorted(rules_dir.glob("*.rule")):
-        rules.extend(parse(p.read_text(encoding="utf-8"), str(p)))
+        for r in parse(p.read_text(encoding="utf-8"), str(p)):
+            r.source = str(p)
+            rules.append(r)
     return rules
 
 
@@ -60,6 +65,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--platform", default="nt", choices=["nt", "posix"])
     run.add_argument("--json", action="store_true")
     run.add_argument("--quiet", action="store_true", help="只打汇总行")
+    run.add_argument("--format", default="text", choices=["text", "json", "sarif"])
     run.add_argument("--max-findings", type=int, default=50, help="仅影响显示，不影响判定与退出码")
     run.add_argument("--baseline", type=Path, help="基线文件：命中的存量不阻断，新增即拦")
     run.add_argument("--pass-on-stale", action="store_true", help="允许过期账单通过（CI 下会被拒绝）")
@@ -73,6 +79,19 @@ def main(argv: list[str] | None = None) -> int:
     bw.add_argument("--allow-growth", action="store_true")
     bw.add_argument("--ci", action="store_true")
     bw.add_argument("--platform", default="nt", choices=["nt", "posix"])
+
+    sh = sub.add_parser("shadow", help="影子运行：与参照实现比对并记账（M2 切换判据）")
+    sh.add_argument("--rules", required=True, type=Path)
+    sh.add_argument("--root", required=True, type=Path)
+    sh.add_argument("--reference-cmd", required=True, help="参照实现命令（在 --root 下执行）")
+    sh.add_argument("--reference-regex", default=r"^\s*BLOCK (.+):(\d+):")
+    sh.add_argument("--ledger", type=Path, required=True)
+    sh.add_argument("--require", type=int, default=0, help="只查切换判据：最近 N 次是否零分歧")
+    sh.add_argument("--platform", default="nt", choices=["nt", "posix"])
+
+    chk = sub.add_parser("check", help="静态检查（不读仓，只判规则本身）")
+    chk.add_argument("--rules", required=True, type=Path)
+    chk.add_argument("--json", action="store_true")
 
     lst = sub.add_parser("list", help="列出规则与它们声称的判定域")
     lst.add_argument("--rules", required=True, type=Path)
@@ -97,6 +116,44 @@ def main(argv: list[str] | None = None) -> int:
             print(f"written {len(cur)} key(s) -> {args.out}")
             print("  " + d.render())
             return EXIT_OK
+
+        if args.cmd == "shadow":
+            digest = shadow_mod.rules_digest(args.rules)
+            if args.require:
+                ok, why = shadow_mod.promotion_status(args.ledger, args.require, digest)
+                print(("PROMOTE " if ok else "HOLD    ") + why)
+                return EXIT_OK if ok else EXIT_BLOCKING
+            results = run_rules(args.rules, args.root, args.platform)
+            code, out = shadow_mod.run_reference(args.reference_cmd, args.root)
+            import re as _re
+            rx = _re.compile(args.reference_regex)
+            ref = set()
+            for line in out.splitlines():
+                m = rx.match(line)
+                if m:
+                    ref.add((m.group(1).replace("\\", "/"), int(m.group(2))))
+            rec = shadow_mod.compare(results, code, ref, args.root, digest)
+            shadow_mod.append(args.ledger, rec)
+            print(f"shadow: agree={rec.agree} only_dsl={rec.only_dsl} only_ref={rec.only_ref} "
+                  f"candidate_exit={code} diverged={rec.diverged}")
+            print(f"ledger: {args.ledger}")
+            return EXIT_OK
+
+        if args.cmd == "check":
+            rules = load_rules(args.rules)
+            problems: list = []
+            for r in rules:
+                for d in tc.check(r):
+                    problems.append(d)
+            if args.json:
+                print(json.dumps([{"code": d.code, "path": d.path, "line": d.line,
+                                   "message": d.message, "expected": d.expected, "found": d.found}
+                                  for d in problems], ensure_ascii=False, indent=2))
+            else:
+                for d in problems:
+                    print(d.render())
+                print(f"check: {len(rules)} rule(s), {len(problems)} problem(s)")
+            return EXIT_USAGE if problems else EXIT_OK
 
         if args.cmd == "list":
             for r in load_rules(args.rules):
@@ -134,6 +191,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"baseline stale: {len(d.fixed)} key(s) no longer occur -> exit 1（过期账单必须销账）",
               file=sys.stderr)
         code = EXIT_BLOCKING
+
+    if getattr(args, "format", "text") == "sarif":
+        print(sarif_mod.dumps(results, args.root))
+        return code
 
     if args.json:
         print(json.dumps({

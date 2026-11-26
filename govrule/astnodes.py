@@ -103,6 +103,7 @@ class Rule:
     platforms: tuple[str, ...] = ("nt", "posix")
     code: str = "F-DEAD-ROOT"      # 诊断码，必须是 diagnostics.CODES 里的闭集成员
     exemptions: list[Exemption] = field(default_factory=list)
+    source: str = ""            # 规则文件路径（诊断定位用）
 
     #: 报告里每一条规则都必须能回答「我到底看了什么」
     def describe(self) -> str:
