@@ -1,0 +1,5 @@
+# 故意写错：未知取值函数 + 缺 scope。用来验证 check 会对坏规则非零退出。
+rule bad.demo
+code F-DEAD-ROOT
+extract magic()
+assert count == 0

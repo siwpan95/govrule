@@ -527,3 +527,42 @@ class TestCommandAssert(unittest.TestCase):
         from govrule.diagnostics import DiagnosticError
         with self.assertRaises(DiagnosticError):
             _require_rules(Path("/definitely/not/here"))
+
+
+class TestPythonAst(unittest.TestCase):
+    def test_syntax_error_detected(self):
+        from govrule.pyast import scan
+        rep = scan("def f(:\n    pass\n", "x.py")
+        self.assertTrue(rep.syntax_error)
+
+    def test_invalid_escape_becomes_warning(self):
+        from govrule.pyast import scan
+        raw_ok = 'import re\np = re.compile(r"\\d")\n'      # 原始串：无告警
+        self.assertEqual(scan(raw_ok, "x.py").warnings, [])
+        plain_bad = 'p = "\\d"\n'                          # 普通串：非法转义
+        self.assertTrue(scan(plain_bad, "x.py").warnings)
+
+    def test_imports_extracted_and_resolved(self):
+        from govrule.pyast import resolvable, scan
+        rep = scan("import os\nimport json\ndef f():\n    import sys\n", "x.py")
+        names = [m for _, m in rep.imports]
+        self.assertEqual(names, ["os", "json", "sys"])
+        self.assertTrue(resolvable("json", Path(".")))
+        self.assertFalse(resolvable("definitely_not_a_module_xyz", Path(".")))
+
+    def test_relative_import_skipped(self):
+        from govrule.pyast import scan
+        rep = scan("from . import x\nfrom .y import z\n", "x.py")
+        self.assertEqual(rep.imports, [])
+
+    def test_rule_reports_undefined_import(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "govrule").mkdir()
+        (root / "govrule" / "a.py").write_text("import rquests\n", encoding="utf-8")
+        rule = parse('rule py.i\ncode F-PY-IMPORT\nscope repo "govrule/**/*.py"\n'
+                     'assert imports_resolve()\nseverity blocking\napplies platforms=[nt]\n', "t")[0]
+        r = evaluate(rule, Repo(root))
+        self.assertIs(r.verdict, Verdict.FAIL)
+        self.assertEqual(r.findings[0].code, "F-PY-IMPORT")

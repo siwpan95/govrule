@@ -1,0 +1,8 @@
+# g10-①：规则目录不存在时，check 必须非零退出（而不是「0 条规则 = 0 个问题」）
+rule g10.missing-rules
+code    F-CMD-SILENT
+scope   repo "pyproject.toml"
+select  each file
+assert  command_fails("python -m govrule check --rules /nonexistent-rules-xyz", 60)
+severity blocking
+applies platforms=[nt, posix]

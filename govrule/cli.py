@@ -178,6 +178,10 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"check: {len(rules)} rule(s), {len(problems)} problem(s)")
             return EXIT_USAGE if problems else EXIT_OK
 
+        if args.cmd in {"run", "shadow", "baseline-write"} and not args.root.is_dir():
+            print(f"{args.root}: 不是目录（--root 指向的判定域不存在）", file=sys.stderr)
+            return EXIT_USAGE
+
         if args.cmd == "list":
             for r in load_rules(args.rules):
                 print(f"{r.describe()}  platforms={','.join(r.platforms)}")

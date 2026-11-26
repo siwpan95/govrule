@@ -29,7 +29,7 @@
 | 结构化断言 `bijection` | 两侧分别出码（仅左 / 仅右） | ✅ 0.3.0（含单射检查） |
 | 结构化断言 `same_shape` | 按结构签名比较，且配对键显式声明 | ✅ 0.4.1（`paired_shape(".en.md")`；判据按 CommonMark 校正：编号非结构、分隔符是结构；仓内暂无配对语料，靠测试覆盖） |
 | CST / join | 位置敏感 + ≤2 跳非递归 join | ◐ Markdown CST-lite 已成（0.4.0）；通用 CST 与 join 未做 |
-| 覆盖率 | ≥10/14 道门禁可表达 | ✅ 11/20 可表达（主规则集 6 条 + examples 5 条）；明细见下表 |
+| 覆盖率 | ≥10/14 道门禁可表达 | ✅ 13/20 可表达（主规则集 8 条 + rules-exec 3 条 + examples 5 条）；另 2 道为部分覆盖 |
 
 ## 3. M2 切换判据（写死，不许口头放宽）
 
@@ -49,22 +49,22 @@
 | g01 死根路径 | ✅ | `matches` + `is-dead` + 四类 exempt |
 | g03 凭据 | ✅ | 供应商前缀 + allow/占位符豁免 |
 | g05 卫生（大文件） | ✅ | `file-meta()` + `line.size` |
-| g06 编号契约 | ◐ | `paired_shape(..., "numbering")`，本仓无双语料（examples/） |
-| g07 事实源时点 | ◐ | `all_match(files(...), /日期/)`，本仓无事实台账（examples/） |
+| g10 门禁必须响 | ✅ | `rules-exec/` 三条 `command_fails(...)`：缺规则目录 / 坏规则 / 缺根目录都必须非零 |
 | g13 docs 扩展名 | ✅ | `filename()` + 白名单 |
 | g15 索引契约 | ✅ | `bijection(md-links(), files(...))` |
 | g19 文档引用 | ✅ | `all_resolve(md-links())`（仅存在性，不判锚点） |
 | g00 门禁自检 | ◐ | `command_ok(...)`，需 `--allow-exec`（examples/） |
 | g04 推送证据 | ◐ | `command_ok("git ls-remote origin ...")`，需网络（examples/） |
-| g10 门禁必须响 | ◐ | `command_fails(...)`——**它当场抓出本仓 `check` 对不存在的规则目录退 0**（examples/） |
-| g04 / g08 / g12 | ✗ | 需要 git 历史与对象库 |
-| g09 / g11 | ✗ | 需要 Python AST |
-| g14 / g16 / g17 / g18 | ✗ | 需要 YAML/台账日期运算 |
+| g06 编号契约 | ◐ | `paired_shape(..., "numbering")`，本仓无双语料（examples/） |
+| g07 事实源时点 | ◐ | `all_match(files(...), /日期/)`，本仓无事实台账（examples/） |
+| g09 Python 卫生 | ◐ | `python_ok()`：语法错误判红、SyntaxWarning 告警；编码/控制台判据未做 |
+| g11 未定义名 | ◐ | `imports_resolve()`：只判顶层导入可解析（拼写级），不做作用域分析 |
+| g08 / g12 | ✗ | 需要 git 历史与对象库 |
+| g14 / g16 / g17 / g18 | ✗ | 需要 YAML 与台账日期运算 |
 | g20 | ✗ | 机器事实（Windows 专属路径存在性） |
 
-**结论**：11/20 可表达（主规则集 6 条常绿，examples 5 条需 `--allow-exec` 或网络）。
-剩余 9 道卡在**结构化语言解析（AST）**与 **git 历史**上：g08 / g09 / g11 / g12 /
-g14 / g16 / g17 / g18 / g20。补 AST 可再解锁 3 道左右。
+**结论**：13/20 可表达，其中 g09 / g11 为部分覆盖（单文件面）。
+剩余 7 道卡在 **git 历史**（g08 / g12）与**台账/派生数据**（g14 / g16 / g17 / g18 / g20）上。
 
 ## 4. 已知缺口（不要当成已解决）
 
@@ -88,3 +88,4 @@ g14 / g16 / g17 / g18 / g20。补 AST 可再解锁 3 道左右。
 | 2026-11-27 | 0.4.1 | 按 CommonMark 纠正：编号降为可选、分隔符升为结构、首项 start、UTF-16 列号 |
 | 2026-11-27 | 0.5.0 | 嵌套列表、`all_resolve` / `all_match`、规则集扩到 6 条 |
 | 2026-11-27 | 0.6.0 | 命令断言 `command_ok` / `command_fails`（默认禁执行）；覆盖率 8→11 |
+| 2026-11-27 | 0.7.0 | Python AST 单文件面（语法/转义告警/导入解析）；g10 升为主规则；覆盖率 11→13 |

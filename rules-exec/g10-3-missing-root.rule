@@ -1,0 +1,8 @@
+# g10-③：--root 不存在时，run 必须按用法错误退出（2），不能悄悄判「没扫到」
+rule g10.missing-root
+code    F-CMD-SILENT
+scope   repo "pyproject.toml"
+select  each file
+assert  command_fails("python -m govrule run --rules rules --root /nonexistent-root-xyz", 120)
+severity blocking
+applies platforms=[nt, posix]

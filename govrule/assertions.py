@@ -23,7 +23,8 @@ from .mdparse import DEFAULT_KEYS, first_mismatch, parse as parse_md
 from .values import Verdict
 
 SUPPORTED = {"bijection", "paired_shape", "all_resolve", "all_match",
-             "command_ok", "command_fails"}
+             "command_ok", "command_fails",
+             "python_ok", "imports_resolve"}
 EXTRACTOR_ARITY = {"files": 1, "md-links": 0}
 
 
@@ -54,6 +55,8 @@ def evaluate(rule: Rule, repo: Repo, scope_files: list[str], allow_exec: bool = 
         return _all_resolve(rule, repo, scope_files)
     if a.name == "all_match":
         return _all_match(rule, repo, scope_files)
+    if a.name in {"python_ok", "imports_resolve"}:
+        return _python(rule, repo, scope_files)
     if a.name in {"command_ok", "command_fails"}:
         return _command(rule, repo, allow_exec)
 
@@ -227,3 +230,40 @@ def _command(rule: Rule, repo: Repo, allow_exec: bool) -> RuleResult:
                                          expected=expected, found=f"exit {res.code}：{res.output[:300]}")]
     verdict = Verdict.PASS if ok else Verdict.FAIL
     return RuleResult(rule.rule_id, verdict, 1, findings=findings, matched=1)
+
+
+def _python(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
+    """对 scope 内的 .py 做单文件检查。零文件 → UNKNOWN（零对象不等于零问题）。"""
+    from .pyast import resolvable, scan
+    a = rule.assertion
+    assert isinstance(a, StructuredAssert)
+    files = [f for f in scope_files if f.endswith(".py")]
+    if not files:
+        return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0, note="scope 内没有 .py 文件")
+
+    findings: list[Diagnostic] = []
+    for rel in files:
+        text = repo.read(rel)
+        if text is None:
+            continue
+        rep = scan(text, rel)
+        if rep.syntax_error:
+            findings.append(Diagnostic("F-PY-SYNTAX", rel, rep.line, 1,
+                                       "语法错误", expected="可解析的 Python", found=rep.syntax_error))
+            continue
+        if a.name == "python_ok":
+            for line, msg in rep.warnings:
+                findings.append(Diagnostic("F-PY-WARN", rel, line, 1,
+                                           "SyntaxWarning", expected="无告警", found=msg,
+                                           severity="warning"))
+        else:
+            for line, mod in rep.imports:
+                if not resolvable(mod, repo.root):
+                    findings.append(Diagnostic("F-PY-IMPORT", rel, line, 1,
+                                               "导入无法解析", expected="标准库/已装包/仓内模块", found=mod))
+
+    blocking = [f for f in findings if f.severity == "error"]
+    warned = [f for f in findings if f.severity != "error"]
+    verdict = Verdict.FAIL if blocking else Verdict.PASS
+    return RuleResult(rule.rule_id, verdict, len(files), findings=blocking,
+                      warned=warned, matched=len(findings))

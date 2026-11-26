@@ -1,0 +1,10 @@
+# Python 源码必须可解析、且不触发 SyntaxWarning（非法转义是典型）
+# 非法转义在 3.12+ 是 SyntaxWarning、将来是 SyntaxError；现在判出来，避免升级时集中爆。
+
+rule py.syntax
+code    F-PY-SYNTAX
+scope   repo "**/*.py" exclude ["**/__pycache__/**", "tools/gate/**", "**/.venv*/**"]
+select  each file
+assert  python_ok()
+severity blocking
+applies platforms=[nt, posix]

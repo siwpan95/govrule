@@ -1,0 +1,8 @@
+# g10-②：坏规则（未知取值函数/缺 scope）必须被判出并非零退出
+rule g10.bad-rule
+code    F-CMD-SILENT
+scope   repo "pyproject.toml"
+select  each file
+assert  command_fails("python -m govrule check --rules tests/fixtures/badrule", 60)
+severity blocking
+applies platforms=[nt, posix]

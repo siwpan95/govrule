@@ -128,6 +128,24 @@ kind = "finding"
 severity = "error"
 since = "0.2.0"
 
+[codes.F-PY-SYNTAX]
+title = "Python 源码无法解析"
+kind = "finding"
+severity = "error"
+since = "0.7.0"
+
+[codes.F-PY-WARN]
+title = "Python 源码触发 SyntaxWarning（典型：非法转义）"
+kind = "finding"
+severity = "warning"
+since = "0.7.0"
+
+[codes.F-PY-IMPORT]
+title = "顶层导入无法解析（拼写错误或漏声明依赖）"
+kind = "finding"
+severity = "error"
+since = "0.7.0"
+
 [codes.F-CMD-FAILED]
 title = "命令以非零退出码结束（应当通过的那条没通过）"
 kind = "finding"

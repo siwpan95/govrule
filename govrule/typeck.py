@@ -157,9 +157,15 @@ def check(rule: Rule) -> list[Diagnostic]:
     a = rule.assertion
     if isinstance(a, StructuredAssert):
         if a.name not in {"bijection", "paired_shape", "all_resolve", "all_match",
-                          "command_ok", "command_fails"}:
+                          "command_ok", "command_fails",
+                          "python_ok", "imports_resolve"}:
             out.append(_err("E-TYPE-ASSERT", rule.line, f"未知的结构化断言 {a.name}", "bijection", a.name))
         if a.name == "paired_shape":
+            return out
+        if a.name in {"python_ok", "imports_resolve"}:
+            if a.args:
+                out.append(_err("E-TYPE-ASSERT", rule.line, f"{a.name} 不接受参数",
+                                "无参数", str(len(a.args))))
             return out
         if a.name in {"command_ok", "command_fails"}:
             if not a.args or not isinstance(a.args[0], Str):
