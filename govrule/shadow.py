@@ -72,7 +72,7 @@ def compare(candidate: list[RuleResult], ref_code: int, ref_lines: set[tuple[str
     only_ref = ref - cur
     return ShadowRecord(
         at=_dt.datetime.now().astimezone().isoformat(timespec="seconds"),
-        root=str(root or ""),
+        root=Path(root).name if root else "",   # 只记仓名：台账要入库，不能带盘符
         rules_digest=digest,
         candidate={"exit": 0, "findings": len(cur)},
         control={"exit": ref_code, "findings": len(ref)},

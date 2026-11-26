@@ -48,8 +48,7 @@ def load_codes(path: Path | None = None) -> dict[str, dict]:
     p = path or (Path(__file__).with_name("codes.toml"))
     try:
         import tomllib
-        with open(p, "rb") as fh:
-            data = tomllib.load(fh)
+        data = tomllib.loads(Path(p).read_bytes().decode("utf-8"))
         table = data.get("codes", {})
         if table:
             return table

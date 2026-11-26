@@ -453,16 +453,20 @@ class TestNestedAndAssert(unittest.TestCase):
 
     def test_all_match_zero_objects_is_unknown(self):
         root = self._repo({"docs/事实源/README.md": "无日期\n"})
-        rule = parse('rule t.m\ncode F-NO-MATCH\nscope repo "docs/事实源/**/*.md"\n'
-                     'assert all_match(files("docs/事实源/**/*.md", "docs/事实源/README.md"), /2026-\d\d-\d\d/)\n'
-                     'severity blocking\napplies platforms=[nt]\n', "t")[0]
+        src = ('rule t.m\ncode F-NO-MATCH\nscope repo "docs/事实源/**/*.md"\n'
+               'assert all_match(files("docs/事实源/**/*.md", "docs/事实源/README.md"), '
+               r'/2026-\d\d-\d\d/)' + '\n'
+               'severity blocking\napplies platforms=[nt]\n')
+        rule = parse(src, "t")[0]
         r = evaluate(rule, Repo(root))
         self.assertIs(r.verdict, Verdict.UNKNOWN)   # 零对象不得判 PASS
 
     def test_all_match_finds_missing_date(self):
         root = self._repo({"docs/事实源/x.md": "没有日期\n"})
-        rule = parse('rule t.m\ncode F-NO-MATCH\nscope repo "docs/事实源/**/*.md"\n'
-                     'assert all_match(files("docs/事实源/**/*.md"), /2026-\d\d-\d\d/)\n'
-                     'severity blocking\napplies platforms=[nt]\n', "t")[0]
+        src = ('rule t.m\ncode F-NO-MATCH\nscope repo "docs/事实源/**/*.md"\n'
+               'assert all_match(files("docs/事实源/**/*.md"), '
+               r'/2026-\d\d-\d\d/)' + '\n'
+               'severity blocking\napplies platforms=[nt]\n')
+        rule = parse(src, "t")[0]
         r = evaluate(rule, Repo(root))
         self.assertIs(r.verdict, Verdict.FAIL)

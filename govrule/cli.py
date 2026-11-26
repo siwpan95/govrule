@@ -88,6 +88,7 @@ def main(argv: list[str] | None = None) -> int:
     sh.add_argument("--ledger", type=Path, required=True)
     sh.add_argument("--require", type=int, default=0, help="只查切换判据：最近 N 次是否零分歧")
     sh.add_argument("--platform", default="nt", choices=["nt", "posix"])
+    sh.add_argument("--rule", action="append", default=[], help="只比较这些规则（默认全部）")
 
     chk = sub.add_parser("check", help="静态检查（不读仓，只判规则本身）")
     chk.add_argument("--rules", required=True, type=Path)
@@ -124,6 +125,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(("PROMOTE " if ok else "HOLD    ") + why)
                 return EXIT_OK if ok else EXIT_BLOCKING
             results = run_rules(args.rules, args.root, args.platform)
+            if args.rule:
+                results = [r for r in results if r.rule_id in args.rule]
             code, out = shadow_mod.run_reference(args.reference_cmd, args.root)
             import re as _re
             rx = _re.compile(args.reference_regex)
