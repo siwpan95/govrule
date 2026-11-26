@@ -1,0 +1,5 @@
+# Baseline ratchet for this gate. One finding key per line.
+# 棘轮只允许单向收紧：基线里的条目是**已复核并接受**的存量，
+# 新增问题不在基线内 ⇒ 阻断；往基线里加行意味着「我确认这条接受」，要留理由。
+# 刷新前必须先把剩余条目整体过一遍：
+#   python tools/gate/governance/gates/g07_doc_freshness.py --no-baseline --list-all

@@ -1,0 +1,7 @@
+{
+  "name": "govrule",
+  "private": true,
+  "scripts": {
+    "check:governance": "node tools/gate/governance/run.ts --no-profile"
+  }
+}

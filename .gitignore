@@ -6,3 +6,8 @@ dist/
 .venv/
 .pytest_cache/
 baseline*.txt
+
+# --- allin-governance：凭据面（g05-hygiene 校验这几条，勿删）---
+.env
+*.pem
+*.key
