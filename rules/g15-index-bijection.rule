@@ -1,0 +1,13 @@
+# 文档索引契约：索引条目 ⇄ 磁盘文档必须构成双射（g15 的 D1/D2 合并判据）
+#
+# 为什么是一条规则而不是两条：D1（有文档未登记）与 D2（索引指向不存在的文件）
+# 是同一次比较的两个方向。分成两条会跑两遍索引解析，且两边的「总数」迟早对不上。
+# 但**诊断必须分向**——删索引项与补索引项是两个动作，不能合成一句「不一致」。
+
+rule g15.index-bijection
+code    F-BIJ-LEFT-ONLY
+scope   repo "docs/INDEX.md"
+select  each file
+assert  bijection(md-links(), files("docs/**/*.md", "docs/INDEX.md"))
+severity blocking
+applies platforms=[nt, posix]

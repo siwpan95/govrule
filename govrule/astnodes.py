@@ -83,6 +83,18 @@ class Exemption:
 
 
 @dataclass
+class StructuredAssert:
+    """结构化断言：比的是两个集合的关系，不是计数。
+
+    为什么不是一个 DIFF 码（见 research/m1-notes.md）：
+    「双射」在工业界没有现成原语，只能由「单射 + 双向差集」拼出来；
+    而两侧缺失的**修复动作不同**（删索引项 vs 补索引项），合成一个码会丢掉诊断价值。
+    """
+    name: str
+    args: tuple["Expr", ...] = ()
+
+
+@dataclass
 class Evidence:
     cite: Expr | None = None
     expected: str = ""
@@ -97,7 +109,7 @@ class Rule:
     select: str | None = None      # "file" | "line"
     extract: Call | None = None
     where: Expr | None = None
-    assertion: Assertion | None = None
+    assertion: Assertion | StructuredAssert | None = None
     evidence: Evidence = field(default_factory=Evidence)
     severity: str = "blocking"
     platforms: tuple[str, ...] = ("nt", "posix")

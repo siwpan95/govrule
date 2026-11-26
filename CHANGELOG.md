@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## 0.3.0 —— 2026-11-26
+
+### 新增
+- **结构化断言 `bijection(left, right)`**：先查单射（`F-BIJ-DUP`），再做双向差集，
+  两侧**分别出码**（`F-BIJ-LEFT-ONLY` / `F-BIJ-RIGHT-ONLY`）。合成一个 DIFF 码会丢掉
+  诊断价值：删索引项与补索引项是两个动作。
+- 抽取器 `md-links()`（Markdown 链接归一化为仓内相对路径）与 `files(pattern, *exclude)`。
+- 新规则 `g15.index-bijection`：索引条目 ⇄ 磁盘文档双射，跑在本仓自身。
+
+### 说明
+- 为什么不做成「一个 mismatched 集合」：见 `docs/记录/2026-11-26-M1调研笔记.md`
+  对 JSON Schema / dbt / SQL EXCEPT 的对照——双射在工业界就是「单射 + 双向差集」，
+  没有现成原语。
+- 35 个测试（新增 4 个双射方向用例）。
+
 ## 0.2.0 —— 2026-11-26
 
 M1 的工程件 + M2 的切换判据。

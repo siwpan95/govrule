@@ -13,7 +13,7 @@
 
 from __future__ import annotations
 
-from .astnodes import BinOp, Call, Ident, Int, Member, Regex, Rule, Str, Unary
+from .astnodes import BinOp, Call, Ident, Int, Member, Regex, Rule, Str, StructuredAssert, Unary
 from .diagnostics import Diagnostic, code_status
 
 #: 取值函数的签名：名字 -> (最少参数, 最多参数, 允许的 flag)
@@ -21,6 +21,8 @@ EXTRACTORS: dict[str, tuple[int, int, frozenset[str]]] = {
     "text-lines": (0, 2, frozenset({"comments", "fences"})),
     "filename": (0, 0, frozenset()),
     "file-meta": (0, 0, frozenset()),
+    "md-links": (0, 0, frozenset()),
+    "files": (1, 9, frozenset()),
 }
 
 PLATFORMS = {"nt", "posix"}
@@ -141,6 +143,8 @@ def check(rule: Rule) -> list[Diagnostic]:
         out.extend(_check_scope(rule))
     if rule.extract is not None:
         out.extend(_check_extract(rule))
+    elif not isinstance(rule.assertion, StructuredAssert):
+        out.append(_err("E-RULE-NOEXTRACT", rule.line, "规则缺少 extract", "extract ..."))
 
     for expr, where in [(rule.where, "where"), *[(e.when, f"exempt {e.name}") for e in rule.exemptions]]:
         if expr is None:
@@ -151,7 +155,15 @@ def check(rule: Rule) -> list[Diagnostic]:
             out.append(_err("E-TYPE-PRED", rule.line, f"{where} 必须是布尔表达式", "bool", t))
 
     a = rule.assertion
-    if a is not None:
+    if isinstance(a, StructuredAssert):
+        if a.name not in {"bijection"}:
+            out.append(_err("E-TYPE-ASSERT", rule.line, f"未知的结构化断言 {a.name}", "bijection", a.name))
+        for arg in a.args:
+            if not isinstance(arg, Call) or arg.name not in {"files", "md-links"}:
+                got = arg.name if isinstance(arg, Call) else type(arg).__name__
+                out.append(_err("E-TYPE-ASSERT", rule.line,
+                                "结构化断言只接受 files(...) / md-links()", "抽取调用", got))
+    if a is not None and not isinstance(a, StructuredAssert):
         if a.value < 0:
             out.append(_err("E-TYPE-ASSERT", rule.line, "assert 的阈值不能为负", ">= 0", str(a.value)))
         if a.op not in {"==", "!=", "<", "<=", ">", ">="}:

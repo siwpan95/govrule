@@ -296,3 +296,47 @@ class TestShadow(unittest.TestCase):
             self.assertTrue(ok, why)
             ok2, _ = shadow.promotion_status(p, 3, "other-digest")
             self.assertFalse(ok2)   # 换了规则摘要，历史不算数
+
+
+class TestBijection(unittest.TestCase):
+    def _repo(self, files):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        for rel, text in files.items():
+            p = root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text, encoding="utf-8")
+        return root
+
+    def _run(self, root):
+        rule = parse(
+            'rule t.bij\ncode F-BIJ-LEFT-ONLY\nscope repo "docs/INDEX.md"\n'
+            'select each file\nassert bijection(md-links(), files("docs/**/*.md", "docs/INDEX.md"))\n'
+            'severity blocking\napplies platforms=[nt]\n', "t.rule")[0]
+        return evaluate(rule, Repo(root))
+
+    def test_perfect_bijection_passes(self):
+        root = self._repo({
+            "docs/INDEX.md": "[A](a.md)\n[B](b.md)\n",
+            "docs/a.md": "x\n", "docs/b.md": "y\n",
+        })
+        r = self._run(root)
+        self.assertIs(r.verdict, Verdict.PASS, [f.render() for f in r.findings])
+
+    def test_left_only_is_reported(self):
+        root = self._repo({"docs/INDEX.md": "[Ghost](ghost.md)\n", "docs/a.md": "x\n"})
+        r = self._run(root)
+        codes = {f.code for f in r.findings}
+        self.assertIn("F-BIJ-LEFT-ONLY", codes)
+
+    def test_right_only_is_reported(self):
+        root = self._repo({"docs/INDEX.md": "[A](a.md)\n", "docs/a.md": "x\n", "docs/orphan.md": "y\n"})
+        r = self._run(root)
+        codes = {f.code for f in r.findings}
+        self.assertIn("F-BIJ-RIGHT-ONLY", codes)
+
+    def test_duplicate_key_is_not_injective(self):
+        root = self._repo({"docs/INDEX.md": "[A](a.md)\n[A2](a.md)\n", "docs/a.md": "x\n"})
+        r = self._run(root)
+        self.assertIn("F-BIJ-DUP", {f.code for f in r.findings})

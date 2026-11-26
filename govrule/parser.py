@@ -11,7 +11,8 @@
 from __future__ import annotations
 
 from .astnodes import (
-    Assertion, BinOp, Call, Evidence, Exemption, Ident, Int, Member, Regex, Rule, Scope, Str, Unary,
+    Assertion, BinOp, Call, Evidence, Exemption, Ident, Int, Member, Regex, Rule, Scope, Str,
+    StructuredAssert, Unary,
 )
 from .diagnostics import Diagnostic, DiagnosticError
 from .lexer import Token, tokenize
@@ -140,6 +141,17 @@ def _parse_clause(rule: Rule, toks: list[Token], path: str, seen: set[str]) -> s
 
     if name == "assert":
         dup("assert")
+        # 形态二：结构化断言（bijection(...) / same_shape(...)）
+        if (len(toks) > 2 and toks[1].kind == "IDENT" and toks[2].kind == "PUNCT"
+                and toks[2].text == "("):
+            call = _parse_expr(toks, 1, path)
+            if not isinstance(call, Call):
+                t = toks[1]
+                raise DiagnosticError(Diagnostic(
+                    "E-PARSE-TOKEN", path, t.line, t.col,
+                    "结构化断言必须是函数调用", expected="bijection(...)", found=t.text))
+            rule.assertion = StructuredAssert(call.name, call.args)
+            return "assert"
         kw = _expect(toks, 1, "IDENT", path, "count")
         if kw.text != "count":
             raise DiagnosticError(Diagnostic(
@@ -364,7 +376,7 @@ def _validate(rule: Rule, path: str) -> None:
             "E-RULE-NOSCOPE", path, rule.line, 1,
             f"规则 {rule.rule_id} 没有 scope；未声明 = 不可判定，不是全部",
             expected="scope repo <glob>"))
-    if rule.extract is None:
+    if rule.extract is None and not isinstance(rule.assertion, StructuredAssert):
         problems.append(Diagnostic(
             "E-RULE-NOEXTRACT", path, rule.line, 1,
             f"规则 {rule.rule_id} 没有 extract", expected="extract text-lines(...)"))

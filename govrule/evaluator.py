@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
-from .astnodes import Assertion, BinOp, Call, Ident, Int, Member, Regex, Rule, Str, Unary
+from .astnodes import Assertion, BinOp, Call, Ident, Int, Member, Regex, Rule, Str, StructuredAssert, Unary
 from .diagnostics import CODES, Diagnostic, DiagnosticError
 from .facts import EXTRACTORS, Item, Repo, extract_text_lines
 from .values import Verdict
@@ -49,9 +49,14 @@ def evaluate(rule: Rule, repo: Repo, platform: str = "nt") -> RuleResult:
     if platform not in rule.platforms:
         return RuleResult(rule.rule_id, Verdict.SKIP, 0, note=f"platform {platform} not in {rule.platforms}")
 
-    assert rule.scope is not None and rule.extract is not None and rule.assertion is not None
+    assert rule.scope is not None and rule.assertion is not None
     files = repo.files(rule.scope.pattern, rule.scope.exclude)
 
+    if isinstance(rule.assertion, StructuredAssert):
+        from .assertions import evaluate as evaluate_structured
+        return evaluate_structured(rule, repo, files)
+
+    assert rule.extract is not None
     name = rule.extract.name
     if name not in EXTRACTORS:
         raise DiagnosticError(Diagnostic(

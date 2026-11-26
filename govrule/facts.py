@@ -151,6 +151,53 @@ def extract_file_meta(repo: Repo, files: list[str]) -> tuple[list[Item], int]:
     return items, len(files)
 
 
+def extract_md_links(repo: Repo, files: list[str]) -> tuple[list[Item], int]:
+    """抽取 Markdown 链接目标（跳过外链/锚点/图片）。`text` 存**归一化后的仓内相对路径**，
+    因为它就是双射要比的那个键。"""
+    import re as _re
+    rx = _re.compile(r'(?<!!)\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)')
+    items: list[Item] = []
+    scanned = 0
+    for rel in files:
+        text = repo.read(rel)
+        if text is None:
+            continue
+        scanned += 1
+        base = rel.rsplit("/", 1)[0] if "/" in rel else ""
+        for lineno, line in enumerate(text.splitlines(), start=1):
+            for m in rx.finditer(line):
+                target = m.group(1).strip()
+                if target.startswith(("http://", "https://", "#", "mailto:", "tel:")):
+                    continue
+                target = target.split("#", 1)[0]
+                if not target:
+                    continue
+                norm = _norm_join(base, target)
+                items.append(Item(path=rel, line=lineno, col=m.start(1) + 1, text=norm))
+    return items, scanned
+
+
+def _norm_join(base: str, target: str) -> str:
+    parts = (base.split("/") if base else []) + target.split("/")
+    out: list[str] = []
+    for p in parts:
+        if p in ("", "."):
+            continue
+        if p == "..":
+            if out:
+                out.pop()
+            continue
+        out.append(p)
+    return "/".join(out)
+
+
+def extract_files(pattern: str, excludes: tuple[str, ...] = ()):
+    def _run(repo: Repo, files: list[str]) -> tuple[list[Item], int]:
+        picked = repo.files(pattern, excludes)
+        return [Item(path=p, line=1, col=1, text=p, name=p.rsplit("/", 1)[-1]) for p in picked], len(picked)
+    return _run
+
+
 EXTRACTORS = {
     "text-lines": extract_text_lines,
     "filename": extract_filenames,
