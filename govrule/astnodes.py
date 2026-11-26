@@ -1,0 +1,116 @@
+"""AST 节点。
+
+刻意只有 10 个节点：这门语言的全部表达力都在这 10 个里，没有循环、没有函数定义、
+没有递归。**少不是未完成，是判据**（报告 §5.4：图灵完备换不到任何东西）。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class Str:
+    value: str
+
+
+@dataclass(frozen=True)
+class Int:
+    value: int
+
+
+@dataclass(frozen=True)
+class Regex:
+    pattern: str
+
+
+@dataclass(frozen=True)
+class Ident:
+    name: str
+
+
+@dataclass(frozen=True)
+class Member:
+    obj: "Expr"
+    attr: str
+
+
+@dataclass(frozen=True)
+class Call:
+    name: str
+    args: tuple["Expr", ...]
+
+
+@dataclass(frozen=True)
+class BinOp:
+    op: str
+    left: "Expr"
+    right: "Expr"
+
+
+@dataclass(frozen=True)
+class Unary:
+    op: str
+    operand: "Expr"
+
+
+Expr = Str | Int | Regex | Ident | Member | Call | BinOp | Unary
+
+
+@dataclass
+class Scope:
+    kind: str                      # 目前只有 "repo"
+    pattern: str
+    exclude: tuple[str, ...] = ()
+
+
+@dataclass
+class Assertion:
+    op: str                        # == <= >= < >
+    value: int
+
+
+@dataclass
+class Exemption:
+    """一条豁免：命中后不再计入阻断，但必须被计数。
+
+    报告 §5.1 的 `exempt` 抽象：豁免必须**同宽于「谁有权改」**，并且分类可见。
+    severity=warn 表示「报告但不阻断」，用于文档类命中（与 g01 的 report-only 同构）。
+    """
+    name: str
+    when: "Expr"
+    severity: str = "exempt"     # exempt（不计入）/ warn（计入报告不计入阻断）
+
+
+@dataclass
+class Evidence:
+    cite: Expr | None = None
+    expected: str = ""
+    found: Expr | None = None
+
+
+@dataclass
+class Rule:
+    rule_id: str
+    line: int
+    scope: Scope | None = None
+    select: str | None = None      # "file" | "line"
+    extract: Call | None = None
+    where: Expr | None = None
+    assertion: Assertion | None = None
+    evidence: Evidence = field(default_factory=Evidence)
+    severity: str = "blocking"
+    platforms: tuple[str, ...] = ("nt", "posix")
+    code: str = "F-DEAD-ROOT"      # 诊断码，必须是 diagnostics.CODES 里的闭集成员
+    exemptions: list[Exemption] = field(default_factory=list)
+
+    #: 报告里每一条规则都必须能回答「我到底看了什么」
+    def describe(self) -> str:
+        bits = [self.rule_id]
+        if self.scope:
+            bits.append(f"scope={self.scope.pattern}")
+        if self.extract:
+            bits.append(f"extract={self.extract.name}")
+        if self.assertion:
+            bits.append(f"assert count {self.assertion.op} {self.assertion.value}")
+        return " ".join(bits)

@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "govrule"
+version = "0.1.0"
+description = "治理规则 DSL：四值判据 + 证据 + 基线棘轮（离线、零第三方依赖）"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT-0"
+license-files = ["LICENSE"]
+authors = [{ name = "siwpan" }]
+keywords = ["governance", "policy-as-code", "dsl", "gates", "offline"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Topic :: Software Development :: Quality Assurance",
+]
+
+# 运行期零第三方依赖：这是从 allin-governance 继承的产品不变量，
+# 不是「暂时没用到」。加依赖要先证明「不加就做不到」。
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+govrule = "govrule.cli:main"
+
+[tool.setuptools]
+packages = ["govrule"]
+
+[tool.setuptools.package-data]
+govrule = ["py.typed"]

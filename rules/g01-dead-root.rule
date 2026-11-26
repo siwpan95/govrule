@@ -1,0 +1,26 @@
+# 死根路径：源码里不许出现写死的盘符路径（g01 子集）
+#
+# 与 g01 的差异（如实记录，不假装等价）：
+#   - 没有「父目录是否存在」的死根判定，只做形状匹配
+#   - 没有平台归属（为另一平台书写的路径）判定
+# 已对齐的部分：
+#   - 负向后顾排除 https:// 里的 s:/
+#   - 文档类命中降级为 warn（与 g01 的 report-only 同策略）
+#   - URL / 转义伪影 / 行内 allow / 归档目录 四类豁免
+
+rule g01.dead-root
+code    F-DEAD-ROOT
+scope   repo "**/*" exclude ["**/node_modules/**", "**/.venv*/**", "**/__pycache__/**", "**/.pytest_cache/**", "**/dist/**", "**/build/**", "**/*.egg-info/**", "**/tools/archive/**", "**/audit-fragments/**", "docs/md/**"]
+select  each file
+extract text-lines(comments)
+where   matches(line, /(?<![A-Za-z0-9_])[A-Za-z]:[\\\/][A-Za-z0-9_.~]/) and is-dead(line)
+assert  count == 0
+evidence cite=line.span expected="仓内相对路径或盘符变量" found=line.text
+severity blocking
+applies platforms=[nt, posix]
+
+exempt  url         when matches(line, /:\/\//)
+exempt  escape      when matches(line, /\\\\|\\[ntr]/)
+exempt  allow       when matches(line, /gov-(paths|python): allow/)
+exempt  placeholder when matches(line, /<[A-Za-z_][A-Za-z0-9_]*>/)
+exempt  doc         when matches(path, /\.(md|html?)$/i) severity warn

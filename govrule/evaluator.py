@@ -1,0 +1,236 @@
+"""求值器：把一条规则作用到一个仓上，产出四值 + scanned + findings。
+
+三条实现纪律，对应报告里三个具体结论：
+
+1. **未知优先于通过**：断言成立但 `scanned == 0` ⇒ `Unknown`，不是 `Pass`。
+   「没扫到东西」和「扫了且干净」必须可分（§5.1 零输入判死）。
+2. **失败要给证据**：每条 finding 都带 path / line / col / expected / found，
+   不给「第 3 行有问题」这种要人去猜的输出（§3.6）。
+3. **不吞异常**：取值函数不存在、表达式类型不对，一律抛诊断，不返回空列表。
+   「静默返回 []」是这套体系里最贵的 bug——它会看起来像干净。
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from collections import Counter
+from dataclasses import dataclass, field
+
+from .astnodes import Assertion, BinOp, Call, Ident, Int, Member, Regex, Rule, Str, Unary
+from .diagnostics import CODES, Diagnostic, DiagnosticError
+from .facts import EXTRACTORS, Item, Repo, extract_text_lines
+from .values import Verdict
+
+
+@dataclass
+class RuleResult:
+    rule_id: str
+    verdict: Verdict
+    scanned: int
+    findings: list[Diagnostic] = field(default_factory=list)   # 阻断项
+    warned: list[Diagnostic] = field(default_factory=list)     # 报告但不阻断
+    exempted: Counter = field(default_factory=Counter)         # 分类计数：豁免必须可见
+    note: str = ""
+    matched: int = 0
+
+    def summary(self) -> str:
+        parts = [f"{self.rule_id}: scanned {self.scanned}", f"blocking {len(self.findings)}"]
+        if self.warned:
+            parts.append(f"warn {len(self.warned)}")
+        if self.exempted:
+            detail = ", ".join(f"{k}={v}" for k, v in sorted(self.exempted.items()))
+            parts.append(f"exempted [{detail}]")
+        parts.append(f"verdict {self.verdict.value}")
+        return "; ".join(parts)
+
+
+def evaluate(rule: Rule, repo: Repo, platform: str = "nt") -> RuleResult:
+    if platform not in rule.platforms:
+        return RuleResult(rule.rule_id, Verdict.SKIP, 0, note=f"platform {platform} not in {rule.platforms}")
+
+    assert rule.scope is not None and rule.extract is not None and rule.assertion is not None
+    files = repo.files(rule.scope.pattern, rule.scope.exclude)
+
+    name = rule.extract.name
+    if name not in EXTRACTORS:
+        raise DiagnosticError(Diagnostic(
+            "E-PARSE-EXPR", "<rule>", rule.line, 1,
+            f"未知的取值函数 {name}", expected=" / ".join(EXTRACTORS), found=name))
+
+    flags = {a.name for a in rule.extract.args if isinstance(a, Ident)}
+    if name == "text-lines":
+        items, scanned = extract_text_lines(repo, files, flags)
+    else:
+        items, scanned = EXTRACTORS[name](repo, files)
+
+    hits = [it for it in items if _truthy(rule.where, it, repo)] if rule.where else items
+
+    # 豁免先于判定：豁免不是「事后剔除」，它改变判定集合本身。
+    blocking: list[Item] = []
+    warned: list[Item] = []
+    exempted: Counter = Counter()
+    for it in hits:
+        ex = _first_exemption(rule, it)
+        if ex is None:
+            blocking.append(it)
+        elif ex.severity == "warn":
+            warned.append(it)
+        else:
+            exempted[ex.name] += 1
+
+    count = len(blocking)
+
+    if scanned == 0:
+        return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0,
+                          note="scope 命中 0 个可读文件；判不了不等于没违规",
+                          matched=count, exempted=exempted)
+
+    if _satisfied(rule.assertion, count):
+        return RuleResult(rule.rule_id, Verdict.PASS, scanned, matched=count,
+                          warned=[_finding(rule, it, "warning") for it in warned],
+                          exempted=exempted)
+
+    # 判定集合必须完整：显示截断是渲染层的事，不是判定层的事。
+    findings = [_finding(rule, it) for it in blocking]
+    return RuleResult(rule.rule_id, Verdict.FAIL, scanned, findings=findings, matched=count,
+                      warned=[_finding(rule, it, "warning") for it in warned],
+                      exempted=exempted)
+
+
+def _first_exemption(rule: Rule, item: Item):
+    for ex in rule.exemptions:
+        if _truthy(ex.when, item, None):
+            return ex
+    return None
+
+
+def _satisfied(a: Assertion, count: int) -> bool:
+    return {
+        "==": count == a.value,
+        "!=": count != a.value,
+        "<=": count <= a.value,
+        ">=": count >= a.value,
+        "<": count < a.value,
+        ">": count > a.value,
+    }[a.op]
+
+
+def _finding(rule: Rule, item: Item, severity: str | None = None) -> Diagnostic:
+    ev = rule.evidence
+    found = _render_value(ev.found, item) if ev.found is not None else item.text
+    return Diagnostic(
+        code=rule.code,
+        path=item.path,
+        line=item.line,
+        col=item.col,
+        message=CODES.get(rule.code, rule.rule_id),
+        expected=ev.expected,
+        found=found,
+        severity=severity or ("error" if rule.severity == "blocking" else "warning"),
+    )
+
+
+_DRIVE_PATH = re.compile(r"[A-Za-z]:[\\/][^\s\"'`)\]|,;]*")
+
+
+def _is_dead(text: str) -> bool:
+    """判断一行里的盘符路径是不是「死根」：**父目录不存在**。
+
+    这是 g01 的核心判据，也是我们与它最大的语义差：只比形状会把每一条真实路径
+    都算成违规（实测 allin 仓 2451 条）。判存在性之后，剩下的才是真问题。
+    """
+    m = _DRIVE_PATH.search(text)
+    if not m:
+        return False
+    raw = m.group(0)
+    parent = raw.replace("\\", "/").rsplit("/", 1)[0] or raw
+    return not os.path.isdir(parent)
+
+
+def _render_value(expr, item: Item) -> str:
+    v = _value(expr, item)
+    return str(v)
+
+
+def _truthy(expr, item: Item, repo: Repo) -> bool:
+    return bool(_value(expr, item))
+
+
+def _value(expr, item: Item):
+    """表达式求值。作用域里只有 `line` 一个绑定，没有全局变量、没有环境链。
+
+    这是刻意的：能引用的事实是有限集，判据才可解释（报告 §4.2 抄 OPA 的
+    base/virtual 二分，但不抄它的隐式作用域）。
+    """
+    if isinstance(expr, Ident):
+        if expr.name == "line":
+            return item.text
+        if expr.name == "path":
+            return item.path
+        raise DiagnosticError(Diagnostic(
+            "E-PARSE-EXPR", item.path, item.line, item.col,
+            f"未绑定的名字 {expr.name}", expected="line / path", found=expr.name))
+
+    if isinstance(expr, Member):
+        if not isinstance(expr.obj, Ident) or expr.obj.name != "line":
+            raise DiagnosticError(Diagnostic(
+                "E-PARSE-EXPR", item.path, item.line, item.col,
+                "只有 line 有属性", expected="line.text / line.span / line.size / line.name",
+                found="其他对象"))
+        return {
+            "text": item.text,
+            "span": f"{item.path}:{item.line}:{item.col}",
+            "size": item.size,
+            "name": item.name,
+            "path": item.path,
+        }.get(expr.attr, "")
+
+    if isinstance(expr, Str):
+        return expr.value
+    if isinstance(expr, Int):
+        return expr.value
+    if isinstance(expr, Regex):
+        return expr.pattern
+
+    if isinstance(expr, Unary):
+        return not _value(expr.operand, item)
+
+    if isinstance(expr, Call):
+        if expr.name == "is-dead" and len(expr.args) == 1:
+            return _is_dead(str(_value(expr.args[0], item)))
+        if expr.name == "matches" and len(expr.args) == 2:
+            subject = _value(expr.args[0], item)
+            pattern = _value(expr.args[1], item)
+            import re
+            return re.search(pattern, str(subject)) is not None
+        raise DiagnosticError(Diagnostic(
+            "E-PARSE-EXPR", item.path, item.line, item.col,
+            f"未知的函数 {expr.name}", expected="matches(值, /正则/)", found=expr.name))
+
+    if isinstance(expr, BinOp):
+        if expr.op == "and":
+            return bool(_value(expr.left, item)) and bool(_value(expr.right, item))
+        if expr.op == "or":
+            return bool(_value(expr.left, item)) or bool(_value(expr.right, item))
+        left = _value(expr.left, item)
+        right = _value(expr.right, item)
+        if expr.op == "==":
+            return left == right
+        if expr.op == "!=":
+            return left != right
+        if expr.op == ">":
+            return left > right
+        if expr.op == ">=":
+            return left >= right
+        if expr.op == "<":
+            return left < right
+        if expr.op == "<=":
+            return left <= right
+        raise DiagnosticError(Diagnostic(
+            "E-PARSE-EXPR", item.path, item.line, item.col,
+            f"未知的运算符 {expr.op}", expected="== != < <= > >=", found=expr.op))
+
+    raise DiagnosticError(Diagnostic(
+        "E-PARSE-EXPR", item.path, item.line, item.col,
+        "无法求值的表达式", expected="值或比较", found=type(expr).__name__))

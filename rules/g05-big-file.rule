@@ -1,0 +1,14 @@
+# 大文件不得入库（g05 的子集，阈值 5 MiB）
+# 第三条规则的存在意义：换一种 extractor（file-meta 而不是 text-lines），
+# 证明「六件事组合出一切」不是口号——骨架不变，只换取值函数。
+
+rule g05.big-file
+code    F-BIG-FILE
+scope   repo "**/*" exclude ["**/.git/**"]
+select  each file
+extract file-meta()
+where   line.size > 5242880
+assert  count == 0
+evidence cite=line.span expected="< 5 MiB 或走发布区" found=line.text
+severity blocking
+applies platforms=[nt, posix]

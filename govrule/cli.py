@@ -1,0 +1,175 @@
+"""CLI：把规则集作用到一个仓，输出四值汇总与退出码。
+
+退出码词汇（与 allin-governance 对齐，但把 Unknown 单列）：
+
+    0  全部 Pass
+    1  至少一条 Fail
+    2  用法错误
+    3  Incomplete —— 有 Unknown，或全部 Skip（「没量到」不等于「没问题」）
+
+`3` 不给 `1` 是刻意的：如果「没量到」和「量到不合格」共用一个码，CI 日志里就再也
+分不出「要修代码」还是「要修判据」。这正是报告 §5.1 说 Unknown 不能被吞掉的理由。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from . import baseline as bl_mod
+from .diagnostics import DiagnosticError
+from .evaluator import RuleResult, evaluate
+from .facts import Repo
+from .parser import parse
+from .values import EXIT_BLOCKING, EXIT_INCOMPLETE, EXIT_OK, EXIT_USAGE, Verdict, combine_all, exit_code
+
+
+def load_rules(rules_dir: Path) -> list:
+    rules = []
+    for p in sorted(rules_dir.glob("*.rule")):
+        rules.extend(parse(p.read_text(encoding="utf-8"), str(p)))
+    return rules
+
+
+def run_rules(rules_dir: Path, root: Path, platform: str = "nt") -> list[RuleResult]:
+    rules = load_rules(rules_dir)
+    repo = Repo(root)
+    return [evaluate(r, repo, platform) for r in rules]
+
+
+def _keys(results: list[RuleResult]) -> set[tuple[str, str, int]]:
+    return {(r.rule_id, f.path, f.line) for r in results for f in r.findings}
+
+
+def aggregate(results: list[RuleResult]) -> tuple[Verdict, int]:
+    verdict = combine_all([r.verdict for r in results])
+    if all(r.verdict is Verdict.SKIP for r in results) and results:
+        return Verdict.SKIP, EXIT_INCOMPLETE
+    return verdict, exit_code(verdict)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="govrule", description="治理规则 DSL（M0 子集）")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    run = sub.add_parser("run", help="跑一个仓")
+    run.add_argument("--rules", required=True, type=Path)
+    run.add_argument("--root", required=True, type=Path)
+    run.add_argument("--platform", default="nt", choices=["nt", "posix"])
+    run.add_argument("--json", action="store_true")
+    run.add_argument("--quiet", action="store_true", help="只打汇总行")
+    run.add_argument("--max-findings", type=int, default=50, help="仅影响显示，不影响判定与退出码")
+    run.add_argument("--baseline", type=Path, help="基线文件：命中的存量不阻断，新增即拦")
+    run.add_argument("--pass-on-stale", action="store_true", help="允许过期账单通过（CI 下会被拒绝）")
+    run.add_argument("--ci", action="store_true", help="CI 模式：人手开关一律 exit 2")
+
+    bw = sub.add_parser("baseline-write", help="把当下命中写成基线（纯增长会被拒绝）")
+    bw.add_argument("--rules", required=True, type=Path)
+    bw.add_argument("--root", required=True, type=Path)
+    bw.add_argument("--out", required=True, type=Path)
+    bw.add_argument("--reason", required=True)
+    bw.add_argument("--allow-growth", action="store_true")
+    bw.add_argument("--ci", action="store_true")
+    bw.add_argument("--platform", default="nt", choices=["nt", "posix"])
+
+    lst = sub.add_parser("list", help="列出规则与它们声称的判定域")
+    lst.add_argument("--rules", required=True, type=Path)
+
+    args = ap.parse_args(argv)
+
+    try:
+        if args.cmd == "baseline-write":
+            if args.ci and args.allow_growth:
+                print("CI 下不允许 --allow-growth（人手开关不能进无人值守）", file=sys.stderr)
+                return EXIT_USAGE
+            results = run_rules(args.rules, args.root, args.platform)
+            cur = _keys(results)
+            old = bl_mod.load(args.out)
+            d = bl_mod.diff(old, cur)
+            if d.pure_growth and not args.allow_growth:
+                print(f"拒绝写入：纯增长（fixed=0, new={len(d.new)}）", file=sys.stderr)
+                print("  「一条都没修，只是账单变长」——要写必须显式 --allow-growth", file=sys.stderr)
+                print("  " + d.render(), file=sys.stderr)
+                return EXIT_BLOCKING
+            bl_mod.save(args.out, cur, args.reason)
+            print(f"written {len(cur)} key(s) -> {args.out}")
+            print("  " + d.render())
+            return EXIT_OK
+
+        if args.cmd == "list":
+            for r in load_rules(args.rules):
+                print(f"{r.describe()}  platforms={','.join(r.platforms)}")
+            return EXIT_OK
+        results = run_rules(args.rules, args.root, args.platform)
+    except DiagnosticError as e:
+        print(e.render_all(), file=sys.stderr)
+        return EXIT_USAGE
+
+    stale_note = ""
+    if args.baseline:
+        if args.ci and args.pass_on_stale:
+            print("CI 下不允许 --pass-on-stale", file=sys.stderr)
+            return EXIT_USAGE
+        base = bl_mod.load(args.baseline)
+        cur = _keys(results)
+        d = bl_mod.diff(base, cur)
+        if d.fixed:
+            print(f"baseline: -fixed {len(d.fixed)}")
+        if d.new:
+            print(f"baseline: +new {len(d.new)}")
+        for r in results:
+            r.findings = [f for f in r.findings if (r.rule_id, f.path, f.line) not in base.keys]
+            if r.verdict is Verdict.FAIL and not r.findings:
+                r.verdict = Verdict.PASS
+        if d.fixed and not d.new:
+            stale_note = "stale keys are fixed; rewrite the baseline to shrink it"
+        if d.fixed and args.pass_on_stale and not args.ci:
+            stale_note += " (pass-on-stale)"
+
+    verdict, code = aggregate(results)
+
+    if args.baseline and d.fixed and not args.pass_on_stale:
+        print(f"baseline stale: {len(d.fixed)} key(s) no longer occur -> exit 1（过期账单必须销账）",
+              file=sys.stderr)
+        code = EXIT_BLOCKING
+
+    if args.json:
+        print(json.dumps({
+            "root": str(args.root),
+            "platform": args.platform,
+            "verdict": verdict.value,
+            "exit": code,
+            "rules": [
+                {
+                    "rule": r.rule_id,
+                    "verdict": r.verdict.value,
+                    "scanned": r.scanned,
+                    "matched": r.matched,
+                    "findings": [f.render() for f in r.findings],
+                    "note": r.note,
+                }
+                for r in results
+            ],
+        }, ensure_ascii=False, indent=2))
+        return code
+
+    for r in results:
+        print(r.summary())
+        if not args.quiet:
+            for f in r.findings[:args.max_findings]:
+                print("  " + f.render())
+            if len(r.findings) > args.max_findings:
+                print(f"  ... 另有 {len(r.findings) - args.max_findings} 条未显示（判定与退出码仍按全量）")
+            if r.note:
+                print("  note: " + r.note)
+    total_scanned = sum(r.scanned for r in results)
+    total_findings = sum(len(r.findings) for r in results)
+    print(f"== {args.root} | {len(results)} rule(s) | scanned {total_scanned} | "
+          f"blocking {total_findings} | verdict {verdict.value} | exit {code}")
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

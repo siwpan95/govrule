@@ -1,0 +1,158 @@
+"""事实源：把「仓」变成一个可枚举、可寻址的对象集合。
+
+报告 §3.7 的要点在这里落地：**同一个事实只能有一种取法**。所以文件枚举只有
+`Repo.files()` 一个入口，glob 语义只有 `glob_to_regex` 一份实现，读取只有
+`read_text` 一处解码策略——规则里不允许各自 `open()`。
+
+三条与 Windows 相关的既定事实（都是踩过的坑，不是洁癖）：
+- `.git` 永不枚举（不是源码，且体量会把 scanned 撑成噪声）；
+- 超过 `MAX_BYTES` 的文件只计 scanned、不读内容（二进制/超大文件读进来会污染判据）；
+- 解码统一 `utf-8 / errors=replace`，不做 GBK 猜测——猜错比读错更危险。
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+MAX_BYTES = 2 * 1024 * 1024
+BINARY_SNIFF = 8192
+
+
+def glob_to_regex(pattern: str) -> re.Pattern[str]:
+    """把 glob 翻成正则。只支持 `**` `*` `?`，不支持 `{a,b}`（用不到就别实现）。"""
+    out: list[str] = []
+    i, n = 0, len(pattern)
+    while i < n:
+        if pattern.startswith("**/", i):
+            out.append("(?:[^/]+/)*")
+            i += 3
+        elif pattern.startswith("**", i):
+            out.append(".*")
+            i += 2
+        elif pattern[i] == "*":
+            out.append("[^/]*")
+            i += 1
+        elif pattern[i] == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(pattern[i]))
+            i += 1
+    return re.compile("^" + "".join(out) + "$")
+
+
+@dataclass(frozen=True)
+class Item:
+    """抽取出来的一条「事实」。字段少是刻意的：以后再加要能说清为什么。"""
+    path: str          # 相对仓根，posix 分隔
+    line: int
+    col: int
+    text: str
+    size: int = 0
+    name: str = ""
+
+
+@dataclass
+class Repo:
+    root: Path
+    _files: list[str] | None = field(default=None, repr=False)
+
+    def files(self, pattern: str, exclude: tuple[str, ...] = ()) -> list[str]:
+        rx = glob_to_regex(pattern)
+        ex = [glob_to_regex(e) for e in exclude]
+        out: list[str] = []
+        for rel in self._all_files():
+            if not rx.match(rel):
+                continue
+            if any(e.match(rel) for e in ex):
+                continue
+            out.append(rel)
+        return sorted(out)
+
+    def _all_files(self) -> list[str]:
+        if self._files is None:
+            acc: list[str] = []
+            for dirpath, dirnames, filenames in os.walk(self.root):
+                dirnames[:] = [d for d in dirnames if d != ".git"]
+                for fn in filenames:
+                    full = Path(dirpath) / fn
+                    try:
+                        rel = full.relative_to(self.root).as_posix()
+                    except ValueError:
+                        continue
+                    acc.append(rel)
+            self._files = acc
+        return self._files
+
+    def read(self, rel: str) -> str | None:
+        full = self.root / rel
+        try:
+            if full.stat().st_size > MAX_BYTES:
+                return None
+            raw = full.read_bytes()
+        except OSError:
+            return None
+        if b"\x00" in raw[:BINARY_SNIFF]:
+            return None
+        return raw.decode("utf-8", errors="replace")
+
+    def size(self, rel: str) -> int:
+        try:
+            return (self.root / rel).stat().st_size
+        except OSError:
+            return -1
+
+
+# ------------------------------------------------------------------ extractors
+
+def extract_text_lines(repo: Repo, files: list[str], strip: set[str]) -> tuple[list[Item], int]:
+    """逐行抽取。返回 (条目, 实际读过的文件数)。
+
+    `scanned` 是**文件数**不是行数：报告 §5.1 的「零输入」判据要的是「有没有扫到对象」，
+    行数会让「读了一个空文件」看起来像扫过很多。
+    """
+    items: list[Item] = []
+    scanned = 0
+    for rel in files:
+        text = repo.read(rel)
+        if text is None:
+            continue
+        scanned += 1
+        in_fence = False
+        for lineno, raw in enumerate(text.splitlines(), start=1):
+            line = raw.rstrip("\n")
+            stripped = line.strip()
+            if "fences" in strip and stripped.startswith("```"):
+                in_fence = not in_fence
+                continue
+            if in_fence:
+                continue
+            if "comments" in strip and (stripped.startswith("#") or stripped.startswith("//")):
+                continue
+            if not stripped:
+                continue
+            col = len(line) - len(line.lstrip()) + 1
+            items.append(Item(path=rel, line=lineno, col=col, text=line))
+    return items, scanned
+
+
+def extract_filenames(repo: Repo, files: list[str]) -> tuple[list[Item], int]:
+    items = [Item(path=rel, line=1, col=1, text=os.path.basename(rel),
+                  name=os.path.basename(rel), size=repo.size(rel)) for rel in files]
+    return items, len(files)
+
+
+def extract_file_meta(repo: Repo, files: list[str]) -> tuple[list[Item], int]:
+    items = [Item(path=rel, line=1, col=1, text=rel,
+                  name=os.path.basename(rel), size=repo.size(rel)) for rel in files]
+    return items, len(files)
+
+
+EXTRACTORS = {
+    "text-lines": extract_text_lines,
+    "filename": extract_filenames,
+    "file-meta": extract_file_meta,
+}

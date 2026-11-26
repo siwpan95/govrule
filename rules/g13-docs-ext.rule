@@ -1,0 +1,15 @@
+# docs 树只放文档（g13 的子集）
+# 与 g13 的差别：没有可执行位判定，没有「归档目录必须有 MANIFEST」这类附加判据。
+# 若仓里没有 docs/，本规则会得到 Unknown 而不是 Pass —— 这是刻意的，
+# 因为 Python 版 g13 在这种情况下 skipped 1 / exit 0，而「没扫到」不该算通过。
+
+rule g13.docs-ext
+code    F-DOCS-EXT
+scope   repo "docs/**/*"
+select  each file
+extract filename()
+where   not matches(line, /\.(md|markdown|json|ya?ml|txt|png|jpe?g|gif|svg|webp|csv|pdf|toml|ini|rst)$/i)
+assert  count == 0
+evidence cite=line.span expected="docs 白名单扩展名" found=line.text
+severity blocking
+applies platforms=[nt, posix]
