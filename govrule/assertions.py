@@ -204,6 +204,9 @@ def _command(rule: Rule, repo: Repo, allow_exec: bool) -> RuleResult:
                           note="命令未执行：需要 --allow-exec 或 GOVRULE_ALLOW_EXEC=1")
 
     res = run_command(cmd, repo.root, timeout)
+    if res.refused:
+        return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0,
+                          note="命令被拒（安全策略）：" + res.refused)
     if not res.launched:
         return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0, note=res.note)
 
@@ -218,7 +221,9 @@ def _command(rule: Rule, repo: Repo, allow_exec: bool) -> RuleResult:
         msg = "命令本该报错却成功了"
         expected = "exit != 0"
 
+    if res.digest:
+        msg = f"{msg}（输出 {res.size} 字节 sha256={res.digest[:12]}）"
     findings = [] if ok else [Diagnostic(code, cmd, 1, 1, msg,
-                                         expected=expected, found=f"exit {res.code}：{res.tail[:300]}")]
+                                         expected=expected, found=f"exit {res.code}：{res.output[:300]}")]
     verdict = Verdict.PASS if ok else Verdict.FAIL
     return RuleResult(rule.rule_id, verdict, 1, findings=findings, matched=1)

@@ -473,37 +473,54 @@ class TestNestedAndAssert(unittest.TestCase):
 
 
 class TestCommandAssert(unittest.TestCase):
+    def _script(self, body: str) -> str:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        p = Path(tmp.name) / "s.py"
+        p.write_text(body, encoding="utf-8")
+        # 路径无空格，且统一正斜杠：DSL 字符串不支持转义反斜杠与内嵌引号
+        return f"{sys.executable} {p}".replace("\\", "/")
+
     def _rule(self, expr):
-        return parse(f'rule t.cmd\ncode F-CMD-FAILED\nscope repo "pyproject.toml"\n'
-                     f'assert {expr}\nseverity blocking\napplies platforms=[nt]\n', "t")[0]
+        src = "\n".join([
+            "rule t.cmd", "code F-CMD-FAILED", 'scope repo "pyproject.toml"',
+            f"assert {expr}", "severity blocking", "applies platforms=[nt]", "",
+        ])
+        return parse(src, "t")[0]
 
     def test_default_is_unknown_not_pass(self):
-        rule = self._rule('command_ok("python -c \\"raise SystemExit(0)\\"")')
-        r = evaluate(rule, Repo(Path(".")))
+        cmd = self._script("raise SystemExit(0)")
+        r = evaluate(self._rule(f'command_ok("{cmd}")'), Repo(Path(".")))
         self.assertIs(r.verdict, Verdict.UNKNOWN)
         self.assertIn("allow-exec", r.note)
 
     def test_command_ok_passes_on_zero(self):
-        rule = self._rule('command_ok("python -c \\"raise SystemExit(0)\\"")')
-        r = evaluate(rule, Repo(Path(".")), allow_exec=True)
+        cmd = self._script("raise SystemExit(0)")
+        r = evaluate(self._rule(f'command_ok("{cmd}")'), Repo(Path(".")), allow_exec=True)
         self.assertIs(r.verdict, Verdict.PASS)
 
     def test_command_ok_fails_on_nonzero(self):
-        rule = self._rule('command_ok("python -c \\"raise SystemExit(3)\\"")')
-        r = evaluate(rule, Repo(Path(".")), allow_exec=True)
+        cmd = self._script("raise SystemExit(3)")
+        r = evaluate(self._rule(f'command_ok("{cmd}")'), Repo(Path(".")), allow_exec=True)
         self.assertIs(r.verdict, Verdict.FAIL)
         self.assertEqual(r.findings[0].code, "F-CMD-FAILED")
 
     def test_command_fails_catches_silent_success(self):
-        rule = self._rule('command_fails("python -c \\"raise SystemExit(0)\\"")')
-        r = evaluate(rule, Repo(Path(".")), allow_exec=True)
+        cmd = self._script("raise SystemExit(0)")
+        r = evaluate(self._rule(f'command_fails("{cmd}")'), Repo(Path(".")), allow_exec=True)
         self.assertIs(r.verdict, Verdict.FAIL)
         self.assertEqual(r.findings[0].code, "F-CMD-SILENT")
 
     def test_missing_command_is_unknown(self):
         rule = self._rule('command_ok("definitely-not-a-real-binary-xyz")')
+        self.assertIs(evaluate(rule, Repo(Path(".")), allow_exec=True).verdict, Verdict.UNKNOWN)
+
+    def test_interpreter_payload_is_refused(self):
+        """`python -c` 等于把 shell 放回来：安全策略拒绝，判 UNKNOWN 并说明理由。"""
+        rule = self._rule('command_ok("python -c \\"print(1)\\"")')
         r = evaluate(rule, Repo(Path(".")), allow_exec=True)
         self.assertIs(r.verdict, Verdict.UNKNOWN)
+        self.assertIn("拒绝", r.note)
 
     def test_missing_rules_dir_is_usage_error(self):
         from govrule.cli import _require_rules
