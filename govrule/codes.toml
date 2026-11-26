@@ -128,6 +128,24 @@ kind = "finding"
 severity = "error"
 since = "0.2.0"
 
+[codes.F-CREDENTIAL]
+title = "被跟踪内容里出现疑似凭据"
+kind = "finding"
+severity = "error"
+since = "0.5.0"
+
+[codes.F-LINK-MISSING]
+title = "文档链接指向不存在的文件"
+kind = "finding"
+severity = "error"
+since = "0.5.0"
+
+[codes.F-NO-MATCH]
+title = "文件缺少必备模式（如观测时点）"
+kind = "finding"
+severity = "error"
+since = "0.5.0"
+
 [codes.F-BIJ-LEFT-ONLY]
 title = "条目只在左侧存在（索引有、磁盘无）"
 kind = "finding"

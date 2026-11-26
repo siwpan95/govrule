@@ -416,3 +416,53 @@ class TestPairedShape(unittest.TestCase):
         root = self._repo({"docs/a.md": "# 标题\n"})
         r = self._run(root)
         self.assertIs(r.verdict, Verdict.UNKNOWN)
+
+
+class TestNestedAndAssert(unittest.TestCase):
+    def _repo(self, files):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        for rel, text in files.items():
+            p = root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text, encoding="utf-8")
+        return root
+
+    def test_nested_list_signature(self):
+        from govrule import mdparse
+        sig = mdparse.shape(mdparse.parse("1. a\n   - x\n   - y\n2. b\n"))
+        self.assertEqual(sig, ["ol.[2]@1{ul-[2]}"])
+
+    def test_md_links_skip_fence_and_code_span(self):
+        root = self._repo({"docs/a.md": "```\n[b](b.md)\n```\n\n`[c](c.md)`\n\n[d](d.md)\n"})
+        from govrule.facts import extract_md_links
+        items, _ = extract_md_links(Repo(root), ["docs/a.md"])
+        self.assertEqual([i.text for i in items], ["docs/d.md"])
+
+    def test_all_resolve_passes_and_fails(self):
+        ok = self._repo({"docs/INDEX.md": "[A](a.md)\n", "docs/a.md": "x\n"})
+        rule = parse('rule t.r\ncode F-LINK-MISSING\nscope repo "docs/**/*.md"\n'
+                     'assert all_resolve(md-links())\nseverity blocking\napplies platforms=[nt]\n', "t")[0]
+        self.assertIs(evaluate(rule, Repo(ok)).verdict, Verdict.PASS)
+
+        bad = self._repo({"docs/INDEX.md": "[X](nope.md)\n"})
+        r = evaluate(rule, Repo(bad))
+        self.assertIs(r.verdict, Verdict.FAIL)
+        self.assertEqual(r.findings[0].code, "F-LINK-MISSING")
+
+    def test_all_match_zero_objects_is_unknown(self):
+        root = self._repo({"docs/事实源/README.md": "无日期\n"})
+        rule = parse('rule t.m\ncode F-NO-MATCH\nscope repo "docs/事实源/**/*.md"\n'
+                     'assert all_match(files("docs/事实源/**/*.md", "docs/事实源/README.md"), /2026-\d\d-\d\d/)\n'
+                     'severity blocking\napplies platforms=[nt]\n', "t")[0]
+        r = evaluate(rule, Repo(root))
+        self.assertIs(r.verdict, Verdict.UNKNOWN)   # 零对象不得判 PASS
+
+    def test_all_match_finds_missing_date(self):
+        root = self._repo({"docs/事实源/x.md": "没有日期\n"})
+        rule = parse('rule t.m\ncode F-NO-MATCH\nscope repo "docs/事实源/**/*.md"\n'
+                     'assert all_match(files("docs/事实源/**/*.md"), /2026-\d\d-\d\d/)\n'
+                     'severity blocking\napplies platforms=[nt]\n', "t")[0]
+        r = evaluate(rule, Repo(root))
+        self.assertIs(r.verdict, Verdict.FAIL)

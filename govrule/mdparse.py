@@ -6,8 +6,8 @@
 3. 我们需要的是「块序列 + 编号序列」，不是完整 AST。
 
 两条位置纪律：
-- **内部用字符列**（1-based），不是字节列。中文行里字节列会让「第 12 列」指到半个字；
-  tree-sitter 给的是字节列，我们不用它——这是刻意的取舍，代价是不能与 ts 的位置直接互认。
+- **列号是 UTF-16 code unit（1-based）**，不是字节列。tree-sitter 给 0-based 字节列，
+  unist 给 1-based UTF-16；我们选后者以对齐 LSP，代价是不能与 ts 的位置直接互认。
 - 围栏（```）里的内容不参与结构判定：代码块里的 `- ` 不是列表。
 """
 
@@ -35,6 +35,7 @@ class Block:
     markers: list[str] = field(default_factory=list)   # 有序列表逐项编号（原样字符串）
     items: int = 0            # 列表项数
     text: str = ""
+    children: list["Block"] = field(default_factory=list)   # 嵌套子列表（缩进更深）
 
     def signature(self, keys: tuple[str, ...]) -> str:
         """结构签名。只暴露被 keys 选中的维度，避免把正文差异当成形状差异。"""
@@ -55,6 +56,8 @@ class Block:
             # 判它等于判「本项目约定」，必须显式开启（MD029 的 style 同理）。
             if "markers" in keys and self.ordered:
                 mark += "(" + ",".join(self.markers) + ")"
+            if self.children and "nesting" in keys:
+                mark += "{" + ",".join(c.signature(keys) for c in self.children) + "}"
             parts.append(mark)
         else:
             parts.append(self.kind)
@@ -64,7 +67,7 @@ class Block:
 def parse(text: str) -> list[Block]:
     blocks: list[Block] = []
     in_fence = False
-    cur_list: Block | None = None
+    stack: list[Block] = []          # 当前打开的列表（按缩进递增）
     cur_para: Block | None = None
 
     for lineno, raw in enumerate(text.splitlines(), start=1):
@@ -75,7 +78,8 @@ def parse(text: str) -> list[Block]:
             in_fence = not in_fence
             if in_fence:
                 blocks.append(Block("fence", lineno, _col(line), text=stripped))
-            cur_list = cur_para = None
+            stack.clear()
+            cur_para = None
             continue
         if in_fence:
             continue
@@ -96,18 +100,26 @@ def parse(text: str) -> list[Block]:
             indent = len(prefix)
             ordered = m_l.group(3) is not None
             delim = m_l.group(4) if ordered else m_l.group(2)
-            # 同一列表：同级 + 同类 + **同分隔符**（换分隔符即新列表，CommonMark §5.2）
-            if cur_list and cur_list.level == indent and cur_list.ordered == ordered                     and cur_list.delim == delim:
-                cur_list.items += 1
-                # 只记编号本身，不记分隔符（`1.` 与 `1)` 是排版风格，不是形状）
-                cur_list.markers.append(m_l.group(3) if ordered else "-")
+            marker = m_l.group(3) if ordered else "-"
+
+            while stack and indent < stack[-1].level:
+                stack.pop()
+
+            same = (stack and indent == stack[-1].level
+                    and stack[-1].ordered == ordered and stack[-1].delim == delim)
+            if same:
+                cur = stack[-1]
+                cur.items += 1
+                cur.markers.append(marker)
             else:
-                cur_list = Block("list", lineno, _u16_col(prefix) , ordered=ordered,
-                                 start=int(m_l.group(3)) if ordered else 0,
-                                 delim=delim,
-                                 markers=[m_l.group(3) if ordered else "-"], items=1,
-                                 level=indent)
-                blocks.append(cur_list)
+                cur = Block("list", lineno, _u16_col(prefix), ordered=ordered,
+                            start=int(m_l.group(3)) if ordered else 0,
+                            delim=delim, markers=[marker], items=1, level=indent)
+                if stack and indent > stack[-1].level:
+                    stack[-1].children.append(cur)     # 缩进更深 = 子列表
+                else:
+                    blocks.append(cur)
+                stack.append(cur)
             cur_para = None
             continue
 
@@ -116,7 +128,7 @@ def parse(text: str) -> list[Block]:
             blocks.append(cur_para)
         else:
             cur_para.items += 1
-        cur_list = None
+        stack.clear()
 
     return blocks
 
@@ -134,7 +146,7 @@ def _u16_col(prefix: str) -> int:
     return len(prefix.encode("utf-16-le")) // 2 + 1
 
 
-DEFAULT_KEYS = ("headings", "list_count", "delim", "start")
+DEFAULT_KEYS = ("headings", "list_count", "delim", "start", "nesting")
 
 
 def shape(blocks: list[Block], keys: tuple[str, ...] = DEFAULT_KEYS) -> list[str]:

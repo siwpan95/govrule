@@ -1,0 +1,10 @@
+# 文档链接必须能解析（g19 的可判子集：只判目标存在，不判锚点）
+# 为什么不判锚点：锚点要解析目标文档的标题集合，属于下一层；先让「指到不存在的文件」归零。
+
+rule g19.links-resolve
+code    F-LINK-MISSING
+scope   repo "docs/**/*.md"
+select  each file
+assert  all_resolve(md-links())
+severity blocking
+applies platforms=[nt, posix]

@@ -22,7 +22,7 @@ from .facts import Item, Repo, extract_files, extract_md_links
 from .mdparse import DEFAULT_KEYS, first_mismatch, parse as parse_md
 from .values import Verdict
 
-SUPPORTED = {"bijection", "paired_shape"}
+SUPPORTED = {"bijection", "paired_shape", "all_resolve", "all_match"}
 EXTRACTOR_ARITY = {"files": 1, "md-links": 0}
 
 
@@ -49,6 +49,10 @@ def evaluate(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
                                          f"未知的结构化断言 {a.name}", " / ".join(SUPPORTED), a.name))
     if a.name == "paired_shape":
         return _paired_shape(rule, repo, scope_files)
+    if a.name == "all_resolve":
+        return _all_resolve(rule, repo, scope_files)
+    if a.name == "all_match":
+        return _all_match(rule, repo, scope_files)
 
     if len(a.args) != 2:
         raise DiagnosticError(Diagnostic("E-TYPE-ASSERT", "<rule>", rule.line, 1,
@@ -130,3 +134,51 @@ def _paired_shape(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
 
     verdict = Verdict.FAIL if findings else Verdict.PASS
     return RuleResult(rule.rule_id, verdict, len(pairs), findings=findings, matched=len(findings))
+
+
+def _all_resolve(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
+    """每个链接目标都必须是仓内真实存在的文件（g19 的可判子集）。
+
+    只判「存在」，不判「锚点是否有效」——锚点要解析目标文档的标题，属于下一层。
+    """
+    a = rule.assertion
+    assert isinstance(a, StructuredAssert)
+    if len(a.args) != 1:
+        raise DiagnosticError(Diagnostic("E-TYPE-ASSERT", "<rule>", rule.line, 1,
+                                         "all_resolve 需要一个抽取参数", "all_resolve(md-links())", str(len(a.args))))
+    items = items_from(a.args[0], repo, scope_files)
+    if not scope_files:
+        return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0, note="scope 命中 0 个文件")
+    exists = set(repo.files("**/*"))
+    findings = [Diagnostic("F-LINK-MISSING", i.path, i.line, i.col,
+                           "链接目标不存在", expected="仓内存在该文件", found=i.text)
+                for i in items if i.text not in exists]
+    verdict = Verdict.FAIL if findings else Verdict.PASS
+    return RuleResult(rule.rule_id, verdict, len(scope_files), findings=findings, matched=len(items))
+
+
+def _all_match(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
+    """每个被抽中的文件都必须匹配给定正则（g07：事实源必须带观测时点）。"""
+    import re as _re
+    from .astnodes import Regex as _R
+    a = rule.assertion
+    assert isinstance(a, StructuredAssert)
+    if len(a.args) != 2 or not isinstance(a.args[1], _R):
+        raise DiagnosticError(Diagnostic("E-TYPE-ASSERT", "<rule>", rule.line, 1,
+                                         "all_match 需要 (抽取, /正则/)", "all_match(files(...), /re/)", ""))
+    items = items_from(a.args[0], repo, scope_files)
+    if not items:
+        return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0,
+                          note="没有可判对象（零对象不等于零违规）")
+    rx = _re.compile(a.args[1].pattern)
+    findings: list[Diagnostic] = []
+    for it in items:
+        text = repo.read(it.path)
+        if text is None:
+            continue
+        if not rx.search(text):
+            findings.append(Diagnostic("F-NO-MATCH", it.path, 1, 1,
+                                       "文件缺少必备模式",
+                                       expected=a.args[1].pattern, found="未命中"))
+    verdict = Verdict.FAIL if findings else Verdict.PASS
+    return RuleResult(rule.rule_id, verdict, len(items), findings=findings, matched=len(items))

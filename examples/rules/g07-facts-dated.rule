@@ -1,0 +1,10 @@
+# 事实源必须带观测时点（g07 的可判子集）
+# 只看 docs/事实源/ 下的台账：README 是入口说明，不是台账，排除。
+
+rule g07.facts-dated
+code    F-NO-MATCH
+scope   repo "docs/事实源/**/*.md"
+select  each file
+assert  all_match(files("docs/事实源/**/*.md", "docs/事实源/README.md"), /20\d{2}-\d{2}-\d{2}/)
+severity blocking
+applies platforms=[nt, posix]

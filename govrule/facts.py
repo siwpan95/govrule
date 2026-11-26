@@ -151,6 +151,9 @@ def extract_file_meta(repo: Repo, files: list[str]) -> tuple[list[Item], int]:
     return items, len(files)
 
 
+_CODE_SPAN = __import__("re").compile(r"`[^`]*`")
+
+
 def extract_md_links(repo: Repo, files: list[str]) -> tuple[list[Item], int]:
     """抽取 Markdown 链接目标（跳过外链/锚点/图片）。`text` 存**归一化后的仓内相对路径**，
     因为它就是双射要比的那个键。"""
@@ -164,10 +167,18 @@ def extract_md_links(repo: Repo, files: list[str]) -> tuple[list[Item], int]:
             continue
         scanned += 1
         base = rel.rsplit("/", 1)[0] if "/" in rel else ""
+        in_fence = False
         for lineno, line in enumerate(text.splitlines(), start=1):
-            for m in rx.finditer(line):
+            if line.strip().startswith(("```", "~~~")):
+                in_fence = not in_fence          # 围栏里的不是链接
+                continue
+            if in_fence:
+                continue
+            # 行内代码先抹掉：规范原文里 `[marker](@)` 这种不是链接
+            probe = _CODE_SPAN.sub("", line)
+            for m in rx.finditer(probe):
                 target = m.group(1).strip()
-                if target.startswith(("http://", "https://", "#", "mailto:", "tel:")):
+                if target.startswith(("http://", "https://", "#", "mailto:", "tel:", "@")):
                     continue
                 target = target.split("#", 1)[0]
                 if not target:

@@ -1,0 +1,11 @@
+# 双语列表编号一致（g06 的可判子集）
+# 注意：编号连续是**本项目约定**，不是 CommonMark 结构语义（见 CST 调研笔记）。
+# 本仓没有配双语料，所以这条放在 examples/：能解析、能判，但不进主规则集。
+
+rule g06.numbering
+code    F-SHAPE-MISMATCH
+scope   repo "docs/**/*.md"
+select  each file
+assert  paired_shape(".en.md", "numbering")
+severity blocking
+applies platforms=[nt, posix]
