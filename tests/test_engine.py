@@ -2395,6 +2395,15 @@ class TestMetricIdentities(unittest.TestCase):
         self.assertEqual(identity_violations(
             {"a": {"value": 3, "sum_of": ["b", "c"]}, "b": {"value": 2}, "c": {"value": 1}}), [])
 
+    def test_bounds_detected(self):
+        from govrule.metrics import bounds_violations
+        self.assertTrue(bounds_violations(
+            {"a": {"value": 5, "at_most": ["b"]}, "b": {"value": 3}}))
+        self.assertTrue(bounds_violations(
+            {"r": {"value": 0.7, "ratio_of": ["n", "d"]}, "n": {"value": 1}, "d": {"value": 2}}))
+        self.assertEqual(bounds_violations(
+            {"r": {"value": 0.5, "ratio_of": ["n", "d"]}, "n": {"value": 1}, "d": {"value": 2}}), [])
+
     def test_all_commands_are_self_consistent(self):
         """端到端：三个命令输出的 metrics 都不得有 sum_of 冲突。"""
         import io as _io
@@ -2418,4 +2427,5 @@ class TestMetricIdentities(unittest.TestCase):
             finally:
                 _s.argv = old
             d = _json.loads(buf.getvalue())
-            self.assertEqual(identity_violations(d["metrics"]), [], argv[0])
+            from govrule.metrics import all_violations
+            self.assertEqual(all_violations(d["metrics"]), [], argv[0])

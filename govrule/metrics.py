@@ -11,6 +11,43 @@
 from __future__ import annotations
 
 
+def _val(metrics: dict, name: str) -> float:
+    return float((metrics.get(name) or {}).get("value", 0))
+
+
+def bounds_violations(metrics: dict) -> list[str]:
+    """检查两类边界约束（不做表达式求值）：
+
+    - ``at_most: [a, b]``  本项数值必须 ≤ 列出的每一项；
+    - ``ratio_of: [p, q]`` 本项数值必须等于 p/q（容差 1e-9）。
+    """
+    out: list[str] = []
+    for name, m in metrics.items():
+        if not isinstance(m, dict):
+            continue
+        for other in m.get("at_most") or []:
+            if other not in metrics:
+                out.append(f"{name}: at_most 指向不存在的指标 {other}")
+            elif _val(metrics, name) > _val(metrics, other):
+                out.append(f"{name}={_val(metrics, name):g} 超过 {other}={_val(metrics, other):g}")
+        ratio = m.get("ratio_of")
+        if ratio:
+            if len(ratio) != 2 or any(r not in metrics for r in ratio):
+                out.append(f"{name}: ratio_of 需要两个存在的指标，得到 {ratio}")
+                continue
+            num, den = _val(metrics, ratio[0]), _val(metrics, ratio[1])
+            if den == 0:
+                continue          # 分母为 0 时比值无定义，不判（由定义说明）
+            want = num / den
+            if abs(_val(metrics, name) - want) > 1e-9:
+                out.append(f"{name}={_val(metrics, name):g} 与 {ratio[0]}/{ratio[1]}={want:g} 不符")
+    return out
+
+
+def all_violations(metrics: dict) -> list[str]:
+    return identity_violations(metrics) + bounds_violations(metrics)
+
+
 def identity_violations(metrics: dict) -> list[str]:
     """检查 metrics 里所有 `sum_of` 约束，返回违反项的描述（空列表=自洽）。"""
     out: list[str] = []

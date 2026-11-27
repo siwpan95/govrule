@@ -813,16 +813,24 @@ def _cmd_ledger(args) -> int:
                            "definition": "对照两侧都没有命中的记录数；不构成证据"},
             "void": {"label": "作废", "value": len(void),
                      "definition": "对照侧没跑成（ENV/超时/命令缺失/输出截断）的记录数"},
-            "valid_rate": {"label": "有效率", "value": round(valid_rate, 4),
-                           "definition": "非作废记录占全部记录的比例"},
+            "non_void": {"label": "有效记录", "value": len(records) - len(void),
+                         "at_most": ["records"],
+                         "definition": "未被作废的记录数；必 ≤ 记录总数"},
+            "valid_rate": {"label": "有效率", "value": round(valid_rate, 9),
+                           "ratio_of": ["non_void", "records"],
+                           "definition": "非作废记录 / 记录总数（两项相除必须对得上）"},
             "unexplained_miss": {"label": "未解释漏报", "value": len(miss),
                                  "definition": "可比规则中「参照有我方无」且未归入任何差异类的记录数"},
             "partial_miss": {"label": "部分可比漏报", "value": len(partial_miss),
                              "definition": "部分可比规则中「参照有我方无」的记录数；单列，不计入未解释"},
             "streak": {"label": "连续已解释", "value": streak,
+                       "at_most": ["records"],
                        "definition": "自末尾向前连续「已解释」的记录条数（数记录，不是放行次数）"},
             "evidence_roots": {"label": "有实据的仓", "value": len(hit_roots),
+                               "at_most": ["compared_repos"],
                                "definition": "至少有一次双方同位置命中的仓数"},
+            "compared_repos": {"label": "参与比对的仓", "value": len({(r.get("root") or "") for r in latest.values()}),
+                               "definition": "台账里出现过结论的仓数（不算作废记录）"},
             "evidence_required": {"label": "所需证据仓数", "value": args.require,
                                   "definition": "放行门槛：至少多少个仓有实据"},
             "replayable": {"label": "可复算", "value": rep.get("replayable", 0),
@@ -833,7 +841,7 @@ def _cmd_ledger(args) -> int:
                      "definition": "walk 口径，依赖当时文件系统快照，原理上不可复现"},
         }
         sys.stdout = _saved_stdout
-        from .metrics import identity_violations as _iv
+        from .metrics import all_violations as _iv
         for bad_id in _iv(metrics):
             print(f"METRIC-CONFLICT {bad_id}", file=sys.stderr)
         print(json.dumps({
