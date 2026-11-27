@@ -1,0 +1,10 @@
+# 边界声明：g01 只管盘符路径，相对路径引用归 g19。
+# 这条用例把「不查相对路径」固定下来——否则将来有人以为 g01 也会拦 ./gone.md。
+id: relative-ignored
+rule: g01.dead-root
+expect_exit: 0
+expect_reason: ok
+expect_findings: []
+files:
+  src/a.py: |
+    DATA = "./data/not-there.txt"

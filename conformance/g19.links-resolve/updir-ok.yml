@@ -1,0 +1,11 @@
+# `..` 要能正确回退一层
+id: updir-ok
+rule: g19.links-resolve
+expect_exit: 0
+expect_reason: ok
+expect_findings: []
+files:
+  docs/c.md: |
+    # C
+  docs/sub/b.md: |
+    见 [C](../c.md)。

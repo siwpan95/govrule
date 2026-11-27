@@ -1,0 +1,10 @@
+id: relative-missing
+rule: g19.links-resolve
+expect_exit: 1
+expect_reason: blocking
+expect_findings:
+  - path: docs/sub/b.md
+    line: 1
+files:
+  docs/sub/b.md: |
+    见 [Gone](./gone.md)。

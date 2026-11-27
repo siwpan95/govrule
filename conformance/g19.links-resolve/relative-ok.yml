@@ -1,0 +1,11 @@
+# 相对路径以**文件所在目录**为基准（与 markdown-link-check 一致）
+id: relative-ok
+rule: g19.links-resolve
+expect_exit: 0
+expect_reason: ok
+expect_findings: []
+files:
+  docs/sub/a.md: |
+    # A
+  docs/sub/b.md: |
+    见 [A](./a.md)。
