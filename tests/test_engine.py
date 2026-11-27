@@ -1070,21 +1070,28 @@ class TestMdCommands(unittest.TestCase):
         self.assertEqual(self._extract("python src/a.py\n"), [])
 
 
-class TestClassGovernance(unittest.TestCase):
-    """差异类不是免死金牌：缺理由 / 抽样不足 / 过期，都要让它失效。"""
+SOON = (__import__('datetime').date.today() + __import__('datetime').timedelta(days=30)).isoformat()
+PAST = "2000-01-01"
 
-    def _run(self, tmp: Path, classes: str, records: list[dict]):
+
+class TestClassGovernance(unittest.TestCase):
+    """差异类不是免死金牌：缺理由 / 抽样不足 / 过期 / 到期太远，都要让它失效。"""
+
+    def _run(self, classes: str, records: list[dict], blanket: bool = True):
         import json
         from argparse import Namespace
         from govrule.cli import _cmd_ledger
-        (tmp / "shadow-classes.yml").write_text(classes, encoding="utf-8")
-        (tmp / "reference-map.yml").write_text(
-            "rules:\n  r.x:\n    ref: g\n    comparable: true\n"
-            "    known_miss_classes: [CLS]\n", encoding="utf-8")
-        led = tmp / "l.jsonl"
-        led.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in records), encoding="utf-8")
-        args = Namespace(ledger=led, require=1, show=1, require_per_rule=1)
-        return _cmd_ledger(args)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "shadow-classes.yml").write_text(classes, encoding="utf-8")
+        known = chr(10) + "    known_miss_classes: [CLS]" if blanket else ""
+        (root / "reference-map.yml").write_text(
+            "rules:" + chr(10) + "  r.x:" + chr(10) + "    ref: g" + chr(10)
+            + "    comparable: true" + known + chr(10), encoding="utf-8")
+        led = root / "l.jsonl"
+        led.write_text(chr(10).join(json.dumps(r, ensure_ascii=False) for r in records), encoding="utf-8")
+        return _cmd_ledger(Namespace(ledger=led, require=1, show=1, require_per_rule=1))
 
     def _rec(self, **kw):
         base = {"at": "2026-11-27T00:00:00", "root": "r1", "rules_digest": "d",
@@ -1094,28 +1101,30 @@ class TestClassGovernance(unittest.TestCase):
         base.update(kw)
         return base
 
-    def test_insufficient_samples_invalidates_class(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        classes = ("classes:\n  - id: CLS\n    reason: 有理由\n    min_samples: 3\n"
-                   "    expires: 2099-01-01\n    samples: [a]\n")
-        rc = self._run(Path(tmp.name), classes, [self._rec()])
+    def _classes(self, why="有理由", n=1, exp=None, samples="[a]"):
+        nl = chr(10)
+        return (nl + "classes:" + nl + "  - id: CLS" + nl + f"    reason: {why}" + nl
+                + f"    min_samples: {n}" + nl + f"    expires: {exp or SOON}" + nl
+                + f"    samples: {samples}" + nl)
+    def test_missing_reason_invalidates(self):
+        rc = self._run(self._classes(why=""), [self._rec(note="class:CLS")], blanket=False)
+        self.assertNotEqual(rc, 0)
+
+    def test_insufficient_samples_invalidates(self):
+        """规则级豁免要 5 个仓：给 1 个就不够。"""
+        rc = self._run(self._classes(n=1), [self._rec()])
         self.assertNotEqual(rc, 0)
 
     def test_expired_class_invalidates(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        classes = ("classes:\n  - id: CLS\n    reason: 有理由\n    min_samples: 1\n"
-                   "    expires: 2000-01-01\n    samples: [a]\n")
-        rc = self._run(Path(tmp.name), classes, [self._rec()])
+        rc = self._run(self._classes(exp=PAST), [self._rec()])
+        self.assertNotEqual(rc, 0)
+
+    def test_too_far_expiry_invalidates(self):
+        """到期日远得等于没有，也是一种失效。"""
+        rc = self._run(self._classes(exp="2099-01-01"), [self._rec()])
         self.assertNotEqual(rc, 0)
 
     def test_valid_class_explains_miss(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        classes = ("classes:\n  - id: CLS\n    reason: 有理由\n    min_samples: 1\n"
-                   "    expires: 2099-01-01\n    samples: [a]\n")
-        # 另一条记录提供「对齐证据」：否则失败原因是「缺证据」，测不到差异类逻辑
         ok = self._rec(root="r2", only_ref=0, agree=1, diverged=False)
-        rc = self._run(Path(tmp.name), classes, [ok, self._rec()])
+        rc = self._run(self._classes(), [ok, self._rec(note="class:CLS")], blanket=False)
         self.assertEqual(rc, 0)

@@ -3,8 +3,8 @@
 # 这不是免责声明：每一类都必须写清「为什么这个方向的差异可接受」。
 classes:
   - id: LIVE_MACHINE_PATH
-    min_samples: 3
-    expires: 2027-06-30
+    min_samples: 5
+    expires: 2027-02-23
     samples:
       - dev-toolkit/pomodmer/tools/check-xlsx-lo.mjs:95    指向本机已安装的 LibreOffice，父目录存在
       - dwarf-scrolls/allin_engine/trpg/character.py:3     指向本机存在的 D20 项目目录
@@ -15,8 +15,8 @@ classes:
       属于「误报一次即废」的典型。故本仓保持窄口径，差异登记在此。
       覆盖该方向的判据是 g20（机器事实），不是 g01。
   - id: REF_SELF_TEST_FIXTURES
-    min_samples: 2
-    expires: 2027-06-30
+    min_samples: 5
+    expires: 2027-02-23
     samples:
       - allin-governance/src/allin_governance/_gatesuite/gates/g03_credentials.py:484-506（12 条）
       - pluginplayer/tests/cli_check.py:452（1 条）

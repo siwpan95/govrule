@@ -188,15 +188,34 @@ def _cmd_ledger(args) -> int:
             why = []
             if not str(c.get("reason") or "").strip():
                 why.append("缺理由")
+            # 抽样从台账里数，不用手写清单：手写的清单不会随记录增长，
+            # 等于「写一次就永久达标」。
+            _roots = {str(_r.get("root") or "") for _r in records
+                      if str(_r.get("note") or "") == f"class:{cid}"}
+            for _rule, _meta in (declared_map or {}).items():
+                if isinstance(_meta, dict) and cid in (_meta.get("known_miss_classes") or []):
+                    _roots |= {str(_r.get("root") or "") for _r in records
+                               if str(_r.get("rule") or "") == _rule and _r.get("only_ref", 0) > 0}
+            _roots.discard("")
             need = int(c.get("min_samples") or 0)
-            have = len(c.get("samples") or [])
+            # 规则级（blanket）豁免要更硬的证据：它一次性解释掉整条规则的全部漏报，
+            # 所以门槛抬到 5 个不同仓（AICPA/FRC 对周频控制的样本量下限是 5–9）。
+            if any(isinstance(_m, dict) and cid in (_m.get("known_miss_classes") or [])
+                   for _m in (declared_map or {}).values()):
+                need = max(need, 5)
+            have = len(_roots)
             if have < need:
-                why.append(f"抽样 {have}/{need}")
+                why.append(f"抽样 {have}/{need} 仓")
             exp = str(c.get("expires") or "")
             if not exp:
                 why.append("缺到期日")
             elif exp < today:
                 why.append(f"已过期({exp})")
+            else:
+                import datetime as _d
+                days = (_d.date.fromisoformat(exp) - _d.date.today()).days
+                if days > 90:
+                    why.append(f"到期日过远({days} 天 > 90)")
             used = cid in _referenced
             if why and used:
                 class_issues.append(f"{cid}: " + "、".join(why))
@@ -320,6 +339,8 @@ def _cmd_ledger(args) -> int:
                if isinstance(v, dict) and v.get("comparable") == "partial"]
     if partial:
         print("   部分可比（不计入硬要求）：" + "、".join(partial))
+    for cid in sorted(classes):
+        print(f"   差异类生效：{cid}")
     for issue in class_issues:
         print("   差异类失效：" + issue)
     return EXIT_OK if ok else EXIT_INCOMPLETE
