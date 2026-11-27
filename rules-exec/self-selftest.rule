@@ -1,0 +1,11 @@
+# 自测 harness 自己也要被执行——否则它只是一份文档。
+# 这条规则要求：`govrule selftest` 必须通过（12 例全绿）。
+# 需要 --allow-exec（命令执行默认关闭）。
+
+rule self.selftest
+code    F-CMD-FAILED
+scope   repo "selftest/cases.yml"
+select  each file
+assert  command_ok("python -m govrule selftest --cases selftest/cases.yml", 600)
+severity blocking
+applies platforms=[nt, posix]
