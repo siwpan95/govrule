@@ -1,0 +1,59 @@
+# 规则 ↔ 参照门禁 的映射与可比性声明。
+#
+# 为什么必须有这张表：编号相同不代表判据相同。实测参照 g05 是「仓库卫生」
+# （root 文件、.gitignore 覆盖、被跟踪的产物），我们的 g05 是「大文件阈值」——
+# 拿它们做影子比对，得到的"分歧"全是假信号。
+#
+# `ref: none` 表示**没有可比的参照实现**：该规则只能靠自测与人工评审，
+# 不能计入「已验证一致」。这不是免责，是如实说明证据强度。
+
+rules:
+  g01.dead-root:
+    ref: g01_paths
+    comparable: true
+    note: >-
+      参照判「任何机器绝对路径」，本仓只判死根（父目录不存在）。
+      差异类 LIVE_MACHINE_PATH；方向由 g20 负责。
+
+  g03.credentials:
+    ref: g03_credentials
+    comparable: true
+    note: 参照还会扫 git config 与本机明文，范围更宽；本仓只看被跟踪内容。
+
+  g05.big-file:
+    ref: none
+    comparable: false
+    note: >-
+      参照 g05 是仓库卫生（root 文件 / gitignore 覆盖 / 被跟踪产物），
+      本规则是大文件阈值（5242880 字节）。编号相同，判据不同，不可比。
+    threshold:
+      key: big-file-bytes
+      value: 5242880
+
+  g13.docs-ext:
+    ref: g13_docs_only
+    comparable: true
+    note: 扩展名白名单须逐项对齐；参照的白名单更宽（含生成 JSON 等）。
+
+  g15.index-bijection:
+    ref: g15_docs_contract
+    comparable: false
+    note: >-
+      参照侧用 baseline 冻结了全部既有命中（实测 govrule：blocking 9 / reported 0），
+      本仓没有 baseline 机制。在有命中的仓上两边永远对不齐，比对只会产出假信号。
+      该判据的证据只有自测（样例能红）与人工评审。
+
+  g19.links-resolve:
+    ref: g19_docs_refs
+    comparable: true
+    note: 参照解析仓内相对路径；本仓同口径，但不判锚点。
+
+  py.syntax:
+    ref: g09_python_hygiene
+    comparable: false
+    note: 参照 g09 判编码/转义/控制台纪律；本规则只判可解析性与 SyntaxWarning，覆盖面是子集。
+
+  py.imports:
+    ref: none
+    comparable: false
+    note: 参照无对应判据（g11 判未定义名字，与「导入能否解析」正交）。

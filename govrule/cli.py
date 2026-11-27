@@ -72,6 +72,65 @@ def aggregate(results: list[RuleResult]) -> tuple[Verdict, int]:
     return verdict, exit_code(verdict)
 
 
+def _cmd_map(args) -> int:
+    """校验规则 ↔ 参照映射：每条规则都要有声明；阈值型判据必须与规则正文一致。
+
+    这是**静态**校验：不等观测到分歧才发现阈值不一致。
+    """
+    from .parser import parse
+    from .yamlite import YamlError, parse_all
+
+    map_path = Path(args.map)
+    rules_dir = Path(args.rules)
+    if not map_path.is_file():
+        print(f"{map_path}: 映射文件不存在", file=sys.stderr)
+        return EXIT_USAGE
+    try:
+        doc = parse_all(map_path.read_text(encoding="utf-8"))[0].data or {}
+    except YamlError as e:
+        print(f"{map_path}: 无法解析：{e}", file=sys.stderr)
+        return EXIT_USAGE
+    declared = doc.get("rules") or {}
+    if not isinstance(declared, dict) or not declared:
+        print("映射表为空：零声明不算通过", file=sys.stderr)
+        return EXIT_USAGE
+
+    problems: list[str] = []
+    seen: set[str] = set()
+    for f in sorted(rules_dir.glob("*.rule")):
+        for r in parse(f.read_text(encoding="utf-8"), str(f)):
+            seen.add(r.rule_id)
+            entry = declared.get(r.rule_id)
+            if entry is None:
+                problems.append(f"{r.rule_id}: 没有可比性声明")
+                continue
+            if not isinstance(entry, dict):
+                problems.append(f"{r.rule_id}: 声明不是映射")
+                continue
+            if "ref" not in entry:
+                problems.append(f"{r.rule_id}: 缺少 ref（没有参照就写 none，不能省略）")
+            if "comparable" not in entry:
+                problems.append(f"{r.rule_id}: 缺少 comparable")
+            th = entry.get("threshold")
+            if isinstance(th, dict):
+                raw = f.read_text(encoding="utf-8")
+                if str(th.get("value")) not in raw:
+                    problems.append(
+                        f"{r.rule_id}: 声明阈值 {th.get('value')} 与规则正文不一致"
+                        f"（阈值必须单点定义，不能两处各写一份）")
+
+    for name in declared:
+        if name not in seen:
+            problems.append(f"{name}: 映射表里有，但规则集里没有（过期声明）")
+
+    for p in problems:
+        print("PROBLEM " + p)
+    comparable = sum(1 for v in declared.values()
+                     if isinstance(v, dict) and v.get("comparable") is True)
+    print(f"== map | {len(seen)} 条规则 | 可比 {comparable} | 问题 {len(problems)}")
+    return EXIT_OK if not problems else EXIT_USAGE
+
+
 def _cmd_ledger(args) -> int:
     """影子台账的放行判据：**连续 N 次没有漏报**（only_ref=0）。
 
@@ -93,6 +152,12 @@ def _cmd_ledger(args) -> int:
         print("台账为空：零记录不算通过", file=sys.stderr)
         return EXIT_USAGE
 
+    declared_map = {}
+    mpath = path.parent / "reference-map.yml"
+    if mpath.is_file():
+        from .yamlite import parse_all as _pa
+        declared_map = (_pa(mpath.read_text(encoding="utf-8"))[0].data or {}).get("rules") or {}
+
     classes = set()
     cpath = path.parent / "shadow-classes.yml"
     if cpath.is_file():
@@ -106,9 +171,15 @@ def _cmd_ledger(args) -> int:
 
     # 同一仓看**最新一条**：台账是 append-only 的历史，重跑后新记录覆盖旧结论，
     # 否则一次旧的失败会永远拖住放行（而它可能早就被修好了）。
-    latest: dict[str, dict] = {}
+    latest: dict[tuple[str, str], dict] = {}
     for r in records:
-        latest[str(r.get("root") or "")] = r
+        # 0.13.0 之前的记录没写 rule 字段，但它们全部是 g01 的运行——按事实归属
+        rule = str(r.get("rule") or "g01.dead-root")
+        r["rule"] = rule
+        key = (str(r.get("root") or ""), rule)
+        if r.get("control_ok") is False:
+            continue          # 作废记录没有结论，不能覆盖任何有结论的记录
+        latest[key] = r
     miss = [r for r in latest.values() if not explained(r)]
     streak = 0
     for r in reversed(records):
@@ -129,17 +200,53 @@ def _cmd_ledger(args) -> int:
                 hit_roots.append(root)
     empty = sum(1 for r in records if r.get("agree", 0) == 0)
 
+    # 按规则汇总：哪条判据真的有实据、哪条根本没参照可比
+    # 证据是**累积**的：后来一次空跑不能抹掉先前那次双方都对上的事实。
+    by_rule: dict[str, dict] = {}
+    for r in records:
+        if r.get("control_ok") is False:
+            continue
+        rule = str(r.get("rule") or "g01.dead-root")
+        if r.get("agree", 0) > 0:
+            by_rule.setdefault(rule, {"roots": set(), "ref": 0, "empty": 0})["roots"].add(
+                str(r.get("root") or ""))
+    for (root, rule), r in latest.items():
+        slot = by_rule.setdefault(rule, {"roots": set(), "ref": 0, "empty": 0})
+        if r.get("agree", 0) > 0:
+            slot["roots"].add(root)
+        if r.get("only_ref", 0) > 0:
+            slot["ref"] += 1
+        if r.get("agree", 0) == 0:
+            slot["empty"] += 1
+    print("-- 按规则 --")
+    for rule, slot in sorted(by_rule.items()):
+        mapped = declared_map.get(rule) if declared_map else None
+        tag = "可比" if isinstance(mapped, dict) and mapped.get("comparable") is True else               ("无参照" if isinstance(mapped, dict) else "未声明")
+        print(f"  {rule:<22} {tag:<6} 有实据仓 {len(slot['roots']):>3}  漏报 {slot['ref']:>2}  空跑 {slot['empty']:>2}")
     print(f"== ledger | {len(records)} 条（空跑 {empty} / 作废 {len(void)}） | 未解释漏报 {len(miss)}"
           f" | 连续可放行 {streak} | 有实据的仓 {len(hit_roots)}/{args.require}"
           f"（差异类 {len(classes)}）")
     for r in records[-args.show:]:
         mark = "ok  " if explained(r) else "MISS"
-        print(f"  {mark} {r.get('at','')[:19]} {r.get('root',''):<26} "
+        print(f"  {mark} {r.get('at','')[:19]} {str(r.get('rule') or 'g01.dead-root'):<20} {r.get('root',''):<24} "
               f"找齐 {r.get('agree',0):>3} 漏 {r.get('only_ref',0):>3} 多 {r.get('only_dsl',0):>3}"
               f"  {r.get('note','')}")
-    ok = len(miss) == 0 and len(hit_roots) >= args.require
+    # 每条**可比**规则都要有自己的证据：g01 有 30 个仓有实据，不代表 g13 被验证过。
+    # 这是「空跑不算证据」在规则维度的延伸（依据阈值与多判据调研）。
+    starving = []
+    if declared_map:
+        for rule, entry in declared_map.items():
+            if not isinstance(entry, dict) or entry.get("comparable") is not True:
+                continue
+            have = len(by_rule.get(rule, {}).get("roots", set()))
+            if have < args.require_per_rule:
+                starving.append(f"{rule}({have})")
+    ok = len(miss) == 0 and len(hit_roots) >= args.require and not starving
     print(f"--> {'放行' if ok else 'HOLD'}"
-          f"（要求零未解释漏报 + 至少 {args.require} 个有实据的仓）")
+          f"（要求零未解释漏报 + 合计 ≥{args.require} 个有实据的仓"
+          f" + 每条可比规则 ≥{args.require_per_rule} 个）")
+    if starving:
+        print("   缺证据的可比规则：" + "、".join(starving))
     return EXIT_OK if ok else EXIT_INCOMPLETE
     ok = streak >= args.require
     print(f"--> {'放行' if ok else 'HOLD'}（要求连续 {args.require} 次无漏报）")
@@ -222,11 +329,17 @@ def main(argv: list[str] | None = None) -> int:
     lst = sub.add_parser("list", help="列出规则与它们声称的判定域")
     lst.add_argument("--rules", required=True, type=Path)
 
+    mp = sub.add_parser("map", help="校验规则与参照的映射/可比性/阈值一致性")
+    mp.add_argument("--map", default="evidence/reference-map.yml", type=Path)
+    mp.add_argument("--rules", default="rules", type=Path)
+
     lg = sub.add_parser("ledger", help="影子台账的放行判据：连续 N 次无漏报")
     lg.add_argument("--ledger", default="evidence/shadow-ledger.jsonl", type=Path)
     lg.add_argument("--require", type=int, default=10,
                     help="需要多少个「有实据」的仓（不是多少条记录）")
     lg.add_argument("--show", type=int, default=8)
+    lg.add_argument("--require-per-rule", type=int, default=1,
+                    help="每条可比规则至少要有的「有实据仓」数量")
 
     st = sub.add_parser("selftest", help="证明每条判据在坏输入下真的会红")
     st.add_argument("--cases", required=True, type=Path, help="用例文件（YAML）")
@@ -238,6 +351,9 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     try:
+        if args.cmd == "map":
+            return _cmd_map(args)
+
         if args.cmd == "ledger":
             return _cmd_ledger(args)
 
@@ -280,12 +396,13 @@ def main(argv: list[str] | None = None) -> int:
                 if m:
                     ref.add((m.group(1).replace("\\", "/"), int(m.group(2))))
             cand_code = exit_code(combine_all([r.verdict for r in results])) if results else EXIT_INCOMPLETE
-            rec = shadow_mod.compare(results, code, ref, args.root, digest, cand_code)
+            rec = shadow_mod.compare(results, code, ref, args.root, digest, cand_code,
+                                     rule=",".join(args.rule))
             if getattr(args, "note", ""):
                 rec.note = args.note
             shadow_mod.append(args.ledger, rec)
             print(f"shadow: agree={rec.agree} only_dsl={rec.only_dsl} only_ref={rec.only_ref} "
-                  f"candidate_exit={code} diverged={rec.diverged}")
+                  f"cand_exit={cand_code} ref_exit={code} diverged={rec.diverged}")
             print(f"ledger: {args.ledger}")
             return EXIT_OK
 
