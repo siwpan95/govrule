@@ -87,10 +87,24 @@ def _granularity(rules_dir: Path) -> dict[str, str]:
 
 
 def aggregate(results: list[RuleResult]) -> tuple[Verdict, int]:
-    verdict = combine_all([r.verdict for r in results])
-    if all(r.verdict is Verdict.SKIP for r in results) and results:
+    """四值 → 一个退出码。优先级是**显式**的，不靠 rank 比较：
+
+    FAIL > UNKNOWN > PASS > (全 SKIP)。
+
+    为什么不能直接用 combine_all 的 worst-of：`PASS + SKIP` 会合成 SKIP，
+    退出码变成 3（未完成）——但「平台不适用的规则被跳过、适用的都过了」
+    并不是「没做完」。反之 `PASS + UNKNOWN` 必须是 3：有判不了的部分，不能说通过。
+    """
+    vs = [r.verdict for r in results]
+    if not vs:
         return Verdict.SKIP, EXIT_INCOMPLETE
-    return verdict, exit_code(verdict)
+    if any(v is Verdict.FAIL for v in vs):
+        return Verdict.FAIL, EXIT_BLOCKING
+    if any(v is Verdict.UNKNOWN for v in vs):
+        return Verdict.UNKNOWN, EXIT_INCOMPLETE
+    if any(v is Verdict.PASS for v in vs):
+        return Verdict.PASS, EXIT_OK
+    return Verdict.SKIP, EXIT_INCOMPLETE
 
 
 def _cmd_map(args) -> int:

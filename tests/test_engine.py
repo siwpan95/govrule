@@ -1509,3 +1509,68 @@ class TestArgparseSafety(unittest.TestCase):
                         "--out", str(root / "b.txt"), "--reason", "t"])
         self.assertEqual(rc, 2)                          # 拒绝写空基线
         self.assertFalse((root / "b.txt").exists())
+
+
+class TestExitCodeTable(unittest.TestCase):
+    """退出码真值表：四值组合下的合成结果必须逐格固定。
+
+    期望语义（自定，理由见注释）：
+      - 任一 FAIL            → 1（有阻断项）
+      - 否则任一 UNKNOWN      → 3（有判不了的，不能说通过）
+      - 否则任一 PASS         → 0（**部分 SKIP 不该把通过降级**）
+      - 全是 SKIP             → 3（一条都没判）
+    """
+
+    def _rc(self, *verdicts):
+        from govrule.cli import aggregate
+        from govrule.evaluator import RuleResult
+        from govrule.values import Verdict
+        rs = [RuleResult(f"r{i}", v, 1) for i, v in enumerate(verdicts)]
+        return aggregate(rs)[1]
+
+    def test_table(self):
+        from govrule.values import Verdict as V
+        cases = [
+            ((V.PASS,), 0),
+            ((V.FAIL,), 1),
+            ((V.UNKNOWN,), 3),
+            ((V.SKIP,), 3),
+            ((V.PASS, V.PASS), 0),
+            ((V.PASS, V.SKIP), 0),      # 关键：部分跳过不降级
+            ((V.PASS, V.UNKNOWN), 3),   # 判不了的部分必须让整批不通过
+            ((V.PASS, V.FAIL), 1),
+            ((V.SKIP, V.SKIP), 3),
+            ((V.SKIP, V.UNKNOWN), 3),
+            ((V.FAIL, V.UNKNOWN), 1),   # 失败优先于未决
+            ((V.PASS, V.FAIL, V.UNKNOWN, V.SKIP), 1),
+        ]
+        for vs, want in cases:
+            self.assertEqual(self._rc(*vs), want, f"{[v.value for v in vs]} 期望 {want}")
+
+
+class TestSkipDoesNotDowngradeRun(unittest.TestCase):
+    """端到端：平台不适用的规则被跳过时，整批仍是 0。"""
+
+    def test_posix_only_rule_on_windows_still_passes(self):
+        from argparse import Namespace
+        from govrule.cli import run_rules
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        rules = root / "rules"
+        rules.mkdir()
+        (rules / "a.rule").write_text("\n".join([
+            "rule r.nt", "code F-CREDENTIAL", 'scope repo "**/*.txt"', "select each file",
+            "extract text-lines()", "where matches(line, /zzz/)", "assert count == 0",
+            "severity warn", "applies platforms=[nt]", "",
+        ]), encoding="utf-8")
+        (rules / "b.rule").write_text("\n".join([
+            "rule r.posix", "code F-CREDENTIAL", 'scope repo "**/*.txt"', "select each file",
+            "extract text-lines()", "where matches(line, /zzz/)", "assert count == 0",
+            "severity warn", "applies platforms=[posix]", "",
+        ]), encoding="utf-8")
+        (root / "a.txt").write_text("ok\n", encoding="utf-8")
+        res = run_rules(rules, root, "nt")
+        self.assertEqual({r.verdict.value for r in res}, {"pass", "skip"})
+        from govrule.cli import aggregate
+        self.assertEqual(aggregate(res)[1], 0)
