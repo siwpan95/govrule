@@ -375,6 +375,30 @@ def _cmd_map(args) -> int:
     return EXIT_OK if not problems else EXIT_TOOL_ERROR
 
 
+def _assume_holds(name: str, root: Path) -> bool:
+    """就地判断一条假设是否成立（只支持可机判的假设名）。
+
+    不可机的假设返回 True —— 「无法证伪」比「一律判红」更有用：
+    后者会逼人随便写个假设名蒙过去。
+    """
+    files = None
+    def _files():
+        nonlocal files
+        if files is None:
+            files = [f.lower() for f in Repo(root).files("**/*")]
+        return files
+
+    if name == "has_python_files":
+        return any(f.endswith(".py") for f in _files())
+    if name == "has_markdown":
+        return any(f.endswith(".md") for f in _files())
+    if name == "has_docs_dir":
+        return (root / "docs").is_dir()
+    if name == "has_git":
+        return (root / ".git").exists()
+    return True
+
+
 def _cmd_smoke(args) -> int:
     """异构语料冒烟：按假设选仓，报告每仓 verdict 与「扫到了多少」。
 
@@ -399,19 +423,50 @@ def _cmd_smoke(args) -> int:
         root = Path(str(case.get("repo")).replace("${FLEET}", os.environ.get("GOVRULE_FLEET", "")))
         kind = str(case.get("kind") or "")
         assumes = case.get("assumes") or []
-        if not assumes:
-            # 没有假设就没有理由把它放进语料——那只是又跑一遍同质语料
-            rows.append((root.name, kind, "缺 assumes", 0, 0))
+        refutes = case.get("refutes") or []
+        if not assumes and not refutes:
+            # 既不说它满足什么、也不说它违反什么——那只是又跑一遍同质语料
+            rows.append((root.name, kind, "未声明假设", 0, 0))
             bad += 1
             continue
         if not (root / ".git").exists():
             rows.append((root.name, kind, "非 git 仓", 0, len(assumes)))
             bad += 1
             continue
+        declared = set()
+        for r in load_rules(args.rules):
+            declared.update(getattr(r, "assumes", ()) or ())
+        unknown_assumes = [a for a in assumes if isinstance(a, str) and a not in declared]
+        if unknown_assumes:
+            # 清单说「这个仓覆盖 X」，但没有任何规则声明过 X —— 两处各写各的
+            rows.append((root.name, kind, f"未知假设 {unknown_assumes[0]}", 0, len(assumes)))
+            bad += 1
+            continue
+        unmet = [a for a in assumes if isinstance(a, str) and not _assume_holds(a, root)]
+        if unmet:
+            rows.append((root.name, kind, f"假设不成立 {unmet[0]}", 0, len(assumes)))
+            bad += 1
+            continue
+        # refutes：本仓**故意违反**这些假设。此时声明了该假设的规则必须给 SKIP，
+        # 给 pass/unknown 都算失败——前者是空真，后者会让整次运行 exit 3。
+        refutes = [a for a in refutes if isinstance(a, str)]
+        violated = [a for a in refutes if _assume_holds(a, root)]
+        if violated:
+            rows.append((root.name, kind, f"本应违反却成立 {violated[0]}", 0, len(refutes)))
+            bad += 1
+            continue
         try:
             res = run_rules(args.rules, root, args.platform, False, True)
         except Exception as e:                      # noqa: BLE001
             rows.append((root.name, kind, f"崩溃：{type(e).__name__}", 0, len(assumes)))
+            bad += 1
+            continue
+        wrong = []
+        for rr in res:
+            if any(a in (getattr(rr, "assumes", ()) or ()) for a in refutes) and rr.verdict is not Verdict.SKIP:
+                wrong.append(f"{rr.rule_id}={rr.verdict.value}")
+        if wrong:
+            rows.append((root.name, kind, f"违反假设却未 SKIP：{wrong[0]}", 0, len(refutes)))
             bad += 1
             continue
         verdict, _code, _reason = aggregate_verdicts([r.verdict for r in res])

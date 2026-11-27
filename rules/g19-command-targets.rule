@@ -16,4 +16,5 @@ assert  all_resolve(md-commands())
 # 降为 warn 的理由：命中率 25%（50 仓 303 条），抽样显示仍有「同名不同目录」的歧义，
 # 且阻断级误报会直接卡住别人的仓。参照实现把它算 blocking——所以我们与它不可比（见 reference-map）。
 severity warn
+assumes has_markdown
 applies platforms=[nt, posix]

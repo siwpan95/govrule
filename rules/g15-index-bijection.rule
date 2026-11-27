@@ -16,4 +16,5 @@ assert  bijection(md-links(md, noself), files("docs/**/*.md", "docs/INDEX.md"))
 # 不加这个过滤会把它们全判成死链（实测 allin 30 条里一半是这种假红）。
 granularity file
 severity blocking
+assumes has_docs_dir
 applies platforms=[nt, posix]

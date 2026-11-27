@@ -1,24 +1,42 @@
 # 冒烟语料：按「假设」选仓，不按「方便」选仓
 #
 # ${FLEET} 由环境变量 GOVRULE_FLEET 提供（不写字面量盘符：那是 g01 禁止的机器绑定路径）。
-# 每个仓标注它覆盖的是哪条假设。加仓时必须写 assumes；
-# 没有 assume 覆盖的仓不加——那只是又跑了一遍同质语料。
+#
+# assumes 只能写「规则里声明过的假设名」（见各 .rule 的 assumes 行）——
+# 冒烟会校验：① 名字有出处；② 该仓确实满足这条假设。
+# 写中文描述不会被当成假设名，会被判「未知假设」——这是故意的：
+# 两处各写各的，迟早对不上。
 cases:
   - repo: ${FLEET}/cordis-snake
     kind: javascript
-    assumes: [无 .py 文件时 py.syntax 应不适用, md 链接相对文档目录]
+    refutes: [has_python_files]
+    assumes: [has_markdown]
+    why: 无 .py 文件时 py.syntax 应 SKIP 而不是 UNKNOWN
+
   - repo: ${FLEET}/cordis-text-game
     kind: typescript
-    assumes: [无 .py 文件时 py.syntax 应不适用, 无 docs 目录时 g19 应不适用]
+    refutes: [has_python_files, has_docs_dir]
+    assumes: []
+    why: 无 .py / 无 docs 时，py.syntax 与 g19 都应不适用
+
   - repo: ${FLEET}/board-replay
     kind: mjs
-    assumes: [命令目标可能写在子项目目录]
+    assumes: [has_markdown]
+    why: 命令目标可能写在子项目目录（后缀匹配的必要性）
+
   - repo: ${FLEET}/dsh-release-archiver
     kind: shell
-    assumes: [无 .py 文件时 py.syntax 应不适用]
+    refutes: [has_python_files]
+    assumes: []
+    why: 纯 shell 仓，验证「缺 .py → SKIP」这条分支
+
   - repo: ${FLEET}/csmusic
     kind: text
-    assumes: [几乎没有文档时 g15/g19 应不适用而非判不了]
+    refutes: [has_docs_dir]
+    assumes: []
+    why: 几乎没有文档时 g15/g19 应不适用而非判不了
+
   - repo: ${FLEET}/bloodmusic
     kind: python+js
-    assumes: [命令目标相对子项目目录, 大量二进制资源不拖慢判定]
+    assumes: [has_python_files, has_markdown]
+    why: 大量二进制资源 + 子项目目录结构，验证扫描不崩

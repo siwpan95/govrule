@@ -98,6 +98,21 @@ class ShadowRecord:
         return json.dumps(self.__dict__, ensure_ascii=False, sort_keys=True)
 
 
+def _semantic_text(text: str) -> str:
+    """摘要只看**语义行**：去掉注释与空行。
+
+    否则「给规则加一行注释」就会让全部历史证据失效（实测：加 assumes 一行，
+    g13 的证据仓从 29 掉到 0）。注释不改变判定，就不该改变证据的有效性。
+    """
+    keep = []
+    for line in text.splitlines():
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        keep.append(line.rstrip())
+    return chr(10).join(keep)
+
+
 def rule_digest(rules_dir: Path, rule_id: str) -> str:
     """单条规则的摘要：找包含 `rule <id>` 的文件并 hash 它。
 
@@ -108,7 +123,7 @@ def rule_digest(rules_dir: Path, rule_id: str) -> str:
     parts = []
     for rid in ids:
         for p in sorted(rules_dir.glob("*.rule")):
-            text = p.read_text(encoding="utf-8")
+            text = _semantic_text(p.read_text(encoding="utf-8"))
             if f"rule {rid}" in text:
                 parts.append(hashlib.sha256(text.encode()).hexdigest()[:16])
                 break

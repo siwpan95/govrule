@@ -117,6 +117,10 @@ class Rule:
     #: experimental：默认不跑。给「能力已实现但语料上零命中」的判据一个诚实的归宿——
     #: 删掉会丢掉能力，常驻又要付代价（实测 g03b：78 仓零命中、+2.2% 耗时）。
     status: str = "active"         # active | experimental
+    #: 本判据对**目标仓**的假设（如 has_python_files / has_docs_dir）。
+    #: 假设不成立时判据应记 SKIP 而不是 UNKNOWN；语料清单里的假设必须能在这里找到出处，
+    #: 否则「按假设选仓」只是口号——两处各写各的，迟早对不上。
+    assumes: tuple[str, ...] = ()
     #: 判据的粒度：line（默认，问题随行）或 file（文件级布尔事实，如「是否登记进索引」）。
     #: 基线键据此取值——文件级事实用行号做键，顶部插一行就会让全部键失效（实测 606 条）。
     granularity: str = "line"      # line | file

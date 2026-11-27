@@ -2284,9 +2284,10 @@ class TestRuleDigest(unittest.TestCase):
         d2 = rule_digest(root, "a.one")
         self.assertEqual(d1, d2)
         self.assertEqual(len(d1), 16)
-        # 直连：等于文件内容的 sha256 前缀，而不是它的再哈希
+        # 直连：等于**语义行**（去掉注释与空行）的 sha256 前缀，而不是它的再哈希。
+        # 加注释不应让证据失效——实测「给规则加一行注释 → g13 证据仓从 29 掉到 0」。
         import hashlib
-        want = hashlib.sha256("rule a.one\ncode F-X\n".encode()).hexdigest()[:16]
+        want = hashlib.sha256(chr(10).join(["rule a.one", "code F-X"]).encode()).hexdigest()[:16]
         self.assertEqual(d1, want)
 
     def test_combined_digest_differs_from_members(self):
@@ -2816,8 +2817,8 @@ class TestSmokeManifest(unittest.TestCase):
         cases = data.get("cases") or []
         self.assertGreaterEqual(len(cases), 6, "冒烟语料少于 6 仓，覆盖不住主要假设")
         for c in cases:
-            self.assertTrue(c.get("assumes"), f"{c.get('repo')} 没有声明假设")
-            self.assertGreaterEqual(len(c["assumes"]), 1)
+            declared = (c.get("assumes") or []) + (c.get("refutes") or [])
+            self.assertTrue(declared, f"{c.get('repo')} 既不说满足什么、也不说违反什么")
 
     def test_kinds_are_diverse(self):
         from govrule.yamlite import parse_all

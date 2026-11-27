@@ -271,6 +271,22 @@ def _parse_clause(rule: Rule, toks: list[Token], path: str, seen: set[str]) -> s
         rule.status = t.text
         return "status"
 
+    if name == "assumes":
+        dup("assumes")
+        names: list[str] = []
+        i = 1
+        while i < len(toks) and toks[i].kind == "IDENT":
+            names.append(toks[i].text)
+            i += 1
+            if i < len(toks) and toks[i].kind == "PUNCT" and toks[i].text == ",":
+                i += 1
+        if not names:
+            raise DiagnosticError(Diagnostic(
+                "E-PARSE-TOKEN", path, toks[0].line, toks[0].col,
+                "assumes 至少需要一个假设名", expected="assumes a, b", found=""))
+        rule.assumes = tuple(names)
+        return "assumes"
+
     if name == "applies":
         dup("applies")
         kw = _expect(toks, 1, "IDENT", path, "platforms")

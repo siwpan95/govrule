@@ -12,4 +12,5 @@ where   not matches(line, /\.(md|markdown|json|ya?ml|txt|png|jpe?g|gif|svg|webp|
 assert  count == 0
 evidence cite=line.span expected="docs 白名单扩展名" found=line.text
 severity blocking
+assumes has_docs_dir
 applies platforms=[nt, posix]

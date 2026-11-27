@@ -7,4 +7,5 @@ scope   repo "**/*.py" exclude ["**/__pycache__/**", "tools/gate/**", "**/.venv*
 select  each file
 assert  python_ok()
 severity blocking
+assumes has_python_files
 applies platforms=[nt, posix]

@@ -7,4 +7,5 @@ scope   repo "docs/**/*.md" exclude ["docs/md/**"]
 select  each file
 assert  all_resolve(md-links())
 severity blocking
+assumes has_docs_dir
 applies platforms=[nt, posix]
