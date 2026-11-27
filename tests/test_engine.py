@@ -1144,3 +1144,29 @@ class TestVoidAccounting(unittest.TestCase):
         self.assertTrue(rec.control_ok)
         self.assertEqual(rec.void_reason, "")
         self.assertTrue(rec.empty)
+
+
+class TestLedgerNormalization(unittest.TestCase):
+    """台账里「退出码」是唯一事实源：存下来的 control_ok 可能来自旧版本，不能信。"""
+
+    def test_legacy_exit2_is_treated_as_void(self):
+        import json
+        from argparse import Namespace
+        from govrule.cli import _cmd_ledger
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        # 旧记录：control.exit=2 却写着 control_ok=True
+        rec = {"at": "2026-11-27T00:00:00", "root": "r1", "rules_digest": "d",
+               "candidate": {"exit": 0, "findings": 0}, "control": {"exit": 2, "findings": 0},
+               "only_dsl": 0, "only_ref": 0, "agree": 0, "diverged": True,
+               "note": "", "rule": "g01.dead-root", "control_ok": True, "empty": True}
+        led = root / "l.jsonl"
+        led.write_text(json.dumps(rec), encoding="utf-8")
+        (root / "shadow-classes.yml").write_text("classes: []\n", encoding="utf-8")
+        (root / "reference-map.yml").write_text(
+            "rules:" + chr(10) + "  g01.dead-root:" + chr(10) + "    ref: g" + chr(10)
+            + "    comparable: true" + chr(10), encoding="utf-8")
+        rc = _cmd_ledger(Namespace(ledger=led, require=1, show=1, require_per_rule=1))
+        # 作废 → 有效率 0% → HOLD
+        self.assertNotEqual(rc, 0)

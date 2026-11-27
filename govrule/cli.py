@@ -238,6 +238,14 @@ def _cmd_ledger(args) -> int:
 
     # 同一仓看**最新一条**：台账是 append-only 的历史，重跑后新记录覆盖旧结论，
     # 否则一次旧的失败会永远拖住放行（而它可能早就被修好了）。
+    # 老记录没有 control_ok 字段（默认 True），但记了 control.exit。
+    # 不按退出码归一化，就会出现「同一条命令 exit 2，一半算 void、一半算有效」——
+    # 实测 70 条这种记录全是 findings=0 的假分歧，白拉高 14 个百分点的分歧率。
+    for r in records:
+        # 以退出码为准，覆盖存下来的 control_ok：早期版本把 exit 2 记成「有效」，
+        # 那 70 条全是 findings=0 的假分歧（调研实测）。
+        r["control_ok"] = (r.get("control") or {}).get("exit") not in (2, 124, 125)
+
     latest: dict[tuple[str, str], dict] = {}
     for r in records:
         # 0.13.0 之前的记录没写 rule 字段，但它们全部是 g01 的运行——按事实归属
@@ -299,7 +307,10 @@ def _cmd_ledger(args) -> int:
     print("-- 按规则 --")
     for rule, slot in sorted(by_rule.items()):
         mapped = declared_map.get(rule) if declared_map else None
-        tag = "可比" if isinstance(mapped, dict) and mapped.get("comparable") is True else               ("无参照" if isinstance(mapped, dict) else "未声明")
+        if isinstance(mapped, dict):
+            tag = {True: "可比", "partial": "部分"}.get(mapped.get("comparable"), "无参照")
+        else:
+            tag = "未声明"
         print(f"  {rule:<22} {tag:<6} 对上 {len(slot['roots']):>3} 仓"
               f"  两边都空 {len(slot.get('clean', ())):>3} 仓"
               f"  漏报 {slot['ref']:>2}")
