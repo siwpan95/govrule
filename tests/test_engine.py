@@ -1170,3 +1170,43 @@ class TestLedgerNormalization(unittest.TestCase):
         rc = _cmd_ledger(Namespace(ledger=led, require=1, show=1, require_per_rule=1))
         # 作废 → 有效率 0% → HOLD
         self.assertNotEqual(rc, 0)
+
+
+class TestFixtureEvidence(unittest.TestCase):
+    """语料上不可能对齐的判据，用「样本能红 + 干净仓够多」代替对齐证据。"""
+
+    def _run(self, tmp: Path, firing_rule: str | None, clean: int = 10):
+        import json
+        from argparse import Namespace
+        from govrule.cli import _cmd_ledger
+        (tmp / "reference-map.yml").write_text(
+            "rules:" + chr(10) + "  g03.credentials:" + chr(10) + "    ref: g" + chr(10)
+            + "    comparable: true" + chr(10) + "    evidence: fixture" + chr(10), encoding="utf-8")
+        (tmp / "shadow-classes.yml").write_text("classes: []" + chr(10), encoding="utf-8")
+        cases = ("cases:" + chr(10) + "  - id: c1" + chr(10) + "    rule: " +
+                 (firing_rule or "other.rule") + chr(10) + "    expect: F-X" + chr(10)
+                 + "    files:" + chr(10) + "      a.txt: x" + chr(10))
+        (tmp / "cases.yml").write_text(cases, encoding="utf-8")
+        recs = [{"at": "2026-11-27T00:00:00", "root": f"r{i}", "rules_digest": "d",
+                 "candidate": {"exit": 0, "findings": 0}, "control": {"exit": 0, "findings": 0},
+                 "only_dsl": 0, "only_ref": 0, "agree": 0, "diverged": False, "note": "",
+                 "rule": "g03.credentials", "control_ok": True, "empty": True}
+                for i in range(clean)]
+        recs.append({"at": "2026-11-27T00:00:01", "root": "rX", "rules_digest": "d",
+                     "candidate": {"exit": 1, "findings": 1}, "control": {"exit": 1, "findings": 1},
+                     "only_dsl": 0, "only_ref": 0, "agree": 1, "diverged": False, "note": "",
+                     "rule": "g03.credentials", "control_ok": True, "empty": False})
+        led = tmp / "l.jsonl"
+        led.write_text(chr(10).join(json.dumps(r) for r in recs), encoding="utf-8")
+        return _cmd_ledger(Namespace(ledger=led, require=1, show=1, require_per_rule=1,
+                                     cases=tmp / "cases.yml"))
+
+    def test_fixture_rule_without_firing_case_holds(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.assertNotEqual(self._run(Path(tmp.name), firing_rule=None), 0)
+
+    def test_fixture_rule_with_firing_and_clean_passes(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.assertEqual(self._run(Path(tmp.name), firing_rule="g03.credentials"), 0)

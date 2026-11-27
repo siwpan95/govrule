@@ -156,6 +156,15 @@ def _cmd_ledger(args) -> int:
         print("台账为空：零记录不算通过", file=sys.stderr)
         return EXIT_USAGE
 
+    firing: set[str] = set()
+    cases_path = Path(getattr(args, "cases", "selftest/cases.yml"))
+    if cases_path.is_file():
+        try:
+            from .selftest import load_manifest
+            firing = {c.rule for c in load_manifest(cases_path).cases if not c.is_valid_case}
+        except Exception:                      # noqa: BLE001 —— 用例文件坏了不该让台账崩
+            firing = set()
+
     declared_map = {}
     mpath = path.parent / "reference-map.yml"
     if mpath.is_file():
@@ -308,7 +317,8 @@ def _cmd_ledger(args) -> int:
     for rule, slot in sorted(by_rule.items()):
         mapped = declared_map.get(rule) if declared_map else None
         if isinstance(mapped, dict):
-            tag = {True: "可比", "partial": "部分"}.get(mapped.get("comparable"), "无参照")
+            tag = ("样本" if mapped.get("evidence") == "fixture"
+                   else {True: "可比", "partial": "部分"}.get(mapped.get("comparable"), "无参照"))
         else:
             tag = "未声明"
         print(f"  {rule:<22} {tag:<6} 对上 {len(slot['roots']):>3} 仓"
@@ -348,6 +358,14 @@ def _cmd_ledger(args) -> int:
             slot = by_rule.get(rule, {})
             hit = len(slot.get("roots", set()))
             clean = len(slot.get("clean", set()))
+            if entry.get("evidence") == "fixture":
+                # 语料上不可能对齐的判据（如「仓里真有泄漏才报」）：
+                # 用「样本能红 + 足够多仓无假阳性」代替对齐证据。
+                if rule not in firing:
+                    starving.append(f"{rule}(样本不能红)")
+                elif clean < args.require_per_rule * 10:
+                    starving.append(f"{rule}(干净仓{clean})")
+                continue
             # 两种证据分开算，且分开报：
             #   「对上」= 两边都报了同一处（对齐证据）
             #   「两边都空」= 该仓两边都没报（无假阳性证据；只有配合自测「能红」才有意义）
@@ -476,6 +494,8 @@ def main(argv: list[str] | None = None) -> int:
     lg.add_argument("--require", type=int, default=10,
                     help="需要多少个「有实据」的仓（不是多少条记录）")
     lg.add_argument("--show", type=int, default=8)
+    lg.add_argument("--cases", default="selftest/cases.yml", type=Path,
+                    help="自测用例（fixture 型证据用它判断「能不能红」）")
     lg.add_argument("--recent", type=int, default=20, help="「最近」窗口大小")
     lg.add_argument("--min-valid-rate", dest="min_valid_rate", type=float, default=0.8,
                     help="作废记录占比上限（有效率下限）")
