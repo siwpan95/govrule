@@ -39,7 +39,13 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     if args.ledger.exists():
-        args.ledger.unlink()
+        # 绝不 unlink：整份重建会静默替换历史，事后无法从 diff 里看出「少了什么」。
+        # 改为归档旧文件（带时间戳），新台账另起——历史留着，删除因此是**可见的**。
+        import datetime as _dt
+        stamp = _dt.datetime.now().strftime("%Y%m%dT%H%M%S")
+        archive = args.ledger.with_name(f"{args.ledger.name}.{stamp}.bak")
+        args.ledger.rename(archive)
+        print(f"旧台账已归档：{archive.name}（未删除）", file=sys.stderr)
     repos = sorted(p for p in args.fleet.iterdir()
                    if (p / ".git").exists() and p.name != "govrule")
     for repo in repos:

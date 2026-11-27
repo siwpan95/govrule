@@ -72,6 +72,9 @@ class ShadowRecord:
     #: 2026-11-27 起默认 tracked，历史记录是 walk——同一仓同一规则，两种口径数字不可比，
     #: 所以口径必须随记录落库，否则「这个数字是什么时候的」无从判断。
     universe: str = ""
+    #: 记录标识：没有它就只能靠行号指认，而整份重建会让行号全部失效。
+    #: 有了 id，「哪条被冲销/替换」才说得清（uuid4 前 16 位足够）。
+    rid: str = ""
     #: 这条记录能否**被复算**。
     #: tracked 由 commit 唯一确定 → 能；walk 依赖当时的文件系统快照，没存清单就无法复现。
     #: 不标这一位，将来有人想验证「这个数字对不对」会发现做不到，而记录本身不会告诉他。
@@ -157,6 +160,7 @@ def compare(candidate: list[RuleResult], ref_code: int, ref_lines: set[tuple[str
         control_ok=control_ok,
         empty=(not cur and not ref),
         universe=("tracked" if root is not None and (Path(root) / ".git").exists() else "walk"),
+        rid=__import__("uuid").uuid4().hex[:16],
         commit=_head(root) if root is not None else "",
         replayable=bool(root is not None and (Path(root) / ".git").exists() and _head(root)),
     )

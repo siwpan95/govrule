@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "govrule"
-version = "0.49.0"
+version = "0.50.0"
 description = "治理规则 DSL：四值判据 + 证据 + 基线棘轮（离线、零第三方依赖）"
 readme = "README.md"
 requires-python = ">=3.11"

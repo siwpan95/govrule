@@ -2038,3 +2038,27 @@ class TestReplayable(unittest.TestCase):
         self.assertEqual(rec.universe, "walk")
         self.assertFalse(rec.replayable)
         self.assertEqual(rec.commit, "")
+
+
+class TestLedgerNeverUnlinks(unittest.TestCase):
+    """重建台账不得删除旧文件：删除必须是可见的（归档 → 新建）。"""
+
+    def test_rebuild_archives_instead_of_unlink(self):
+        import subprocess
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        fleet = root / "fleet"
+        (fleet / "r1" / ".git").mkdir(parents=True)
+        (fleet / "r1" / "a.md").write_text("x\n", encoding="utf-8")
+        led = root / "l.jsonl"
+        led.write_text('{"rule": "old"}\n', encoding="utf-8")
+        script = Path(__file__).resolve().parent.parent / "evidence" / "rebuild_ledger.py"
+        subprocess.run([__import__("sys").executable, str(script),
+                        "--fleet", str(fleet), "--ledger", str(led),
+                        "--python", __import__("sys").executable,
+                        "--gate", str(root / "no-gate.py")],
+                       capture_output=True, timeout=120)
+        baks = list(root.glob("l.jsonl.*.bak"))
+        self.assertTrue(baks, "旧台账必须被归档，不能被删除")
+        self.assertEqual(baks[0].read_text(encoding="utf-8"), '{"rule": "old"}\n')
