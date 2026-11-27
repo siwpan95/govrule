@@ -593,6 +593,12 @@ def _cmd_ledger(args) -> int:
     partial_miss = [r for r in prev_miss if str(r.get("rule") or "") in partial_rules]
     streak = 0
     for r in reversed(records):
+        # 与漏报计数同一口径：部分可比规则的漏报已单列（partial_miss），
+        # 不应在此处再当作「未解释」把连续计数打断。
+        # 实测：g19 重跑后它的 30 条部分漏报把连续数从 222 打到 0，而汇总仍报「未解释 0」。
+        if str(r.get("rule") or "") in partial_rules:
+            streak += 1
+            continue
         if not explained(r):
             break
         streak += 1
@@ -961,7 +967,7 @@ def main(argv: list[str] | None = None) -> int:
             rec = shadow_mod.compare(results, code, ref, args.root, digest, cand_code,
                                      rule=rule_arg)
             # 单规则摘要：用于判断「这条证据是否还对应当前这版规则」
-            if args.rule and "," not in rule_arg:
+            if args.rule:
                 rec.rule_digest = shadow_mod.rule_digest(args.rules, rule_arg)
             if truncated:
                 rec.control_ok = False

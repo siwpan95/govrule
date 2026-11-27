@@ -99,12 +99,24 @@ class ShadowRecord:
 
 
 def rule_digest(rules_dir: Path, rule_id: str) -> str:
-    """单条规则文件的摘要：找包含 `rule <id>` 的那个文件，hash 它。"""
-    for p in sorted(rules_dir.glob("*.rule")):
-        text = p.read_text(encoding="utf-8")
-        if f"rule {rule_id}" in text:
-            return hashlib.sha256(text.encode()).hexdigest()[:16]
-    return ""
+    """单条规则的摘要：找包含 `rule <id>` 的文件并 hash 它。
+
+    支持组合键（`a,b`）：把每个成员的摘要拼起来再 hash。否则 g19 这种
+    「两条规则合起来对一道参照门禁」的记录永远没有摘要，被计入"未知"。
+    """
+    ids = [x for x in rule_id.split(",") if x]
+    parts = []
+    for rid in ids:
+        for p in sorted(rules_dir.glob("*.rule")):
+            text = p.read_text(encoding="utf-8")
+            if f"rule {rid}" in text:
+                parts.append(hashlib.sha256(text.encode()).hexdigest()[:16])
+                break
+    if len(parts) != len(ids):
+        return ""
+    if len(parts) == 1:
+        return parts[0]        # 单条规则：直接用它自己的摘要（二次哈希会让全台账瞬间过期）
+    return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
 
 
 def rules_digest(rules_dir: Path) -> str:

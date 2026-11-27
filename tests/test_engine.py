@@ -2243,3 +2243,35 @@ class TestFreshnessWithLegacyRecords(unittest.TestCase):
         rc = _cmd_ledger(Namespace(ledger=led, require=1, show=1, require_per_rule=1,
                                    cases=root / "none.yml", rules=rules))
         self.assertNotEqual(rc, 0)      # 全部过期 → 无证据 → 不放行
+
+
+class TestRuleDigest(unittest.TestCase):
+    """单条规则摘要必须稳定：二次哈希会让整份台账瞬间过期（实测发生过）。"""
+
+    def test_single_rule_digest_stable(self):
+        from govrule.shadow import rule_digest
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "a.rule").write_text("rule a.one\ncode F-X\n", encoding="utf-8")
+        d1 = rule_digest(root, "a.one")
+        d2 = rule_digest(root, "a.one")
+        self.assertEqual(d1, d2)
+        self.assertEqual(len(d1), 16)
+        # 直连：等于文件内容的 sha256 前缀，而不是它的再哈希
+        import hashlib
+        want = hashlib.sha256("rule a.one\ncode F-X\n".encode()).hexdigest()[:16]
+        self.assertEqual(d1, want)
+
+    def test_combined_digest_differs_from_members(self):
+        from govrule.shadow import rule_digest
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "a.rule").write_text("rule a.one\ncode F-X\n", encoding="utf-8")
+        (root / "b.rule").write_text("rule b.two\ncode F-Y\n", encoding="utf-8")
+        combo = rule_digest(root, "a.one,b.two")
+        self.assertEqual(len(combo), 16)
+        self.assertNotEqual(combo, rule_digest(root, "a.one"))
+        self.assertNotEqual(rule_digest(root, "a.one,nope"),
+                            rule_digest(root, "a.one"))   # 缺成员 → 空
