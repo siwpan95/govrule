@@ -276,11 +276,15 @@ def _python(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
         return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0, note="scope 内没有 .py 文件")
 
     findings: list[Diagnostic] = []
+    # 曝光量的单位必须与命中的单位一致：导入判据按**导入条数**算分母，
+    # 否则会出现「命中率 263%」这种自相矛盾的数字（按文件算分母时实测如此）。
+    examined = 0
     for rel in files:
         raw = repo.read_bytes(rel)          # 必须是 bytes：编码声明只有交给 ast 才生效
         if raw is None:
             continue
         rep = scan(raw, rel)
+        examined += len(rep.imports) if a.name != "python_ok" else len(raw.splitlines())
         if rep.syntax_error:
             code = "F-PY-ENCODING" if rep.encoding_error else "F-PY-SYNTAX"
             findings.append(Diagnostic(code, rel, rep.line, 1,
@@ -302,7 +306,8 @@ def _python(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
     warned = [f for f in findings if f.severity != "error"]
     verdict = Verdict.FAIL if blocking else Verdict.PASS
     return RuleResult(rule.rule_id, verdict, len(files), findings=blocking,
-                      warned=warned, matched=len(findings), extracted=len(files))
+                      warned=warned, matched=len(findings),
+                      extracted=examined or len(files))
 
 
 def _yaml_ok(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
@@ -316,6 +321,9 @@ def _yaml_ok(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
     if not files:
         return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0, note="scope 内没有 YAML 文件")
     findings: list[Diagnostic] = []
+    # 曝光量的单位必须与命中的单位一致：导入判据按**导入条数**算分母，
+    # 否则会出现「命中率 263%」这种自相矛盾的数字（按文件算分母时实测如此）。
+    examined = 0
     for rel in files:
         text = repo.read(rel)
         if text is None:

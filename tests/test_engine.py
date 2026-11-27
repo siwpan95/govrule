@@ -1328,8 +1328,8 @@ class TestExposureCommand(unittest.TestCase):
         buf = _io.StringIO()
         with redirect_stdout(buf):
             rc = _cmd_exposure(Namespace(rules=rules, fleet=None, root=root, platform="nt",
-                                         include_experimental=True, min_examined=1000,
-                                         min_hits=3))
+                                         include_experimental=True, min_examined=0,
+                                         min_hits=3, deprecate_n=300, timeout=120))
         out = buf.getvalue()
         self.assertEqual(rc, 0)
         self.assertIn("r.exp", out)
@@ -1360,7 +1360,7 @@ class TestExposureDirection(unittest.TestCase):
         buf = _io.StringIO()
         with redirect_stdout(buf):
             _cmd_exposure(Namespace(rules=rules, fleet=None, root=root, platform="nt",
-                                    include_experimental=True, min_examined=1000,
+                                    include_experimental=True, min_examined=0,
                                     min_hits=3, deprecate_n=deprecate_n))
         return buf.getvalue()
 
@@ -1376,3 +1376,35 @@ class TestExposureDirection(unittest.TestCase):
     def test_real_hits_enable_promotion_review(self):
         out = self._run(hits=3, examined=10)
         self.assertIn("可评估转正", out)
+
+
+class TestExposurePartial(unittest.TestCase):
+    """有仓没纳入时必须说出来，并且默认不返回 0。"""
+
+    def test_timeout_reports_partial_and_fails(self):
+        import io as _io
+        from contextlib import redirect_stdout
+        from argparse import Namespace
+        from govrule.cli import _cmd_exposure
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        rules = root / "rules"
+        rules.mkdir()
+        (rules / "r.rule").write_text("\n".join([
+            "rule r.x", "code F-CREDENTIAL", 'scope repo "**/*.txt"', "select each file",
+            "extract text-lines()", "assert count == 0", "severity warn",
+            "applies platforms=[nt]", "",
+        ]), encoding="utf-8")
+        repo = root / "repo1"
+        (repo / ".git").mkdir(parents=True)
+        (repo / "a.txt").write_text("x\n", encoding="utf-8")
+        buf = _io.StringIO()
+        with redirect_stdout(buf):
+            rc = _cmd_exposure(Namespace(rules=rules, fleet=root, root=None, platform="nt",
+                                         include_experimental=False, min_examined=0,
+                                         min_hits=3, deprecate_n=300, timeout=0))
+        out = buf.getvalue()
+        self.assertNotEqual(rc, 0)          # 有仓未纳入 → 不返回 0
+        self.assertIn("未纳入", out)
+        self.assertIn("repo1", out)

@@ -139,51 +139,77 @@ def _cmd_map(args) -> int:
 
 
 def _cmd_exposure(args) -> int:
-    """跨仓汇总每条规则的曝光量与命中率：零命中要有分母，「转正」才有依据。"""
+    """跨仓汇总曝光量与命中率：零命中要有分母，「转正/退场」才有依据。"""
+    import subprocess as sp
+
     roots = sorted(p for p in Path(args.fleet).iterdir()
                    if (p / ".git").exists() and p.name != "govrule")         if args.fleet else [Path(args.root)]
-    status_of = {r.rule_id: getattr(r, "status", "active") for r in load_rules(args.rules)}
     per_rule: dict[str, dict] = {}
+    status_of = {r.rule_id: getattr(r, "status", "active") for r in load_rules(args.rules)}
+    # 超时与失败**不能静默丢弃**：「曝光 38」这种数必须让人看得出分母是否完整。
+    dropped: list[tuple[str, str]] = []
+
     for root in roots:
         try:
-            results = run_rules(args.rules, root, args.platform, False,
-                                args.include_experimental)
-        except DiagnosticError as e:
-            print(e.render_all(), file=sys.stderr)
-            return EXIT_USAGE
-        for r in results:
-            slot = per_rule.setdefault(r.rule_id, {"examined": 0, "hits": 0, "repos": 0,
-                                                   "empty": 0})
-            slot["examined"] += r.extracted
-            slot["hits"] += len(r.findings) + len(r.warned)
+            proc = sp.run(
+                [sys.executable, "-m", "govrule", "run", "--rules", str(args.rules),
+                 "--root", str(root), "--platform", args.platform, "--json"]
+                + (["--include-experimental"] if args.include_experimental else []),
+                capture_output=True, text=True, timeout=getattr(args, "timeout", 120))
+        except sp.TimeoutExpired:
+            dropped.append((root.name, f"超时>{getattr(args, 'timeout', 120)}s"))
+            continue
+        except OSError as e:                       # noqa: PERF203
+            dropped.append((root.name, type(e).__name__))
+            continue
+        if proc.returncode not in (0, 1):
+            dropped.append((root.name, f"exit {proc.returncode}"))
+            continue
+        try:
+            rows = json.loads(proc.stdout)["rules"]
+        except (json.JSONDecodeError, KeyError):
+            dropped.append((root.name, "输出无法解析"))
+            continue
+
+        for row in rows:
+            slot = per_rule.setdefault(row["rule"], {"examined": 0, "hits": 0,
+                                                     "repos": 0, "empty": 0})
+            slot["examined"] += row.get("examined") or 0
+            slot["hits"] += len(row.get("findings") or [])
             slot["repos"] += 1
-            if r.extracted == 0:
+            if not row.get("examined"):
                 slot["empty"] += 1
 
-    print(f"== exposure | {len(roots)} 个仓 | {len(per_rule)} 条规则")
+    used = len(roots) - len(dropped)
+    head = (f"== exposure | 纳入 {used}/{len(roots)} 个仓 | {len(per_rule)} 条规则"
+            + (f"  ⚠ 未纳入 {len(dropped)} 个" if dropped else ""))
+    print(head)
+    if dropped:
+        print("   未纳入：" + "、".join(f"{n}({why})" for n, why in dropped))
+        print("   注意：分子与分母都只覆盖已纳入的仓，结论不适用于整批")
     print(f"  {'rule':<34}{'仓':>4}{'曝光':>10}{'命中':>6}{'命中率':>9}  转正判据")
     for rule, slot in sorted(per_rule.items()):
         rate = (slot["hits"] / slot["examined"]) if slot["examined"] else 0.0
+        line = (f"  {rule:<34}{slot['repos']:>4}{slot['examined']:>10}"
+                f"{slot['hits']:>6}{rate:>8.2%}  ")
         if status_of.get(rule) != "experimental":
-            # 只有 experimental 的规则才谈「转正」；其余只报数字
-            print(f"  {rule:<34}{slot['repos']:>4}{slot['examined']:>10}"
-                  f"{slot['hits']:>6}{rate:>8.2%}  —")
+            print(line + "—")
             continue
-        # 升级与退场是**两个方向**，不能 OR：
-        #   有真阳 → 具备升级评估资格；
-        #   零命中且样本够 → 具备退场评估资格（n ≥ 3/p0）。
+        # 升级与退场是两个方向：有真阳才谈转正；零命中 + 足够样本才谈退场。
         if slot["hits"] >= args.min_hits:
-            verdict = f"可评估转正（命中 {slot['hits']} ≥ {args.min_hits}）"
-        elif slot["hits"] == 0 and slot["examined"] >= args.deprecate_n:
-            verdict = f"可评估退场（0 命中 / 曝光 {slot['examined']} ≥ {args.deprecate_n}）"
+            print(line + f"可评估转正（命中 {slot['hits']} ≥ {args.min_hits}）")
+        elif slot["hits"] == 0 and slot["examined"] >= max(
+                args.deprecate_n, getattr(args, "min_examined", 0) or 0):
+            print(line + f"可评估退场（0 命中 / 曝光 {slot['examined']} ≥ {args.deprecate_n}）")
         elif slot["hits"] == 0:
-            verdict = f"样本不足（0 命中，需曝光 {args.deprecate_n} 才能说「率很低」）"
+            need = max(args.deprecate_n, getattr(args, "min_examined", 0) or 0)
+            print(line + f"样本不足（0 命中，需曝光 {need}）")
         else:
-            verdict = f"命中偏少（{slot['hits']} < {args.min_hits}）"
-        print(f"  {rule:<34}{slot['repos']:>4}{slot['examined']:>10}"
-              f"{slot['hits']:>6}{rate:>8.2%}  {verdict}")
-    return EXIT_OK
+            print(line + f"命中偏少（{slot['hits']} < {args.min_hits}）")
 
+    # 超时属于「没做完」（incomplete=3），不属于「用法错误」（2）：
+    # JUnit 把超时归 <error>，GitLab 用 job_execution_timeout，都不当 skipped。
+    return EXIT_OK if not dropped or getattr(args, "allow_partial", False) else EXIT_INCOMPLETE
 
 def _cmd_ledger(args) -> int:
     """影子台账的放行判据：**连续 N 次没有漏报**（only_ref=0）。
@@ -546,7 +572,12 @@ def main(argv: list[str] | None = None) -> int:
     ex.add_argument("--root", type=Path, help="只跑一个仓")
     ex.add_argument("--platform", default="nt", choices=["nt", "posix"])
     ex.add_argument("--include-experimental", action="store_true")
-    ex.add_argument("--min-examined", dest="min_examined", type=int, default=1000)
+    ex.add_argument("--min-examined", dest="min_examined", type=int, default=0,
+                    help="曝光量下限（与 --deprecate-n 取较大者，作为「样本不足」的门槛）")
+    ex.add_argument("--timeout", type=int, default=120,
+                    help="单仓超时秒数（超时计入未纳入）")
+    ex.add_argument("--allow-partial", action="store_true",
+                    help="有仓未纳入时仍返回 0（默认返回 2）")
     ex.add_argument("--deprecate-n", dest="deprecate_n", type=int, default=300,
                     help="零命中下支撑「发生率<1%%」所需曝光数（rule of three: 3/p0）")
     ex.add_argument("--min-hits", dest="min_hits", type=int, default=3)
@@ -672,8 +703,9 @@ def main(argv: list[str] | None = None) -> int:
                        if getattr(r, "status", "active") == "experimental"]
             if skipped:
                 # 不静默跳过：读者看到「9 rule(s)」而目录里有 10 个文件时会以为漏了
+                # 走 stderr：--json 是机器可读输出，混一行中文提示会让消费者解析失败
                 print(f"  （跳过 experimental：{', '.join(skipped)}；"
-                      f"需要时加 --include-experimental）")
+                      f"需要时加 --include-experimental）", file=sys.stderr)
     except DiagnosticError as e:
         print(e.render_all(), file=sys.stderr)
         return EXIT_USAGE
