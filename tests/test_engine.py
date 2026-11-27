@@ -1825,3 +1825,28 @@ class TestConformanceRunner(unittest.TestCase):
             "expect_findings: []\nfiles:\n  a.md: |\n    x\n", encoding="utf-8")
         rp = Path(__file__).resolve().parent.parent / "rules"
         self.assertNotEqual(self._run(suite, rp), 0)   # 用例期望错 → 必须红
+
+
+class TestConformanceWithReference(unittest.TestCase):
+    """带参照列跑：参照没跑成时不得算「一致」。"""
+
+    def test_ref_gate_lookup(self):
+        from govrule.cli import _ref_gate_of
+        root = Path(__file__).resolve().parent.parent
+        self.assertEqual(_ref_gate_of("g01.dead-root", root / "evidence/reference-map.yml"),
+                         "g01_paths")
+        self.assertEqual(_ref_gate_of("g03b.encoded-credentials",
+                                      root / "evidence/reference-map.yml"), "")
+
+    def test_void_reference_is_not_agreement(self):
+        """参照返回 3（ENV）时不标 ≠，但也不代表一致——只记 void。"""
+        from argparse import Namespace
+        from govrule.cli import _run_reference_for_case
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        args = Namespace(ref_cmd="exit 3", ref_map=root / "none.yml", ref_timeout=10)
+        code, note = _run_reference_for_case(args, "g01.dead-root", root)
+        # 没有映射表 → 无参照门禁，返回 "-"
+        self.assertEqual(code, "-")
+        self.assertIn("无参照", note)

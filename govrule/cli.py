@@ -99,6 +99,46 @@ def aggregate(results: list[RuleResult]) -> tuple[Verdict, int]:
     return verdict, code
 
 
+def _ref_gate_of(rule: str, map_path: Path) -> str:
+    """规则 → 参照门禁名。取自 reference-map.yml 的 ref 字段。"""
+    from .yamlite import parse_all
+    if not map_path.is_file():
+        return ""
+    try:
+        data = parse_all(map_path.read_text(encoding="utf-8"))[0].data
+    except Exception:                                  # noqa: BLE001
+        return ""
+    entry = (data.get("rules") or {}).get(rule) or {}
+    ref = entry.get("ref")
+    return "" if not ref or ref == "none" else str(ref)
+
+
+def _run_reference_for_case(args, rule: str, root: Path) -> tuple[str, str]:
+    """在同一份 fixture 上跑参照实现。返回 (退出码或 "-" , 说明)。
+
+    退出码只作**观察值**记录：两份实现的码表不同（参照 3=ENV，我们 3=判不了），
+    所以这里映射成可比语义再显示，避免直接把 3 当成「一致」。
+    """
+    import subprocess as sp
+
+    template = getattr(args, "ref_cmd", "")
+    if not template:
+        return "-", ""
+    gate = _ref_gate_of(rule, getattr(args, "ref_map", Path("evidence/reference-map.yml")))
+    if not gate:
+        return "-", "无参照门禁（映射表 ref 为空或 none）"
+    cmd = template.replace("{gate}", gate)
+    try:
+        proc = sp.run(cmd, shell=True, cwd=str(root), capture_output=True, text=True,
+                      timeout=getattr(args, "ref_timeout", 60))
+    except sp.TimeoutExpired:
+        return "timeout", "参照超时：未判定"
+    code = proc.returncode
+    if code in VOID_CODES:
+        return str(code), f"{VOID_CODES[code]}（{code}）：参照没跑成，不是「无问题」"
+    return str(code), "ok"
+
+
 def _cmd_conformance(args) -> int:
     """把一致性用例当作数据跑：同一批 fixture 分别喂给 DSL 与（可选）参照实现。
 
@@ -142,24 +182,41 @@ def _cmd_conformance(args) -> int:
                 for k, v in subs.items():
                     text = text.replace(k, v)
                 target.write_text(text, encoding="utf-8")
+            # 参照门禁要求 git work tree；不初始化的话它一律 EXIT_ENV(3)，
+            # 于是「参照列」永远空白——比对看着有输出，其实什么都没比（实测 11/11 都是 3）。
+            # 只 init 不够：参照要求「有被跟踪文件」，否则 EXIT_ENV 拒绝判定
+            # （原话：lists no tracked files; refusing to judge an empty corpus）。
+            for argv in (["git", "init", "-q"], ["git", "add", "-A"]):
+                __import__("subprocess").run(argv, cwd=str(root), capture_output=True)
             results = run_rules(args.rules, root, args.platform, False, True)
             results = [r for r in results if r.rule_id == rule] if rule else results
             verdict, code, reason = aggregate_verdicts([r.verdict for r in results])
             got = sorted((f.path, f.line) for r in results for f in r.findings)
             want = sorted((str(f["path"]), int(f.get("line") or 0)) for f in want_findings)
+            ref_exit, ref_note = _run_reference_for_case(args, rule, root)
 
         ok = (code == want_exit and reason == want_reason and got == want)
-        rows.append((case_id, rule, ok, code, reason, got, want))
+        rows.append((case_id, rule, ok, code, reason, got, want, ref_exit, ref_note))
         if not ok:
             bad += 1
 
-    for case_id, rule, ok, code, reason, got, want in rows:
+    ref_used = any(r[7] != "-" for r in rows)
+    for case_id, rule, ok, code, reason, got, want, ref_exit, ref_note in rows:
         mark = "ok  " if ok else "FAIL"
-        print(f"{mark} {case_id:<22} {rule:<18} exit={code} reason={reason}")
+        tail = ""
+        if ref_used:
+            # 参照的码表与我们的不同：0/1 可直接对照，2/3/124/125 是「没跑成」。
+            ref_sem = {"0": "ok", "1": "blocking"}.get(ref_exit, "void")
+            same = ref_sem == ("ok" if code == 0 else "blocking") if ref_sem != "void" else True
+            tail = f"  ref={ref_exit}" + ("" if same or ref_sem == "void" else "  ≠")
+        print(f"{mark} {case_id:<22} {rule:<18} exit={code} reason={reason}{tail}")
         if not ok:
             print(f"     期望 exit/reason: 见用例；findings 期望 {want}")
             print(f"     实得 findings: {got}")
-    print(f"== conformance | {len(rows)} 例 | 失败 {bad}")
+        if ref_note and ref_note != "ok":
+            print(f"     ref: {ref_note}")
+    print(f"== conformance | {len(rows)} 例 | 失败 {bad}"
+          + ("（含参照列）" if ref_used else ""))
     return EXIT_OK if not bad else EXIT_BLOCKING
 
 
@@ -674,6 +731,11 @@ def main(argv: list[str] | None = None) -> int:
     cf.add_argument("--suite", required=True, type=Path)
     cf.add_argument("--rules", required=True, type=Path)
     cf.add_argument("--platform", default="nt", choices=["nt", "posix"])
+    cf.add_argument("--ref-cmd", default="",
+                    help="参照命令模板，用 {gate} 占位（gate 取自 reference-map.yml 的 ref 字段）")
+    cf.add_argument("--ref-timeout", dest="ref_timeout", type=int, default=60)
+    cf.add_argument("--ref-map", dest="ref_map", type=Path,
+                    default=Path("evidence/reference-map.yml"))
 
     mp = sub.add_parser("map", allow_abbrev=False, help="校验规则与参照的映射/可比性/阈值一致性")
     mp.add_argument("--map", default="evidence/reference-map.yml", type=Path)
