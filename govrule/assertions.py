@@ -117,11 +117,18 @@ def evaluate(rule: Rule, repo: Repo, scope_files: list[str], allow_exec: bool = 
                                    "条目只在左侧存在", expected="右侧应有对应项", found=key))
     for key in sorted(set(cr) - set(cl)):
         it = next(i for i in right if i.text == key)
+        # 方向分级依据（文档索引检查调研）：MkDocs 对「文件未进 nav」只给 info/warn，
+        # Sphinx 对「不可达文件」也是 warning（orphan 可豁免），而**断链**默认是 error。
+        # 落到我们这里：右侧多出（有文档未登记）= 孤儿页 → warning；
+        # 左侧多出（索引指向不存在的文件）= 断链 → error，阻断。
         findings.append(Diagnostic("F-BIJ-RIGHT-ONLY", it.path, it.line, it.col,
-                                   "条目只在右侧存在", expected="左侧应有对应项", found=key))
+                                   "条目只在右侧存在", expected="左侧应有对应项", found=key,
+                                   severity="warning"))
 
-    verdict = Verdict.FAIL if findings else Verdict.PASS
-    return RuleResult(rule.rule_id, verdict, scanned, findings=findings,
+    blocking = [f for f in findings if f.severity == "error"]
+    warned = [f for f in findings if f.severity != "error"]
+    verdict = Verdict.FAIL if blocking else Verdict.PASS
+    return RuleResult(rule.rule_id, verdict, scanned, findings=blocking, warned=warned,
                       matched=len(findings), extracted=len(items))
 
 

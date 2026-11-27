@@ -338,11 +338,13 @@ class TestBijection(unittest.TestCase):
         codes = {f.code for f in r.findings}
         self.assertIn("F-BIJ-LEFT-ONLY", codes)
 
-    def test_right_only_is_reported(self):
-        root = self._repo({"docs/INDEX.md": "[A](a.md)\n", "docs/a.md": "x\n", "docs/orphan.md": "y\n"})
+    def test_right_only_is_warning_not_blocking(self):
+        """孤儿页（有文档未登记）降级为 warn：MkDocs/Sphinx 对未进 nav 都只给 warning。"""
+        root = self._repo({"docs/INDEX.md": "[A](a.md)\n", "docs/a.md": "x\n",
+                          "docs/orphan.md": "y\n"})
         r = self._run(root)
-        codes = {f.code for f in r.findings}
-        self.assertIn("F-BIJ-RIGHT-ONLY", codes)
+        self.assertEqual({f.code for f in r.findings}, set())
+        self.assertIn("F-BIJ-RIGHT-ONLY", {f.code for f in r.warned})
 
     def test_duplicate_key_is_not_injective(self):
         root = self._repo({"docs/INDEX.md": "[A](a.md)\n[A2](a.md)\n", "docs/a.md": "x\n"})

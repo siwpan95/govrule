@@ -42,9 +42,11 @@ cases:
       docs/notes.exe: |
         MZ
 
+  # 孤儿页（有文档未登记）= warn，不是阻断：MkDocs 对「未进 nav」只给 warning，
+  # Sphinx 对不可达文件也是 warning。阻断留给下面的「索引指向不存在的文件」。
   - id: g15-index-right-only
     rule: g15.index-bijection
-    expect: F-BIJ-RIGHT-ONLY
+    expect: pass
     files:
       docs/INDEX.md: |
         [A](a.md)
@@ -52,6 +54,16 @@ cases:
         x
       docs/orphan.md: |
         y
+
+  - id: g15-index-left-only
+    rule: g15.index-bijection
+    expect: F-BIJ-LEFT-ONLY
+    files:
+      docs/INDEX.md: |
+        [A](a.md)
+        [Gone](gone.md)
+      docs/a.md: |
+        x
 
   - id: g19-broken-link
     rule: g19.links-resolve
