@@ -2804,3 +2804,24 @@ class TestTriageSampler(unittest.TestCase):
         self.assertEqual(len(samples), 1)
         self.assertEqual(samples[0]["repo"], root.name)
         self.assertEqual(samples[0]["outcome"], "")
+
+
+class TestSmokeManifest(unittest.TestCase):
+    """冒烟语料必须声明假设：没有假设的仓只是同质语料再来一遍。"""
+
+    def test_manifest_has_assumes(self):
+        from govrule.yamlite import parse_all
+        root = Path(__file__).resolve().parent.parent
+        data = parse_all((root / "corpus" / "smoke.yml").read_text(encoding="utf-8"))[0].data
+        cases = data.get("cases") or []
+        self.assertGreaterEqual(len(cases), 6, "冒烟语料少于 6 仓，覆盖不住主要假设")
+        for c in cases:
+            self.assertTrue(c.get("assumes"), f"{c.get('repo')} 没有声明假设")
+            self.assertGreaterEqual(len(c["assumes"]), 1)
+
+    def test_kinds_are_diverse(self):
+        from govrule.yamlite import parse_all
+        root = Path(__file__).resolve().parent.parent
+        data = parse_all((root / "corpus" / "smoke.yml").read_text(encoding="utf-8"))[0].data
+        kinds = {str(c.get("kind")) for c in data.get("cases") or []}
+        self.assertGreaterEqual(len(kinds), 5, f"语料类型太单一：{kinds}")

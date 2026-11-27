@@ -1,5 +1,36 @@
 # CHANGELOG
 
+## 0.75.0 —— 2026-11-28
+
+### 冒烟语料按「假设」选仓
+新增 `corpus/smoke.yml` + `govrule smoke`。每个仓必须写 `assumes`：
+
+```
+- repo: G:/repos/cordis-text-game
+  kind: typescript
+  assumes: [无 .py 文件时 py.syntax 应不适用, 无 docs 目录时 g19 应不适用]
+```
+
+实测 6 仓：
+
+```
+cordis-snake   javascript  fail   205  假设 2
+cordis-text-game typescript pass   133  假设 2
+board-replay   mjs         fail   279  假设 1
+dsh-release-archiver shell pass    76  假设 1
+csmusic        text        pass    44  假设 1
+bloodmusic     python+js   fail  1865  假设 2
+```
+
+### smoke 判什么、不判什么
+- 判：能跑完、不崩溃、**扫描非零**、每个仓有假设声明；
+- 不判：verdict 是 fail 还是 pass——那是被检仓的问题，不是冒烟失败。
+
+这条区分很重要：把「被检仓有问题」当成「工具坏了」，会让人去修工具，
+而真正该修的是仓。
+
+210 测试（两个新测试：每个仓必须有 assumes、语料类型 ≥5 种）。
+
 ## 0.74.0 —— 2026-11-28
 
 ### 换 6 个异构仓，4 个直接 exit 3

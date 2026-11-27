@@ -375,6 +375,58 @@ def _cmd_map(args) -> int:
     return EXIT_OK if not problems else EXIT_TOOL_ERROR
 
 
+def _cmd_smoke(args) -> int:
+    """异构语料冒烟：按假设选仓，报告每仓 verdict 与「扫到了多少」。
+
+    为什么单独一条命令：同质语料上一切正常，正是假设失效的典型表现。
+    这里要求每个仓都声明它覆盖哪条假设；没有 assumes 的仓不加——
+    否则只是又跑了一遍同质语料。
+    """
+    from .yamlite import parse_all
+
+    data = parse_all(Path(args.manifest).read_text(encoding="utf-8"))[0].data or {}
+    cases = data.get("cases") or []
+    if not cases:
+        print(f"{args.manifest}: 没有用例", file=sys.stderr)
+        return EXIT_TOOL_ERROR
+
+    rows: list[tuple[str, str, str, int, int]] = []
+    bad = 0
+    for case in cases:
+        root = Path(str(case.get("repo")))
+        kind = str(case.get("kind") or "")
+        assumes = case.get("assumes") or []
+        if not assumes:
+            # 没有假设就没有理由把它放进语料——那只是又跑一遍同质语料
+            rows.append((root.name, kind, "缺 assumes", 0, 0))
+            bad += 1
+            continue
+        if not (root / ".git").exists():
+            rows.append((root.name, kind, "非 git 仓", 0, len(assumes)))
+            bad += 1
+            continue
+        try:
+            res = run_rules(args.rules, root, args.platform, False, True)
+        except Exception as e:                      # noqa: BLE001
+            rows.append((root.name, kind, f"崩溃：{type(e).__name__}", 0, len(assumes)))
+            bad += 1
+            continue
+        verdict, _code, _reason = aggregate_verdicts([r.verdict for r in res])
+        scanned = sum(r.scanned for r in res)
+        # smoke 判的是「机制是否成立」：能跑完、不崩溃、覆盖率非零、假设有声明。
+        # 至于判出 fail——那是被检仓的问题，不是冒烟失败。
+        note = verdict.value if scanned else "扫描为空"
+        if not scanned:
+            bad += 1
+        rows.append((root.name, kind, note, scanned, len(assumes)))
+
+    print(f"  {'仓':<24}{'类型':<12}{'判定':<12}{'扫描':>7}{'假设':>6}")
+    for name, kind, note, scanned, n_assume in rows:
+        print(f"  {name:<24}{kind:<12}{note:<12}{scanned:>7}{n_assume:>6}")
+    print(f"== smoke | {len(rows)} 仓 | 异常 {bad}")
+    return EXIT_OK if not bad else EXIT_BLOCKING
+
+
 def _cmd_triage(args) -> int:
     """按分层给出「下一批该抽哪几条」，输出 YAML 骨架等人填 outcome。
 
@@ -1030,6 +1082,12 @@ def main(argv: list[str] | None = None) -> int:
     lst.add_argument("--rules", required=True, type=Path)
 
     ex = sub.add_parser("exposure", allow_abbrev=False, help="跨仓汇总曝光量与命中率（转正/退场判据）")
+    sm = sub.add_parser("smoke", allow_abbrev=False,
+                        help="异构语料冒烟：每仓必须声明它覆盖哪条假设")
+    sm.add_argument("--manifest", default="corpus/smoke.yml", type=Path)
+    sm.add_argument("--rules", required=True, type=Path)
+    sm.add_argument("--platform", default="nt", choices=["nt", "posix"])
+
     tg = sub.add_parser("triage", allow_abbrev=False,
                         help="按分层列出下一批待抽样（YAML 骨架，人填 outcome）")
     tg.add_argument("--rules", required=True, type=Path)
@@ -1100,6 +1158,9 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     try:
+        if args.cmd == "smoke":
+            return _cmd_smoke(args)
+
         if args.cmd == "triage":
             return _cmd_triage(args)
 
