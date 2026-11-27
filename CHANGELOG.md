@@ -1,5 +1,32 @@
 # CHANGELOG
 
+## 0.74.0 —— 2026-11-28
+
+### 换 6 个异构仓，4 个直接 exit 3
+语料一直是 77 个风格相近的仓。挑了 6 个纯前端 / shell / 文本仓试跑：
+
+| 仓 | 主类型 | 修前 | 修后 |
+|---|---|---|---|
+| cordis-snake | .js | fail 2 | fail 2 |
+| board-replay | .mjs | fail 3 | fail 3 |
+| cordis-text-game | .ts | **unknown 3** | pass |
+| d20-table-link | .mjs | **unknown 3** | pass |
+| dsh-release-archiver | .sh | **unknown 3** | pass |
+| csmusic | .txt | **unknown 3** | pass |
+
+原因：这些仓没有 `.py` 文件，`py.syntax` 的 scope 命中 0 → 记 `UNKNOWN` → 整体 `unknown`。
+**「仓库里没有这类文件」和「判不了」是两件事**，前者是「本判据不适用」。
+
+现在区分：
+- scope 的**静态前缀目录**不存在（如 `docs/**/*.md` 而无 `docs/`）→ `SKIP`；
+- 后缀在仓里一个都没有（如无 `.py`）→ `SKIP`；
+- 两者都不成立却仍扫到 0 → 仍是 `UNKNOWN`（可能枚举出问题）。
+
+这正是「样本偏差」的具体形态：77 个仓里都有 `.py`，所以这个分支从未被触发过。
+**判据的假设不是写在规则里，是藏在语料里。**
+
+208 测试（新增两条：缺目录→SKIP、空仓→UNKNOWN）。
+
 ## 0.73.0 —— 2026-11-28
 
 ### `next_n: 29` 从数字变成待办

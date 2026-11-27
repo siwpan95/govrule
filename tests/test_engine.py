@@ -127,10 +127,22 @@ class TestEvaluator(unittest.TestCase):
         self.assertEqual(f.code, "F-DEAD-ROOT")
         self.assertTrue(f.expected and f.found)
 
-    def test_empty_scope_is_unknown_not_pass(self):
+    def test_missing_directory_is_skip_not_unknown(self):
+        """scope 指向不存在的目录 → SKIP（本判据不适用），不是 UNKNOWN。
+
+        区分这两者是有代价的教训：纯 JS 仓跑 Python 语法检查时，
+        若记成 UNKNOWN，整次运行会 exit 3，闸门等于失效（实测 6 个异构仓里 4 个如此）。
+        """
         repo = self._repo({"README.md": "hi\n"})
         rule = parse(RULE.replace('scope   repo "**/*"', 'scope   repo "docs/**/*"'), "t.rule")[0]
         res = evaluate(rule, repo)
+        self.assertIs(res.verdict, Verdict.SKIP)
+        self.assertIn("docs", res.note)
+
+    def test_empty_repo_without_static_prefix_stays_unknown(self):
+        """没有静态前缀、又什么都没扫到 → 仍然 UNKNOWN（可能是枚举出问题）。"""
+        repo = self._repo({})
+        res = evaluate(parse(RULE, "t.rule")[0], repo)
         self.assertIs(res.verdict, Verdict.UNKNOWN)
 
     def test_platform_skip(self):

@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 
 from .astnodes import Call, Rule, Str, StructuredAssert
@@ -29,6 +30,29 @@ SUPPORTED = {"bijection", "paired_shape", "all_resolve", "all_match",
              "yaml_ok", "expiry_ok",
              "yaml_fields", "yaml_expiry", "yaml_expect", "covers", "same_block", "path_exists"}
 EXTRACTOR_ARITY = {"files": 1, "md-links": 1, "md-commands": 0}
+
+
+def _empty_scope_verdict(rule: Rule, repo: Repo, note: str) -> RuleResult:
+    """scope 命中 0 时的判定：**仓库里没有这类文件** ≠ **判不了**。
+
+    前者是本判据不适用（SKIP），后者才是 UNKNOWN。
+    不区分会让「纯 JS 仓跑 Python 语法检查」这类正常情形把整次运行染成 unknown——
+    实测 6 个异构仓里 4 个因为缺 .py 直接 exit 3，闸门等于失效。
+    """
+    pattern = str(getattr(getattr(rule, "scope", None), "pattern", "") or "")
+    # 先看静态前缀：`docs/**/*.md` 在没有 docs/ 的仓里同样属「不适用」，
+    # 只看后缀会把「仓里有 README.md 但没有 docs/」误判成「判不了」。
+    static = pattern.split("*", 1)[0].rstrip("/")
+    if static and not (repo.root / static).exists():
+        return RuleResult(rule.rule_id, Verdict.SKIP, 0,
+                          note=f"仓库内没有 {static}/ 目录，本判据不适用")
+    m = re.search(r"[*](\.[A-Za-z0-9]+)$", pattern)
+    if m:
+        suffix = m.group(1).lower()
+        if not any(f.lower().endswith(suffix) for f in repo.files("**/*")):
+            return RuleResult(rule.rule_id, Verdict.SKIP, 0,
+                              note=f"仓库内没有任何 {suffix} 文件，本判据不适用")
+    return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0, note=note)
 
 
 def items_from(expr, repo: Repo, scope_files: list[str]) -> list[Item]:
@@ -102,8 +126,7 @@ def evaluate(rule: Rule, repo: Repo, scope_files: list[str], allow_exec: bool = 
     right = items_from(a.args[1], repo, scope_files)
     scanned = len(scope_files)
     if scanned == 0:
-        return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0,
-                          note="scope 命中 0 个文件；双射无从判定")
+        return _empty_scope_verdict(rule, repo, "scope 命中 0 个文件；双射无从判定")
 
     cl = Counter(i.text for i in left)
     cr = Counter(i.text for i in right)
@@ -206,7 +229,7 @@ def _all_resolve(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
     _tracked: list[str] | None = None
     items = items_from(a.args[0], repo, scope_files)
     if not scope_files:
-        return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0, note="scope 命中 0 个文件")
+        return _empty_scope_verdict(rule, repo, "scope 命中 0 个文件")
     # 「目标是否存在」问**文件系统**，不是「被跟踪清单」：
     # 刚写好还没 git add 的文档是真文件，不是断链（实测：新笔记未 add 时报 F-LINK-MISSING）。
     # 枚举（扫哪些文件）用 tracked，存在性用 stat——两者是不同的语义。
@@ -319,7 +342,7 @@ def _python(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
     assert isinstance(a, StructuredAssert)
     files = [f for f in scope_files if f.endswith(".py")]
     if not files:
-        return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0, note="scope 内没有 .py 文件")
+        return _empty_scope_verdict(rule, repo, "scope 内没有 .py 文件")
 
     findings: list[Diagnostic] = []
     # 曝光量的单位必须与命中的单位一致：导入判据按**导入条数**算分母，
@@ -386,7 +409,7 @@ def _yaml_ok(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
     from .yamlite import YamlError, parse_all
     files = [f for f in scope_files if f.endswith((".yaml", ".yml"))]
     if not files:
-        return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0, note="scope 内没有 YAML 文件")
+        return _empty_scope_verdict(rule, repo, "scope 内没有 YAML 文件")
     findings: list[Diagnostic] = []
     # 曝光量的单位必须与命中的单位一致：导入判据按**导入条数**算分母，
     # 否则会出现「命中率 263%」这种自相矛盾的数字（按文件算分母时实测如此）。

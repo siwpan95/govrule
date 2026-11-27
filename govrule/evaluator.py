@@ -94,8 +94,10 @@ def evaluate(rule: Rule, repo: Repo, platform: str = "nt", allow_exec: bool = Fa
     extracted = len(items)
 
     if scanned == 0:
-        return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0,
-                          note="scope 命中 0 个可读文件；判不了不等于没违规",
+        # 与 assertions 里同一判定：仓库没有这类文件 → SKIP；否则 UNKNOWN
+        from .assertions import _empty_scope_verdict
+        v = _empty_scope_verdict(rule, repo, "scope 命中 0 个可读文件；判不了不等于没违规")
+        return RuleResult(rule.rule_id, v.verdict, 0, note=v.note,
                           matched=count, exempted=exempted, extracted=extracted)
 
     if _satisfied(rule.assertion, count):
