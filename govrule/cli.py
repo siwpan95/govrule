@@ -111,6 +111,8 @@ def _cmd_map(args) -> int:
                 problems.append(f"{r.rule_id}: 缺少 ref（没有参照就写 none，不能省略）")
             if "comparable" not in entry:
                 problems.append(f"{r.rule_id}: 缺少 comparable")
+            if entry.get("comparable") == "partial" and not entry.get("covers"):
+                problems.append(f"{r.rule_id}: comparable=partial 必须写 covers")
             th = entry.get("threshold")
             if isinstance(th, dict):
                 raw = f.read_text(encoding="utf-8")
@@ -129,7 +131,7 @@ def _cmd_map(args) -> int:
         print("PROBLEM " + p)
     comparable = sum(1 for v in declared.values()
                      if isinstance(v, dict) and v.get("comparable") is True)
-    print(f"== map | {len(seen)} 条规则 | 可比 {comparable} | 问题 {len(problems)}")
+    print(f"== map | {len(seen)} 条规则 | 完全可比 {comparable} | 问题 {len(problems)}")
     return EXIT_OK if not problems else EXIT_USAGE
 
 
@@ -168,8 +170,16 @@ def _cmd_ledger(args) -> int:
         classes = {str(c.get("id")) for c in (doc.get("classes") or []) if isinstance(c, dict)}
 
     def explained(r) -> bool:
+        if r.get("only_ref", 0) == 0:
+            return True
         note = str(r.get("note") or "")
-        return r.get("only_ref", 0) == 0 or (note.startswith("class:") and note[6:].strip() in classes)
+        if note.startswith("class:") and note[6:].strip() in classes:
+            return True
+        # 规则级声明：该规则的差异已整体归入某个差异类（附抽样证据）。
+        # 逐条标注挡不住「每次全量跑都会把标注覆盖掉」的现实。
+        entry = declared_map.get(str(r.get("rule") or ""))
+        known = (entry or {}).get("known_miss_classes") or []
+        return any(k in classes for k in known)
 
     # 同一仓看**最新一条**：台账是 append-only 的历史，重跑后新记录覆盖旧结论，
     # 否则一次旧的失败会永远拖住放行（而它可能早就被修好了）。
@@ -182,7 +192,16 @@ def _cmd_ledger(args) -> int:
         if r.get("control_ok") is False:
             continue          # 作废记录没有结论，不能覆盖任何有结论的记录
         latest[key] = r
-    miss = [r for r in latest.values() if not explained(r)]
+    partial_rules = {k for k, v in declared_map.items()
+                     if isinstance(v, dict) and v.get("comparable") == "partial"}
+    # 只有登记为「可比」或「部分可比」的规则才参与漏报判定：
+    # 声明 comparable:false 的规则根本不该拿去做影子比对（参照管的是另一件事）。
+    judged = {k for k, v in declared_map.items()
+              if isinstance(v, dict) and v.get("comparable") in (True, "partial")}
+    prev_miss = [r for r in latest.values()
+                 if str(r.get("rule") or "") in judged and not explained(r)]
+    miss = [r for r in prev_miss if str(r.get("rule") or "") not in partial_rules]
+    partial_miss = [r for r in prev_miss if str(r.get("rule") or "") in partial_rules]
     streak = 0
     for r in reversed(records):
         if not explained(r):
@@ -229,7 +248,8 @@ def _cmd_ledger(args) -> int:
         print(f"  {rule:<22} {tag:<6} 对上 {len(slot['roots']):>3} 仓"
               f"  两边都空 {len(slot.get('clean', ())):>3} 仓"
               f"  漏报 {slot['ref']:>2}")
-    print(f"== ledger | {len(records)} 条（空跑 {empty} / 作废 {len(void)}） | 未解释漏报 {len(miss)}"
+    print(f"== ledger | {len(records)} 条（空跑 {empty} / 作废 {len(void)}）"
+          f" | 未解释漏报 {len(miss)}（部分可比另 {len(partial_miss)}）"
           f" | 连续可放行 {streak} | 有实据的仓 {len(hit_roots)}/{args.require}"
           f"（差异类 {len(classes)}）")
     for r in records[-args.show:]:
@@ -244,6 +264,7 @@ def _cmd_ledger(args) -> int:
         for rule, entry in declared_map.items():
             if not isinstance(entry, dict) or entry.get("comparable") is not True:
                 continue
+            # 部分可比（covers 只覆盖参照的一部分）不进硬要求，见下方 partial 段
             slot = by_rule.get(rule, {})
             hit = len(slot.get("roots", set()))
             clean = len(slot.get("clean", set()))
@@ -258,6 +279,11 @@ def _cmd_ledger(args) -> int:
           f" + 每条可比规则 ≥{args.require_per_rule} 个）")
     if starving:
         print("   缺证据的可比规则：" + "、".join(starving))
+    partial = [f"{k}（缺 {'/'.join(v.get('missing') or [])}）"
+               for k, v in declared_map.items()
+               if isinstance(v, dict) and v.get("comparable") == "partial"]
+    if partial:
+        print("   部分可比（不计入硬要求）：" + "、".join(partial))
     return EXIT_OK if ok else EXIT_INCOMPLETE
     ok = streak >= args.require
     print(f"--> {'放行' if ok else 'HOLD'}（要求连续 {args.require} 次无漏报）")

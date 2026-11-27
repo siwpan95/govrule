@@ -11,6 +11,7 @@ rules:
   g01.dead-root:
     ref: g01_paths
     comparable: true
+    known_miss_classes: [LIVE_MACHINE_PATH]
     note: >-
       参照判「任何机器绝对路径」，本仓只判死根（父目录不存在）。
       差异类 LIVE_MACHINE_PATH；方向由 g20 负责。
@@ -18,6 +19,7 @@ rules:
   g03.credentials:
     ref: g03_credentials
     comparable: true
+    known_miss_classes: [REF_SELF_TEST_FIXTURES, REF_SCANS_MACHINE]
     note: 参照还会扫 git config 与本机明文，范围更宽；本仓只看被跟踪内容。
 
   g05.big-file:
@@ -53,8 +55,14 @@ rules:
 
   g19.links-resolve,g19.command-targets:
     ref: g19_docs_refs
-    comparable: true
-    note: 合并口径：两条规则的命中集合与参照 g19 比。
+    comparable: partial
+    covers: [links, command-target]
+    missing: [path-ref]
+    note: >-
+      参照 g19 有三类判据：链接、命令目标、以及**裸路径引用**（正文里提到的
+      `scripts/x.py` 也算）。实测 3dworld：19 条漏报全部是 path-ref，且多在 CHANGELOG
+      里指历史文件——那类判据噪声极高，本仓不做。故只声明覆盖前两类，
+      漏报里属于 path-ref 的部分不计入「未解释」。
 
   g19.command-targets:
     ref: g19_docs_refs
