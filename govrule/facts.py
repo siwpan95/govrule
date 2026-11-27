@@ -374,7 +374,13 @@ def extract_md_commands(repo: Repo, files: list[str]) -> tuple[list[Item], int]:
             continue
         scanned += 1
         base = _pp.dirname(rel.replace("\\", "/"))
+        lines = text.splitlines()
         for line, raw, target in extract_commands(text):
+            # 行内标注：`gov-cmd: allow` 表示「这条命令是给**别的布局**写的示例」。
+            # 实测 allin-governance 的 README 记录的是消费仓（init 铺出来的
+            # tools/gate/ 布局）的用法，本仓当然没有那些文件——不是失效，是不同仓。
+            if 1 <= line <= len(lines) and "gov-cmd: allow" in lines[line - 1]:
+                continue
             as_doc = _pp.normpath(_pp.join(base, target)) if base else _pp.normpath(target)
             as_root = _pp.normpath(target)
             # 同一个仓里两种写法都有：`tools/gate/run.ts` 是从仓根写的，

@@ -35,6 +35,14 @@ conflict:
     不得把 govrule 的 3 直接传给按 EXIT_ENV 解释的 CI；
     也不得把参照的 3 记进台账当作「作废」（我们的 VOID_CODES 里 3 是 ENV，语义对得上才可作废）。
 
+observed:
+  #: 实测例证（2026-11-28，allin-governance 仓根无 docs/）
+  case: 参照 g15 在无 docs/ 的仓上 exit 3（ENV：找不到 docs/）
+  govrule: 同一情形判 SKIP（本判据不适用，note="仓库内没有 docs/ 目录"）
+  why_it_matters: >-
+    按退出码读，两者都是「3」，会被同一段 CI 逻辑处理；
+    按 verdict 读，一个是「环境没配好」，一个是「这仓没有文档可判」——修法完全不同。
+
 verdict_mapping:
   # govrule 四值 → 参照两值（适配层用；information loss 是明示的）
   pass:     {to: 0, loses: null}

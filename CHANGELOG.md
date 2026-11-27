@@ -1,5 +1,29 @@
 # CHANGELOG
 
+## 0.80.0 —— 2026-11-28
+
+### govrule 挣到第一笔实际收益
+`allin-governance` 的 22 条 `F-CMD-TARGET` **全是真的**：2.x 把 `tools/gate/**`、`tools/facts/**`
+迁到了 `src/allin_governance/`，三份 README 没跟着改。
+
+该仓已修正并提交（`2f9fb0c`）：命令改模块式调用或 CLI 子命令，README 版本号 2.4.2 → 2.5.0。
+govrule 侧复测：**26 → 3**（剩下 1 条与参照一致、2 条是已声明的示例类）。
+
+### 新增行内标注 `gov-cmd: allow`
+那 4 条 `node tools/gate/...` 记录的是**消费仓**布局（`init` 铺出来的），本仓当然没有——
+不是失效引用，是不同仓。加行内标注而非放宽规则：**规则不需要知道这是个什么仓，标注的人需要。**
+
+### allin 的 35 条：多数不能靠改文档解决
+`docs/记录/README.md` 写死「只增不改」，27 条坏链落在那里——**修它就违反该仓自己的契约**。
+处置建议写进 `docs/三仓对齐.md`（纳入历史漂移豁免 / CSV 台账用 allow / SPEC-104 应当修），
+但**不代为决定**：这是 allin 的政策，不是 govrule 的。
+
+### 退出码冲突有了活证据
+在 `allin-governance` 仓根跑参照 g15：`ENV ERROR: 找不到 docs/`、exit 3；
+govrule 同情形判 `SKIP`。按码读都是 3，按 verdict 读是两件事。已写入 `exit-contract.yml` 的 `observed`。
+
+215 测试；本仓 0 阻断；台账放行。
+
 ## 0.79.0 —— 2026-11-28
 
 ### 三仓对齐：先承认没对齐，再逐条量差异
