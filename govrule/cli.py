@@ -257,6 +257,32 @@ def _cmd_conformance(args) -> int:
     return EXIT_OK if not bad else EXIT_BLOCKING
 
 
+def _class_problems(rule_id: str, entry: dict) -> list[str]:
+    """判据类别是**闭集**：covers/missing ⊆ ref_classes，两者不交且并起来等于全集。
+
+    否则会出现「covers 含 links，note 却写着没有链接解析」这种自相矛盾——
+    实测真发生过，人读三遍未必看得出，机器一眼就能。
+    """
+    out: list[str] = []
+    classes = entry.get("ref_classes")
+    if not classes:
+        return out
+    universe = set(classes)
+    cov = set(entry.get("covers") or [])
+    mis = set(entry.get("missing") or [])
+    if not cov <= universe:
+        out.append(f"{rule_id}: covers 含参照没有的类别 {sorted(cov - universe)}")
+    if not mis <= universe:
+        out.append(f"{rule_id}: missing 含参照没有的类别 {sorted(mis - universe)}")
+    if cov & mis:
+        out.append(f"{rule_id}: covers 与 missing 重叠 {sorted(cov & mis)}")
+    # 只有在两类都合法时才谈「穷尽」：否则上面已报「含参照没有的类别」，
+    # 再报一条「漏了 []」只会让人困惑（实测造错时就出现了这种空集提示）
+    if cov <= universe and mis <= universe and cov | mis != universe:
+        out.append(f"{rule_id}: 类别未穷尽，漏了 {sorted(universe - cov - mis)}")
+    return out
+
+
 def _cmd_map(args) -> int:
     """校验规则 ↔ 参照映射：每条规则都要有声明；阈值型判据必须与规则正文一致。
 
@@ -298,6 +324,7 @@ def _cmd_map(args) -> int:
                 problems.append(f"{r.rule_id}: 缺少 comparable")
             if entry.get("comparable") == "partial" and not entry.get("covers"):
                 problems.append(f"{r.rule_id}: comparable=partial 必须写 covers")
+            problems.extend(_class_problems(r.rule_id, entry))
             th = entry.get("threshold")
             if isinstance(th, dict):
                 raw = f.read_text(encoding="utf-8")
@@ -306,8 +333,12 @@ def _cmd_map(args) -> int:
                         f"{r.rule_id}: 声明阈值 {th.get('value')} 与规则正文不一致"
                         f"（阈值必须单点定义，不能两处各写一份）")
 
-    for name in declared:
-        if "," in name:            # 组合口径（如两条规则合起来对一条参照门禁），不是单条规则
+    for name, entry in declared.items():
+        if "," in name:
+            # 组合口径（两条规则合起来对一条参照门禁）：没有对应的规则文件，
+            # 所以上面的循环永远碰不到它——单独校验一次，否则它写错了也没人发现。
+            if isinstance(entry, dict):
+                problems.extend(_class_problems(name, entry))
             continue
         if name not in seen:
             problems.append(f"{name}: 映射表里有，但规则集里没有（过期声明）")
@@ -852,6 +883,10 @@ def main(argv: list[str] | None = None) -> int:
             if args.rule:
                 results = [r for r in results if r.rule_id in args.rule]
             code, out = shadow_mod.run_reference(args.reference_cmd, args.root)
+            truncated = shadow_mod.looks_truncated(out)
+            if truncated:
+                # 不静默少算：作废，并把「怎么修」写进 note（加 --list-all）
+                code = 3
             import re as _re
             rx = _re.compile(args.reference_regex)
             ref = set()
@@ -864,6 +899,12 @@ def main(argv: list[str] | None = None) -> int:
             cand_code = aggregate(results)[1] if results else EXIT_INCOMPLETE
             rec = shadow_mod.compare(results, code, ref, args.root, digest, cand_code,
                                      rule=",".join(args.rule))
+            if truncated:
+                rec.control_ok = False
+                rec.void_reason = "truncated"
+                rec.only_dsl = rec.only_ref = rec.agree = 0
+                rec.diverged = False
+                rec.note = "参照输出被截断（默认只列 20 条）：加 --list-all 重跑"
             if getattr(args, "note", ""):
                 rec.note = args.note
             shadow_mod.append(args.ledger, rec)

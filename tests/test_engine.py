@@ -1931,3 +1931,67 @@ class TestRefExpect(unittest.TestCase):
         suite = self._suite(root, "differ")
         rules = Path(__file__).resolve().parent.parent / "rules"
         self.assertEqual(self._run(suite, rules, "exit 1"), 0)
+
+
+class TestTruncation(unittest.TestCase):
+    """参照输出被截断时不能按行数记账：那会把 25 条记成 20 条。"""
+
+    def test_marker_detected(self):
+        from govrule.shadow import looks_truncated
+        self.assertTrue(looks_truncated("  ... and 5 more blocking finding(s)"))
+        self.assertFalse(looks_truncated("BLOCK a.py:1 something"))
+
+    def test_truncated_record_is_void(self):
+        """shadow 命令遇到截断标记时，记录必须作废且给出修法。"""
+        import io as _io
+        from contextlib import redirect_stdout
+        import sys as _s
+        from govrule.cli import main
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        rules = root / "rules"
+        rules.mkdir()
+        (rules / "r.rule").write_text("\n".join([
+            "rule r.x", "code F-CREDENTIAL", 'scope repo "**/*.txt"', "select each file",
+            "extract text-lines()", "assert count == 0", "severity warn",
+            "applies platforms=[nt]", "",
+        ]), encoding="utf-8")
+        (root / "a.txt").write_text("x\n", encoding="utf-8")
+        led = root / "l.jsonl"
+        old = _s.argv
+        _s.argv = ["govrule", "shadow", "--rules", str(rules), "--root", str(root),
+                   "--rule", "r.x", "--ledger", str(led),
+                   "--reference-cmd", "echo '  ... and 5 more blocking finding(s)'; exit 1"]
+        try:
+            with redirect_stdout(_io.StringIO()):
+                main()
+        finally:
+            _s.argv = old
+        import json
+        rec = json.loads(led.read_text(encoding="utf-8").strip().splitlines()[-1])
+        self.assertFalse(rec["control_ok"])
+        self.assertEqual(rec["void_reason"], "truncated")
+        self.assertIn("--list-all", rec["note"])
+
+
+class TestMapClassClosure(unittest.TestCase):
+    """covers/missing 必须是 ref_classes 的子集且不交、并起来等于全集。"""
+
+    def test_problems_detected(self):
+        from govrule.cli import _class_problems
+        universe = dict(ref_classes=["command-target", "npm-script", "path-ref"])
+        # covers 写了参照没有的类别
+        p1 = _class_problems("r", {**universe, "covers": ["links"], "missing": []})
+        self.assertTrue(any("参照没有的类别" in x for x in p1))
+        # 重叠
+        p2 = _class_problems("r", {**universe, "covers": ["npm-script"],
+                                   "missing": ["npm-script", "path-ref"]})
+        self.assertTrue(any("重叠" in x for x in p2))
+        # 未穷尽
+        p3 = _class_problems("r", {**universe, "covers": ["command-target"], "missing": []})
+        self.assertTrue(any("未穷尽" in x for x in p3))
+        # 正确
+        p4 = _class_problems("r", {**universe, "covers": ["command-target"],
+                                   "missing": ["npm-script", "path-ref"]})
+        self.assertEqual(p4, [])

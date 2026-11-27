@@ -35,11 +35,14 @@ rules:
     note: 参照还会扫 git config 与本机明文，范围更宽；本仓只看被跟踪内容。
 
   g05.big-file:
-    ref: none
-    comparable: false
+    ref: g05_hygiene
+    comparable: true
     note: >-
-      参照 g05 是仓库卫生（root 文件 / gitignore 覆盖 / 被跟踪产物），
-      本规则是大文件阈值（5242880 字节）。编号相同，判据不同，不可比。
+      参照 g05 是六类卫生检查（root-files / gitignore / artifact / **big-blob** /
+      archive / boundary），其中 big-blob 就是本规则的同一判据、同一阈值：
+      g05_hygiene.py:49 `BIG_BLOB_LIMIT = 5 * MIB`，:187-189 取 index 中 blob 的 size 判 `> limit`。
+      本规则是它的子集，比对只会在参照侧多出另外五类命中，方向已知。
+      （旧 note 写「编号相同、判据不同、不可比」——那是只看编号没读源码的结论，已废。）
     threshold:
       key: big-file-bytes
       value: 5242880
@@ -47,15 +50,25 @@ rules:
   g13.docs-ext:
     ref: g13_docs_only
     comparable: true
-    note: 扩展名白名单须逐项对齐；参照的白名单更宽（含生成 JSON 等）。
+    missing: [executable-mode]
+    note: >-
+      白名单是**双向**差异，不是「参照更宽」：
+      参照多 mdx/ mmd/ css/ html/ pptx/ xlsx/ slide，我方多 markdown/ toml/ ini/ rst；
+      `.json` 两边都有（旧 note 拿它当「参照更宽」的例子，不成立）。
+      另外参照还有「可执行位」判据（mode 100755/100775 即 block），本仓没有对应判据，
+      已登记进 missing——否则这类命中会全被记成未解释漏报。
 
   g15.index-bijection:
     ref: g15_docs_contract
     comparable: false
     note: >-
-      参照侧用 baseline 冻结了全部既有命中（实测 govrule：blocking 9 / reported 0），
-      本仓没有 baseline 机制。在有命中的仓上两边永远对不齐，比对只会产出假信号。
-      该判据的证据只有自测（样例能红）与人工评审。
+      参照是 D1…D16 多判据 + adoption 分母，且 baseline **默认启用**并已随仓冻结存量；
+      我方只有一条 `bijection(md-links, files)` 断言、baseline 是可选开关且仓内无该规则基线。
+      两边判据结构不同，在有命中的仓上对不齐，比对只会产出假信号。
+      （旧 note 有两处失实：「本仓没有 baseline 机制」为假——`govrule/baseline.py` 与
+      `--baseline` / `baseline-write` 都在；「实测 blocking 9」与当前快照实测 8 不符，
+      且当时 govrule 侧并没有 g15 基线文件，参照那 9 条其实是 new 不是冻结。）
+      证据只有自测（样例能红）与人工评审。
 
   g19.links-resolve:
     ref: g19_docs_refs
@@ -68,13 +81,16 @@ rules:
   g19.links-resolve,g19.command-targets:
     ref_note_scope: >-
       抽取范围不同（实测用例 relative-missing）：参照 g19 判「围栏块里的命令目标」
-      「npm 脚本」「仓内路径提及（tools/… docs/…）」，**不解析 Markdown 链接语法**；
-      我们判链接能否解析。所以「链接断了参照不报」属设计差异，不是参照漏判。
+      「npm 脚本」「仓内路径提及（tools/… docs/…）」，**不解析 Markdown 链接语法**。
+      但要注意：目标形如 `docs/…` `tools/…` 这类**顶层前缀**的断链，参照会以 path-ref 报出来；
+      只有 `./`、`../`、前导斜杠等形态才漏。所以「链接断了参照不报」要限定为后者。
 
     ref: g19_docs_refs
     comparable: partial
-    covers: [links, command-target]
-    missing: [path-ref]
+    # 判据类别闭集：covers ∪ missing 必须等于它，且两者不交
+    ref_classes: [command-target, npm-script, path-ref]
+    covers: [command-target]
+    missing: [path-ref, npm-script]
     note: >-
       参照 g19 的三类判据是 command-target / npm-script / path-ref——**没有链接解析**
       （读 g19_docs_refs.py 头部声明与实现确认）。旧 note 写成「链接、命令目标、
@@ -86,15 +102,22 @@ rules:
     ref: g19_docs_refs
     comparable: false
     note: >-
-      命令目标。实测 bloodmusic：参照找到的 20 条**全部**命中（only_ref=0），
-      本仓另多 6 条——两条在 games/zhuangtaiji/README.md 指向不存在的测试脚本
-      （参照只扫了根 README），其余是同一目标在不同段落的重复。
-      方向是我们更严，属安全侧。
+      命令目标。实测 bloodmusic：参照**全部**命中（only_ref=0），方向是我们更严。
+      （旧 note 有三处失实，已按源码与实跑更正：
+      ①「参照只扫了根 README」不成立——`g19_docs_refs.py:250` 取全部 tracked 文件，
+      实跑在 docs/ 与 games/zhuangtaiji/README.md 都有命中；
+      ②「20 条」是 CLI 渲染截断值（默认只列 20 行再打 "and N more"），实际 25 条；
+      ③因此「本仓另多 6 条」应为 5 条。
+      参照 COMMAND 只认 python|node|bash|sh + mjs/jsonl/py/ts/js/sh 且在 SHELLISH 围栏内，
+      我们抽的命令形态更宽，这才是「更严」的真实原因。）
 
   py.syntax:
     ref: g09_python_hygiene
     comparable: false
-    note: 参照 g09 判编码/转义/控制台纪律；本规则只判可解析性与 SyntaxWarning，覆盖面是子集。
+    note: >-
+      参照 g09 = 编码 + 转义 + 控制台纪律 + **同一个 py_compile 的 SyntaxWarning 检查**
+      （g09_python_hygiene.py:146-155），是严格超集；本规则只判可解析性与 SyntaxWarning。
+      （旧 note 列举参照判据时漏了语法这一条，读者会误以为两者在语法维度正交。）
 
   py.imports:
     ref: none

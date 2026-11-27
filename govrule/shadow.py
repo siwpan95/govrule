@@ -35,6 +35,15 @@ from .evaluator import RuleResult
 #: 目前台账里还没有 exit 3 的记录，这是提前堵住的洞。
 VOID_CODES = {2: "usage", 3: "env", 124: "timeout", 125: "env"}
 
+#: 参照实现的输出会**截断**：默认只列 20 条，尾部写 "... and N more"。
+#: 按 stdout 数行会把「25 条」记成「20 条」，only_ref 随之偏小——
+#: 这类污染不报错，只是让账本安静地少算。见到标记就整条作废。
+TRUNCATION_MARKERS = ("more blocking finding", "and more", "… and ")
+
+
+def looks_truncated(text: str) -> bool:
+    return any(m in text for m in TRUNCATION_MARKERS)
+
 
 @dataclass
 class ShadowRecord:
