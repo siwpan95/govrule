@@ -547,17 +547,27 @@ def _cmd_ledger(args) -> int:
     stale = unknown = 0
     if getattr(args, "rules", None):
         from .shadow import rule_digest as _rd
+        # 某条规则已经有「带摘要」的记录，说明它进入过摘要时代；
+        # 那么它更早的、没有摘要的记录必然是旧版产物——按过期处理，否则
+        # 这条规则永远无法被"改坏"（实测：新记录过期后，10 条老记录继续撑着放行）。
+        rules_with_digest = {str(r.get("rule") or "") for r in records
+                             if r.get("rule_digest")}
         for r in records:
             rd = str(r.get("rule_digest") or "")
             if not rd:
-                unknown += 1
+                if str(r.get("rule") or "") in rules_with_digest:
+                    stale += 1
+                    r["_stale"] = True
+                else:
+                    unknown += 1
                 continue
             cur = _rd(args.rules, str(r.get("rule") or ""))
             if cur and rd != cur:
                 stale += 1
                 r["_stale"] = True
+        fresh = sum(1 for r in records if r.get("rule_digest") and not r.get("_stale"))
         if stale or unknown:
-            print(f"   证据新鲜度：过期 {stale} 条 / 未知 {unknown} 条"
+            print(f"   证据新鲜度：新鲜 {fresh} 条 / 过期 {stale} 条 / 未知 {unknown} 条"
                   f"（过期=规则改过，旧证据不再作为放行依据）")
 
     latest: dict[tuple[str, str], dict] = {}
@@ -606,6 +616,8 @@ def _cmd_ledger(args) -> int:
     for r in records:
         if r.get("control_ok") is False:
             continue
+        if r.get("_stale"):
+            continue          # 过期证据不参与「有实据的仓 / 干净仓」统计
         rule = str(r.get("rule") or "g01.dead-root")
         slot0 = by_rule.setdefault(rule, {"roots": set(), "clean": set(), "ref": 0, "empty": 0})
         if r.get("agree", 0) > 0:

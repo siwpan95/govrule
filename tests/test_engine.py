@@ -2209,3 +2209,37 @@ class TestEvidenceFreshness(unittest.TestCase):
                                    cases=root / "none.yml", rules=rules))
         # 摘要不匹配 → 该记录不作数 → 没有证据 → 不放行
         self.assertNotEqual(rc, 0)
+
+
+class TestFreshnessWithLegacyRecords(unittest.TestCase):
+    """某规则一旦进入「摘要时代」，它更早的无摘要记录也算过期。
+
+    否则这条规则永远改不坏：新记录过期后，老记录还在撑着放行（实测发生过）。
+    """
+
+    def test_legacy_records_go_stale_for_digest_era_rules(self):
+        import json
+        from argparse import Namespace
+        from govrule.cli import _cmd_ledger
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        rules = root / "rules"
+        rules.mkdir()
+        (rules / "r.rule").write_text("\n".join([
+            "rule r.one", "code F-CREDENTIAL", 'scope repo "**/*"', "select each file",
+            "extract text-lines()", "assert count == 0", "severity warn",
+            "applies platforms=[nt]", "",
+        ]), encoding="utf-8")
+        base = {"root": "a", "rule": "r.one", "at": "2026-11-27T10:00:00", "control_ok": True,
+                "only_ref": 0, "only_dsl": 0, "agree": 1, "diverged": False, "note": "",
+                "candidate": {"exit": 0, "findings": 1}, "control": {"exit": 0, "findings": 1},
+                "empty": False, "rules_digest": "d", "replay": "replayable",
+                "universe": "tracked"}
+        rows = [dict(base, root=f"r{i}") for i in range(3)]          # 无摘要的老记录
+        rows.append(dict(base, root="new", rule_digest="deadbeefdeadbeef"))  # 有摘要但不匹配
+        led = root / "l.jsonl"
+        led.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+        rc = _cmd_ledger(Namespace(ledger=led, require=1, show=1, require_per_rule=1,
+                                   cases=root / "none.yml", rules=rules))
+        self.assertNotEqual(rc, 0)      # 全部过期 → 无证据 → 不放行
