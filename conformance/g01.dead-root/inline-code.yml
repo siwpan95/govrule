@@ -1,0 +1,9 @@
+# 行内代码里的路径是示例，不该判
+id: inline-code
+rule: g01.dead-root
+expect_exit: 0
+expect_reason: ok
+expect_findings: []
+files:
+  README.md: |
+    用法：把 `<盘符>:/path` 换成相对路径。

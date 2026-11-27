@@ -137,7 +137,9 @@ def _cmd_conformance(args) -> int:
                 # 坏样本不写字面量：否则参照门禁（不认 conformance/ 排除）会把 fixture
                 # 当成真违规，本仓就永远过不了自己的门禁。占位符只在建临时仓时展开。
                 text = str(content)
-                for k, v in {**SUBSTITUTIONS, "${DRIVE}": "Z"}.items():
+                subs = {**SUBSTITUTIONS, "${DRIVE}": "Z",
+                        "${TMPROOT}": str(root).replace("\\", "/")}
+                for k, v in subs.items():
                     text = text.replace(k, v)
                 target.write_text(text, encoding="utf-8")
             results = run_rules(args.rules, root, args.platform, False, True)

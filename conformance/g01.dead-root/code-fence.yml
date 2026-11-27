@@ -1,0 +1,11 @@
+# 围栏代码块里的路径同理
+id: code-fence
+rule: g01.dead-root
+expect_exit: 0
+expect_reason: ok
+expect_findings: []
+files:
+  README.md: |
+    ```text
+    ${DRIVE}:/nowhere/example
+    ```

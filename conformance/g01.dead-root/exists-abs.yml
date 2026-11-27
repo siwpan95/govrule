@@ -1,0 +1,13 @@
+# 关键用例：区分「存在性判定」与「形状判定」。
+# 路径指向本用例自己建出的文件（${TMPROOT} 展开成临时仓绝对路径），
+# 父目录存在 → 不是死根 → 必须通过。只做形状匹配的实现会在这里失败。
+id: exists-abs
+rule: g01.dead-root
+expect_exit: 0
+expect_reason: ok
+expect_findings: []
+files:
+  data/x.txt: |
+    payload
+  src/a.py: |
+    DATA = "${TMPROOT}/data/x.txt"
