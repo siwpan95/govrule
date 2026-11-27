@@ -5,7 +5,9 @@
 
 rule g13.docs-ext
 code    F-DOCS-EXT
-scope   repo "docs/**/*"
+# docs/md/** 是冻结的历史树（与 g01/g19 同口径）：里面的 .html/.xlsx/.pptx
+# 属于「当时允许的格式」，判它等于判历史。参照 g13 也排除该目录。
+scope   repo "docs/**/*" exclude ["docs/md/**"]
 select  each file
 extract filename()
 where   not matches(line, /\.(md|markdown|json|ya?ml|txt|png|jpe?g|gif|svg|webp|csv|pdf|toml|ini|rst)$/i)

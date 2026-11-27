@@ -2899,3 +2899,31 @@ class TestDesignDecisions(unittest.TestCase):
         self.assertAlmostEqual(cp_interval(0, 7)[1], 0.348, places=3)
         self.assertIn("34.8%", doc)
         self.assertIn("9.8%", doc)
+
+
+class TestExitContract(unittest.TestCase):
+    """跨仓退出码契约必须与实现一致（3 在两仓含义相反，写错就是事故）。"""
+
+    def test_contract_matches_values(self):
+        from govrule import values as v
+        from govrule.yamlite import parse_all
+        root = Path(__file__).resolve().parent.parent
+        data = parse_all((root / "evidence" / "exit-contract.yml").read_text(encoding="utf-8"))[0].data
+        codes = {int(k): v for k, v in data["govrule"]["codes"].items()}   # YAML 键是字符串
+        for code, name in ((0, "ok"), (1, "blocking"), (2, "tool_error"), (3, "incomplete")):
+            self.assertEqual(codes[code]["name"], name)
+        # 与实现对齐
+        self.assertEqual(v.EXIT_OK, 0)
+        self.assertEqual(v.EXIT_BLOCKING, 1)
+        self.assertEqual(v.EXIT_TOOL_ERROR, 2)
+        self.assertEqual(v.EXIT_INCOMPLETE, 3)
+
+    def test_conflict_is_documented(self):
+        from govrule.yamlite import parse_all
+        root = Path(__file__).resolve().parent.parent
+        data = parse_all((root / "evidence" / "exit-contract.yml").read_text(encoding="utf-8"))[0].data
+        conflict = data.get("conflict") or {}
+        self.assertEqual(int(conflict.get("code")), 3)
+        self.assertEqual(conflict.get("govrule"), "incomplete")
+        self.assertEqual(conflict.get("reference"), "env")
+        self.assertTrue(conflict.get("resolution"))

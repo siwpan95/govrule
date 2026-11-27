@@ -1,0 +1,43 @@
+# 退出码契约（跨仓）
+#
+# 这张表存在的理由：退出码 3 在两个仓里含义**相反**。
+# 两边各自的实现都对，混用就是事故：
+#   - allin-governance：3 = EXIT_ENV，环境坏了（缺依赖、工具跑不起来）→ CI 该重试/报警
+#   - govrule：3 = EXIT_INCOMPLETE，判不了（扫描面为 0、参照作废）→ 人该补证据
+# 把「判不了」当「环境坏了」，结果是一直重试而没人看；反过来则会把环境故障当成结果存下来。
+
+contract_version: 1
+
+govrule:
+  source: govrule/values.py
+  codes:
+    0: {name: ok,        meaning: 全部通过}
+    1: {name: blocking,  meaning: 有阻断发现}
+    2: {name: tool_error, meaning: 规则写错/参数非法/参照命令跑不起来}
+    3: {name: incomplete, meaning: 判不了（不是失败，也不是通过）}
+
+allin-governance:
+  source: src/allin_governance/_facts/*.py（多处各自定义）
+  codes:
+    0: {name: EXIT_OK,       meaning: 通过}
+    1: {name: EXIT_BLOCKING, meaning: 有阻断发现}
+    2: {name: EXIT_USAGE,    meaning: 用法/配置错误}
+    3: {name: EXIT_ENV,      meaning: 环境故障（与 govrule 的 3 **不同**）}
+
+conflict:
+  code: 3
+  govrule: incomplete
+  reference: env
+  resolution: >-
+    不统一数字，统一**读取方式**：消费方必须读「裁决（verdict）」而不是退出码。
+    需要退出码时走适配层，适配层同时输出 verdict 与映射后的码，并在映射表里写明这一冲突。
+  forbidden: >-
+    不得把 govrule 的 3 直接传给按 EXIT_ENV 解释的 CI；
+    也不得把参照的 3 记进台账当作「作废」（我们的 VOID_CODES 里 3 是 ENV，语义对得上才可作废）。
+
+verdict_mapping:
+  # govrule 四值 → 参照两值（适配层用；information loss 是明示的）
+  pass:     {to: 0, loses: null}
+  skip:     {to: 0, loses: 不适用（参照无此概念）}
+  fail:     {to: 1, loses: null}
+  unknown:  {to: 3, loses: 参照会读成「环境坏了」而不是「判不了」}

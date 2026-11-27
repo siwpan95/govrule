@@ -16,7 +16,9 @@
 
 rule g01.dead-root
 code    F-DEAD-ROOT
-scope   repo "**/*" exclude ["**/node_modules/**", "**/.venv*/**", "**/__pycache__/**", "**/.pytest_cache/**", "**/dist/**", "**/build/**", "**/*.egg-info/**", "**/audit-fragments/**", "docs/md/**", "selftest/**", "conformance/**", "tools/gate/**"]
+# baseline/** 是**生成的数据**（CSV 快照），不是源码：里面的路径是历史登记值，
+# 判它等于判「历史记录里有旧路径」。参照也不扫这类文件。
+scope   repo "**/*" exclude ["**/baseline/**", "**/node_modules/**", "**/.venv*/**", "**/__pycache__/**", "**/.pytest_cache/**", "**/dist/**", "**/build/**", "**/*.egg-info/**", "**/audit-fragments/**", "**/archive/**", "docs/md/**", "selftest/**", "conformance/**", "tools/gate/**"]
 select  each file
 extract text-lines(comments)
 where   matches(line, /(?<![A-Za-z0-9_])[A-Za-z]:[\\\/]+[A-Za-z0-9_.~]/) and is-dead(line)
@@ -30,5 +32,7 @@ exempt  url         when matches(line, /:\/\//)
 # `F:\\Libre\\program` 这类**真实**路径漏报（影子比对抓到的），已删除。
 exempt  allow       when matches(line, /gov-(paths|python): allow/)
 exempt  placeholder when matches(line, /<[A-Za-z_][A-Za-z0-9_]*>/)
-exempt  doc         when matches(path, /\.(md|html?)$/i) severity warn
+# .txt 也是文档：实测 allin 的 docs/事实源/机器/*.txt 被当成源码阻断，
+# 而参照把这类归「documentation (report-only)」。扩展名判断要与参照一致。
+exempt  doc         when matches(path, /\.(md|html?|txt)$/i) severity warn
 exempt  fixture     when matches(path, /(^|\/)(tests?|__tests__|fixtures)\/|(_test|test_)[^\/]*\.(py|js|ts|mjs)$/) severity warn
