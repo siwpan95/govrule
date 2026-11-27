@@ -4,9 +4,9 @@
 classes:
   - id: LIVE_MACHINE_PATH
     sampled:
-      - dev-toolkit/pomodmer/tools/check-xlsx-lo.mjs:95    F:\Libre\program 存在 → 存活路径
-      - dwarf-scrolls/allin_engine/trpg/character.py:3     G:\local\D20 父目录存在
-      - game-prototypes/...                                 G:/Python314/python.exe 存在
+      - dev-toolkit/pomodmer/tools/check-xlsx-lo.mjs:95    指向本机已安装的 LibreOffice，父目录存在
+      - dwarf-scrolls/allin_engine/trpg/character.py:3     指向本机存在的 D20 项目目录
+      - game-prototypes 多处                                 指向本机已装的 Python 3.14
     reason: >-
       参照 g01 把「任何机器绝对路径」都判红；本仓 g01 只判**死根**（父目录不存在）。
       实测按参照口径会在 allin 产生 145 条命中——这类判据会被直接关掉，

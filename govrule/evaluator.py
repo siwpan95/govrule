@@ -150,8 +150,9 @@ def _is_dead(text: str) -> bool:
     if not m:
         return False
     raw = m.group(0)
-    # 双反斜杠（`G:\\repos`）与多余分隔符先归一化，否则父目录会被算错：
-    # `G://local` 不是合法路径，isdir 会返回 False，把活路径误判成死根。
+    # 双反斜杠形式的盘符路径（转义后出现两个分隔符）与多余分隔符先归一化，
+    # 否则父目录会算错：连续两个分隔符拼出的路径不合法，isdir 返回 False，
+    # 活路径会被误判成死根。
     norm = __import__("re").sub(r"[\\/]+", "/", raw)
     parent = norm.rsplit("/", 1)[0] or norm
     return not os.path.isdir(parent)
