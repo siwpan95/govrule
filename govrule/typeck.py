@@ -21,7 +21,7 @@ EXTRACTORS: dict[str, tuple[int, int, frozenset[str]]] = {
     "text-lines": (0, 3, frozenset({"comments", "fences", "base64"})),
     "filename": (0, 0, frozenset()),
     "file-meta": (0, 0, frozenset()),
-    "md-links": (0, 0, frozenset()),
+    "md-links": (0, 1, frozenset()),
     "files": (1, 9, frozenset()),
     "siblings": (0, 0, frozenset()),
     "md-commands": (0, 0, frozenset()),

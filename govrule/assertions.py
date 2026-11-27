@@ -28,7 +28,7 @@ SUPPORTED = {"bijection", "paired_shape", "all_resolve", "all_match",
              "python_ok", "imports_resolve",
              "yaml_ok", "expiry_ok",
              "yaml_fields", "yaml_expiry", "yaml_expect", "covers", "same_block", "path_exists"}
-EXTRACTOR_ARITY = {"files": 1, "md-links": 0}
+EXTRACTOR_ARITY = {"files": 1, "md-links": 1, "md-commands": 0}
 
 
 def items_from(expr, repo: Repo, scope_files: list[str]) -> list[Item]:
@@ -41,7 +41,13 @@ def items_from(expr, repo: Repo, scope_files: list[str]) -> list[Item]:
         excl = tuple(a.value for a in expr.args[1:] if isinstance(a, Str))
         return extract_files(pat, excl)(repo, [])[0]
     if expr.name == "md-links":
-        return extract_md_links(repo, scope_files)[0]
+        # 参数可能是字符串（"md"）也可能是标识符（md）：两种都收
+        raw = [getattr(a, "value", None) or getattr(a, "text", None) or getattr(a, "name", None)
+               for a in (expr.args or [])]
+        words = {str(v) for v in raw if v}
+        no_self = "noself" in words
+        only = tuple("." + w.lstrip(".") for w in words if w != "noself")
+        return extract_md_links(repo, scope_files, only, no_self)[0]
     if expr.name == "md-commands":
         return extract_md_commands(repo, scope_files)[0]
     if expr.name == "siblings":
@@ -107,9 +113,12 @@ def evaluate(rule: Rule, repo: Repo, scope_files: list[str], allow_exec: bool = 
         for key, n in counter.items():
             if n > 1:
                 first = next(i for i in items if i.text == key)
+                # 同一文档在索引里出现在多个分区（「最近更新」+ 分类）是正常编目习惯：
+                # Sphinx 对「一个文档被多个 toctree 引用」也只打 INFO。降级为 warning。
                 findings.append(Diagnostic("F-BIJ-DUP", first.path, first.line, first.col,
                                            f"{side}侧键重复 {n} 次",
-                                           expected="每个键只出现一次", found=key))
+                                           expected="每个键只出现一次", found=key,
+                                           severity="warning"))
 
     for key in sorted(set(cl) - set(cr)):
         it = next(i for i in left if i.text == key)

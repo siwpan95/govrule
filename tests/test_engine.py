@@ -346,13 +346,13 @@ class TestBijection(unittest.TestCase):
         self.assertEqual({f.code for f in r.findings}, set())
         self.assertIn("F-BIJ-RIGHT-ONLY", {f.code for f in r.warned})
 
-    def test_duplicate_key_is_not_injective(self):
+    def test_duplicate_key_is_warning(self):
+        """同一文档在多处编目是正常习惯（Sphinx 对多 toctree 引用也只打 INFO）。"""
         root = self._repo({"docs/INDEX.md": "[A](a.md)\n[A2](a.md)\n", "docs/a.md": "x\n"})
         r = self._run(root)
-        self.assertIn("F-BIJ-DUP", {f.code for f in r.findings})
+        self.assertEqual({f.code for f in r.findings}, set())
+        self.assertIn("F-BIJ-DUP", {f.code for f in r.warned})
 
-
-class TestMdParse(unittest.TestCase):
     def test_structure_signature(self):
         from govrule import mdparse
         md = "# T\n\n- a\n- b\n\n1. x\n2. y\n3. z\n\n```\n- not a list\n```\n"

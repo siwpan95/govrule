@@ -202,9 +202,14 @@ def extract_file_meta(repo: Repo, files: list[str]) -> tuple[list[Item], int]:
 _CODE_SPAN = __import__("re").compile(r"`[^`]*`")
 
 
-def extract_md_links(repo: Repo, files: list[str]) -> tuple[list[Item], int]:
+def extract_md_links(repo: Repo, files: list[str], only: tuple[str, ...] = (),
+                     no_self: bool = False) -> tuple[list[Item], int]:
     """抽取 Markdown 链接目标（跳过外链/锚点/图片）。`text` 存**归一化后的仓内相对路径**，
-    因为它就是双射要比的那个键。"""
+    因为它就是双射要比的那个键。
+
+    `only`：只保留这些扩展名。索引里同时链着 .yaml/.json/目录，而那些不是「文档」；
+    不加过滤时，双射的右侧（只有 *.md）会把它们全判成死链——实测一半是这种假红。
+    """
     import re as _re
     rx = _re.compile(r'(?<!!)\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)')
     items: list[Item] = []
@@ -229,9 +234,15 @@ def extract_md_links(repo: Repo, files: list[str]) -> tuple[list[Item], int]:
                 if target.startswith(("http://", "https://", "#", "mailto:", "tel:", "@")):
                     continue
                 target = target.split("#", 1)[0]
+                if only and not target.lower().endswith(tuple(only)):
+                    continue
                 if not target:
                     continue
                 norm = _norm_join(base, target)
+                # 自引用不是「索引条目」：索引指回自己只表示「回首页」，
+                # 让它参与双射会把索引自身判成孤儿/死链（实测 allin 就剩这 1 条）。
+                if no_self and norm == rel.replace("\\", "/"):
+                    continue
                 items.append(Item(path=rel, line=lineno, col=m.start(1) + 1, text=norm))
     return items, scanned
 
