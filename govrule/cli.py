@@ -64,14 +64,26 @@ def _allow_exec(args) -> bool:
     return bool(getattr(args, "allow_exec", False) or os.environ.get("GOVRULE_ALLOW_EXEC") == "1")
 
 
-def _keys(results: list[RuleResult]) -> set[tuple[str, str, int]]:
+def _keys(results: list[RuleResult], granularity: dict[str, str] | None = None) -> set[tuple[str, str, int]]:
     """基线的键：规则|路径|行号。
 
     有意不用内容摘要：一次无害的格式化会让所有存量变成「新增」（baseline.py 里已记）。
     代价是「同一条问题整体上移几行」会被当成新增——这个缺陷已知且被接受。
     """
-    return {(r.rule_id, f.path, f.line)
-            for r in results for f in (*r.findings, *r.warned)}
+    gran = granularity or {}
+    out: set[tuple[str, str, int]] = set()
+    for r in results:
+        # 文件级判据（granularity file）用 line=0 作占位：这类事实的「位置」是文件本身，
+        # 记行号会让基线在顶部插一行后整体失效。
+        line_of = (lambda f: 0) if gran.get(r.rule_id) == "file" else (lambda f: f.line)
+        for f in (*r.findings, *r.warned):
+            out.add((r.rule_id, f.path, line_of(f)))
+    return out
+
+
+def _granularity(rules_dir: Path) -> dict[str, str]:
+    """规则 → 粒度。基线键要用：文件级事实不能带行号。"""
+    return {r.rule_id: getattr(r, "granularity", "line") for r in load_rules(rules_dir)}
 
 
 def aggregate(results: list[RuleResult]) -> tuple[Verdict, int]:
@@ -633,7 +645,7 @@ def main(argv: list[str] | None = None) -> int:
                 return EXIT_USAGE
             results = run_rules(args.rules, args.root, args.platform, _allow_exec(args),
                             getattr(args, "include_experimental", False))
-            cur = _keys(results)
+            cur = _keys(results, _granularity(args.rules))
             old = bl_mod.load(args.out)
             d = bl_mod.diff(old, cur)
             if d.pure_growth and not args.allow_growth:
@@ -722,7 +734,7 @@ def main(argv: list[str] | None = None) -> int:
             print("CI 下不允许 --pass-on-stale", file=sys.stderr)
             return EXIT_USAGE
         base = bl_mod.load(args.baseline)
-        cur = _keys(results)
+        cur = _keys(results, _granularity(args.rules))
         # warn 也要能封存：否则 600 条存量 warn 每次刷屏，等于没报。
         sealed = 0
         for r in results:

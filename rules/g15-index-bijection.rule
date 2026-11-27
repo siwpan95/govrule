@@ -11,5 +11,6 @@ select  each file
 assert  bijection(md-links(md, noself), files("docs/**/*.md", "docs/INDEX.md"))
 # md-links(md)：只比 .md 目标。索引里链的 .yaml/.json/目录不是「文档」，
 # 不加这个过滤会把它们全判成死链（实测 allin 30 条里一半是这种假红）。
+granularity file
 severity blocking
 applies platforms=[nt, posix]

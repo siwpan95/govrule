@@ -1446,3 +1446,32 @@ class TestBaselineScope(unittest.TestCase):
         out = buf.getvalue()
         self.assertIn("未参与比较", out)
         self.assertNotIn("-fixed 1", out)
+
+
+class TestGranularity(unittest.TestCase):
+    """文件级判据的基线键不带行号：顶部插一行不该让存量全部失效。"""
+
+    def _mk(self, root: Path, head: str = ""):
+        (root / "rules").mkdir(exist_ok=True)
+        (root / "rules" / "r.rule").write_text("\n".join([
+            "rule r.idx", "code F-BIJ-RIGHT-ONLY", 'scope repo "**/*.md"', "select each file",
+            "extract text-lines()", "where matches(line, /zzz/)", "assert count == 0",
+            "granularity file", "severity warn", "applies platforms=[nt]", "",
+        ]), encoding="utf-8")
+        (root / "docs").mkdir(exist_ok=True)
+        (root / "docs" / "a.md").write_text(head + "zzz\n", encoding="utf-8")
+
+    def test_line_shift_keeps_key(self):
+        import json
+        from argparse import Namespace
+        from govrule.cli import _cmd_ledger  # noqa: F401  （确保模块可导入）
+        from govrule.cli import run_rules, _keys, _granularity
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self._mk(root)
+        before = _keys(run_rules(root / "rules", root, "nt"), _granularity(root / "rules"))
+        (root / "docs" / "a.md").write_text("# 新增标题\n\n" + "zzz\n", encoding="utf-8")
+        after = _keys(run_rules(root / "rules", root, "nt"), _granularity(root / "rules"))
+        self.assertEqual(before, after)      # 插一行后键不变
+        self.assertIn(("r.idx", "docs/a.md", 0), before)

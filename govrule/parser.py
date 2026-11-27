@@ -251,6 +251,16 @@ def _parse_clause(rule: Rule, toks: list[Token], path: str, seen: set[str]) -> s
         rule.severity = t.text
         return "severity"
 
+    if name == "granularity":
+        dup("granularity")
+        t = _expect(toks, 1, "IDENT", path, "line 或 file")
+        if t.text not in {"line", "file"}:
+            raise DiagnosticError(Diagnostic(
+                "E-PARSE-TOKEN", path, t.line, t.col,
+                "granularity 只能是 line / file", "line|file", t.text))
+        rule.granularity = t.text
+        return "granularity"
+
     if name == "status":
         dup("status")
         t = _expect(toks, 1, "IDENT", path, "active 或 experimental")
