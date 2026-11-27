@@ -1,0 +1,113 @@
+# 规则自测：每条判据配一组**故意写坏的样例**，断言它必须 FAIL 且给出预期码。
+# 这不是覆盖率，是「判据真的生效」的证明。少了任何一条，那条规则就可能是一具标本。
+cases:
+  - id: g01-dead-root
+    rule: g01.dead-root
+    expect: F-DEAD-ROOT
+    files:
+      src/app.py: |
+        CACHE = "C:/definitely-missing-dir-xyz/cache"
+
+  - id: g03-credential
+    rule: g03.credentials
+    expect: F-CREDENTIAL
+    files:
+      src/net.py: |
+        TOKEN = "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+  - id: g05-big-file
+    rule: g05.big-file
+    expect: F-BIG-FILE
+    files:
+      assets/blob.bin:
+        bytes: 5242881
+
+  - id: g13-docs-ext
+    rule: g13.docs-ext
+    expect: F-DOCS-EXT
+    files:
+      docs/notes.exe: |
+        MZ
+
+  - id: g15-index-right-only
+    rule: g15.index-bijection
+    expect: F-BIJ-RIGHT-ONLY
+    files:
+      docs/INDEX.md: |
+        [A](a.md)
+      docs/a.md: |
+        x
+      docs/orphan.md: |
+        y
+
+  - id: g19-broken-link
+    rule: g19.links-resolve
+    expect: F-LINK-MISSING
+    files:
+      docs/INDEX.md: |
+        [A](missing.md)
+
+  - id: py-syntax
+    rule: py.syntax
+    expect: F-PY-SYNTAX
+    files:
+      pkg/bad.py: |
+        def f(:
+            pass
+
+  - id: py-import
+    rule: py.imports
+    expect: F-PY-IMPORT
+    files:
+      pkg/x.py: |
+        import rquests
+
+  # ---- external 规则（对 allin / allin-governance 仓根跑，样例自造）----
+
+  - id: yaml-bad-anchor
+    rule: yaml.subset
+    rules_dir: rules-external/allin
+    expect: F-YAML-BAD
+    files:
+      cfg/a.yaml: |
+        base: &anchor 1
+        copy: *anchor
+
+  - id: g14-wrong-preset-id
+    rule: g14.preset-id
+    rules_dir: rules-external/allin
+    expect: F-YAML-QUERY
+    files:
+      preset/allin/allin.patch.yml: |
+        - insert:
+            - id: not-preset-allin
+              config:
+                plugins: []
+
+  - id: g16-block-mismatch
+    rule: g16.bundle-parity
+    rules_dir: rules-external/allin
+    expect: F-BLOCK-MISMATCH
+    files:
+      preset/allin/allin.patch.yml: |
+        # GOVERNANCE:BEGIN
+        规则一
+        # GOVERNANCE:END
+      preset/allin/bundle/cordis.patch.yml: |
+        # GOVERNANCE:BEGIN
+        规则二
+        # GOVERNANCE:END
+
+  # g17 的反例无法自造：它判的是「root 的父目录里有未登记的 git 工作树」，
+  # 而 harness 在临时目录里造兄弟仓等于把 %TEMP% 当发布区（实测报出 3 万条）。
+  # 该判据的证据在真实发布区上：78 个工作树全覆盖，与公共核数字一致。
+
+  - id: g18-expired-exception
+    rule: g18.exceptions-expiry
+    rules_dir: rules-external/allin-governance
+    expect: F-EXPIRED
+    files:
+      src/allin_governance/_gatesuite/exceptions.yml: |
+        exceptions:
+          - id: EX-999
+            expires: 2000-01-01

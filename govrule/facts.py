@@ -234,6 +234,9 @@ def extract_siblings(repo: Repo, files: list[str] | None = None) -> tuple[list[I
     """
     base = repo.root.resolve().parent
     skip = {"node_modules", "__pycache__", ".git", ".venv"}
+    #: 发布区不会有几百个仓。超过这个数说明 root 根本不在发布区里
+    #: （实测：把它指向临时目录时，整个 %TEMP% 被当成发布区，报出 3 万条）。
+    cap = 500
     out: list[Item] = []
     try:
         for p in sorted(base.iterdir()):
@@ -245,6 +248,8 @@ def extract_siblings(repo: Repo, files: list[str] | None = None) -> tuple[list[I
                 continue
             out.append(Item(path=p.name, line=1, col=1, text=p.name, name=p.name))
     except OSError:
+        return [], 0
+    if len(out) > cap:
         return [], 0
     return out, len(out)
 

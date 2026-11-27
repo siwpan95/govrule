@@ -10,7 +10,7 @@
 
 rule g01.dead-root
 code    F-DEAD-ROOT
-scope   repo "**/*" exclude ["**/node_modules/**", "**/.venv*/**", "**/__pycache__/**", "**/.pytest_cache/**", "**/dist/**", "**/build/**", "**/*.egg-info/**", "**/tools/archive/**", "**/audit-fragments/**", "docs/md/**"]
+scope   repo "**/*" exclude ["**/node_modules/**", "**/.venv*/**", "**/__pycache__/**", "**/.pytest_cache/**", "**/dist/**", "**/build/**", "**/*.egg-info/**", "**/tools/archive/**", "**/audit-fragments/**", "docs/md/**", "selftest/**"]
 select  each file
 extract text-lines(comments)
 where   matches(line, /(?<![A-Za-z0-9_])[A-Za-z]:[\\\/][A-Za-z0-9_.~]/) and is-dead(line)

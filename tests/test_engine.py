@@ -969,3 +969,52 @@ class TestDecodingAndPathTriState(unittest.TestCase):
         ])
         rule = parse(src, "t")[0]
         self.assertIs(evaluate(rule, Repo(Path("."))).verdict, Verdict.UNKNOWN)
+
+
+class TestSelftestHarness(unittest.TestCase):
+    """自测harness 自己也要被测试：一条永不生效的规则必须被抓出来。"""
+
+    def _mk(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        rd = root / "rules"
+        rd.mkdir()
+        (rd / "dead.rule").write_text("\n".join([
+            "rule dead.rule", "code F-DEAD-ROOT", 'scope repo "**/*"', "select each file",
+            "extract text-lines()", "where matches(line, /NEVER_MATCHES_xyz/)",
+            "assert count == 0", "severity blocking", "applies platforms=[nt]", "",
+        ]), encoding="utf-8")
+        return root
+
+    def test_dead_rule_is_reported_not_passed(self):
+        from govrule.selftest import Case, run_case
+        root = self._mk()
+        case = Case(case_id="dead", rule="dead.rule", expect="F-DEAD-ROOT",
+                    files={"a.txt": "随便写点什么\n"}, rules_dir="rules")
+        res = run_case(case, root)
+        self.assertFalse(res.ok)
+        self.assertIn("没有真正生效", res.detail)
+
+    def test_wrong_code_is_reported(self):
+        from govrule.selftest import Case, run_case
+        root = self._mk()
+        (root / "rules" / "live.rule").write_text("\n".join([
+            "rule live.rule", "code F-DEAD-ROOT", 'scope repo "**/*"', "select each file",
+            "extract text-lines()", "assert count == 0", "severity blocking",
+            "applies platforms=[nt]", "",
+        ]), encoding="utf-8")
+        case = Case(case_id="wrong-code", rule="live.rule", expect="F-NOT-THIS-ONE",
+                    files={"a.txt": "x\n"}, rules_dir="rules")
+        res = run_case(case, root)
+        self.assertFalse(res.ok)
+        self.assertIn("码不对", res.detail)
+
+    def test_empty_cases_file_rejected(self):
+        from govrule.selftest import load_cases
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        p = Path(tmp.name) / "c.yml"
+        p.write_text("cases: []\n", encoding="utf-8")
+        with self.assertRaises(Exception):
+            load_cases(p)

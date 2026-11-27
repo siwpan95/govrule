@@ -72,6 +72,27 @@ def aggregate(results: list[RuleResult]) -> tuple[Verdict, int]:
     return verdict, exit_code(verdict)
 
 
+def _cmd_selftest(args) -> int:
+    from .selftest import load_cases, run_case
+    cases_path = Path(args.cases)
+    if not cases_path.is_file():
+        print(f"{cases_path}: 用例文件不存在", file=sys.stderr)
+        return EXIT_USAGE
+    try:
+        cases = load_cases(cases_path)
+    except Exception as e:                       # noqa: BLE001
+        print(f"{cases_path}: 无法载入用例：{e}", file=sys.stderr)
+        return EXIT_USAGE
+    rules_root = Path(args.rules_root)
+    results = [run_case(c, rules_root) for c in cases]
+    for r in results:
+        flag = "ok  " if r.ok else "FAIL"
+        print(f"{flag} {r.case.case_id:<28} {r.case.rule:<24} {r.detail}")
+    bad = [r for r in results if not r.ok]
+    print(f"== selftest | {len(results)} 例 | 失败 {len(bad)}")
+    return EXIT_OK if not bad else EXIT_BLOCKING
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="govrule", description="治理规则 DSL（M0 子集）")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -116,9 +137,16 @@ def main(argv: list[str] | None = None) -> int:
     lst = sub.add_parser("list", help="列出规则与它们声称的判定域")
     lst.add_argument("--rules", required=True, type=Path)
 
+    st = sub.add_parser("selftest", help="证明每条判据在坏输入下真的会红")
+    st.add_argument("--cases", required=True, type=Path, help="用例文件（YAML）")
+    st.add_argument("--rules-root", default=".", type=Path, help="规则目录的基准路径")
+
     args = ap.parse_args(argv)
 
     try:
+        if args.cmd == "selftest":
+            return _cmd_selftest(args)
+
         if args.cmd == "baseline-write":
             if args.ci and args.allow_growth:
                 print("CI 下不允许 --allow-growth（人手开关不能进无人值守）", file=sys.stderr)
