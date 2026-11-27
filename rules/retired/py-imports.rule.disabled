@@ -1,0 +1,19 @@
+# 【已退役 2026-11-28 / 0.69.0】本文件不参与加载（扩展名 .disabled）
+#
+# 退役理由见 rules/RETIRED-py-imports.md：
+# 它用本机解释器判断目标仓的依赖，实测 73 仓 10034 条命中（32%）几乎全是误报；
+# 缩到可判范围后它再也报不出东西——所以是退役，不是修。
+#
+# 保留原文是为了：将来若能读到目标仓的依赖清单（requirements.lock / 指定解释器），
+# 可以据此恢复。不要直接改名回 .rule — 那会让 32% 的误报原样回来。
+#
+# 顶层导入必须能解析（拼写错误级别，不做作用域分析）
+# 只判绝对导入；相对导入与 `from x import *` 不在这一层。
+
+rule py.imports
+code    F-PY-IMPORT
+scope   repo "**/*.py" exclude ["**/__pycache__/**", "tools/gate/**", "**/.venv*/**"]
+select  each file
+assert  imports_resolve()
+severity blocking
+applies platforms=[nt, posix]
