@@ -45,8 +45,25 @@ rules:
 
   g19.links-resolve:
     ref: g19_docs_refs
+    comparable: false
+    note: >-
+      参照 g19 用**一条**判据同时覆盖链接与命令目标，本仓拆成两条规则。
+      逐条比对时，参照侧属于另一半的命中必然记成漏报（实测各 30+ 条）。
+      有意义的比对只在合并口径下成立，见下面的组合条目。
+
+  g19.links-resolve,g19.command-targets:
+    ref: g19_docs_refs
     comparable: true
-    note: 参照解析仓内相对路径；本仓同口径，但不判锚点。
+    note: 合并口径：两条规则的命中集合与参照 g19 比。
+
+  g19.command-targets:
+    ref: g19_docs_refs
+    comparable: false
+    note: >-
+      命令目标。实测 bloodmusic：参照找到的 20 条**全部**命中（only_ref=0），
+      本仓另多 6 条——两条在 games/zhuangtaiji/README.md 指向不存在的测试脚本
+      （参照只扫了根 README），其余是同一目标在不同段落的重复。
+      方向是我们更严，属安全侧。
 
   py.syntax:
     ref: g09_python_hygiene

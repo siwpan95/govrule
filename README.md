@@ -101,6 +101,7 @@ applies platforms=[nt, posix]
 | `text-lines(comments, fences)` | 逐行抽取；可剔除注释行 / 围栏块 |
 | `filename()` / `file-meta()` | 文件名 / 文件元数据（`line.size`） |
 | `md-links()` | Markdown 链接，归一化为仓内相对路径 |
+| `md-commands()` | 代码段里的命令目标（`node src/a.mjs` → `src/a.mjs`），两种基准都试 |
 | `files(模式, *排除)` | 文件清单 |
 | `yaml-query(模式, 查询[, basename])` | 按路径查询取值 |
 | `siblings()` | 发布区里的 git 工作树（唯一越出仓根的读取） |
@@ -112,7 +113,7 @@ applies platforms=[nt, posix]
 | `count == N` | 计数 |
 | `bijection(左, 右)` | 单射 + 双向差集，三向诊断 |
 | `paired_shape(后缀[, "numbering"])` | 双语文档结构形状 |
-| `all_resolve(md-links())` | 每个链接目标存在 |
+| `all_resolve(...)` | 每个链接 / 命令目标存在 |
 | `all_match(抽取, /re/)` | 每个对象命中模式 |
 | `yaml_ok()` / `yaml_fields(...)` / `yaml_expiry(...)` | 台账可解析 / 字段完备 / 未过期 |
 | `yaml_expect(路径, 查询, /re/)` | 深层取值必须匹配 |

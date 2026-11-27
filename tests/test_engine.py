@@ -1045,3 +1045,26 @@ class TestSelftestHarness(unittest.TestCase):
         res = run_case(case, root)
         self.assertFalse(res.ok)
         self.assertEqual(res.category, "unexpected")
+
+
+class TestMdCommands(unittest.TestCase):
+    def _extract(self, text):
+        from govrule.mdcommands import extract_commands
+        return extract_commands(text)
+
+    def test_basic_and_prompt(self):
+        got = self._extract("```bash\n$ python src/a.py --x\nnode b.mjs\n```\n")
+        self.assertEqual([g[2] for g in got], ["src/a.py", "b.mjs"])
+
+    def test_skips_non_commands_and_placeholders(self):
+        text = ("```bash\nnpm run build\ncat /dev/null\npython <path>/x.py\n"
+                "python $DIR/x.py\ncurl https://x/y.py\n```\n")
+        self.assertEqual(self._extract(text), [])
+
+    def test_scans_python_fence_docstring_example(self):
+        """参照实现连 python 块里的用法示例都认，按语言过滤会漏。"""
+        text = '```python\n"""\n    python album_generator.py --pool\n"""\n```\n'
+        self.assertEqual([g[2] for g in self._extract(text)], ["album_generator.py"])
+
+    def test_outside_fence_ignored(self):
+        self.assertEqual(self._extract("python src/a.py\n"), [])

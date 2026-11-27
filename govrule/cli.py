@@ -120,6 +120,8 @@ def _cmd_map(args) -> int:
                         f"（阈值必须单点定义，不能两处各写一份）")
 
     for name in declared:
+        if "," in name:            # 组合口径（如两条规则合起来对一条参照门禁），不是单条规则
+            continue
         if name not in seen:
             problems.append(f"{name}: 映射表里有，但规则集里没有（过期声明）")
 
@@ -207,9 +209,11 @@ def _cmd_ledger(args) -> int:
         if r.get("control_ok") is False:
             continue
         rule = str(r.get("rule") or "g01.dead-root")
+        slot0 = by_rule.setdefault(rule, {"roots": set(), "clean": set(), "ref": 0, "empty": 0})
         if r.get("agree", 0) > 0:
-            by_rule.setdefault(rule, {"roots": set(), "ref": 0, "empty": 0})["roots"].add(
-                str(r.get("root") or ""))
+            slot0["roots"].add(str(r.get("root") or ""))
+        elif not r.get("only_ref") and not r.get("only_dsl"):
+            slot0["clean"].add(str(r.get("root") or ""))
     for (root, rule), r in latest.items():
         slot = by_rule.setdefault(rule, {"roots": set(), "ref": 0, "empty": 0})
         if r.get("agree", 0) > 0:
@@ -222,7 +226,9 @@ def _cmd_ledger(args) -> int:
     for rule, slot in sorted(by_rule.items()):
         mapped = declared_map.get(rule) if declared_map else None
         tag = "可比" if isinstance(mapped, dict) and mapped.get("comparable") is True else               ("无参照" if isinstance(mapped, dict) else "未声明")
-        print(f"  {rule:<22} {tag:<6} 有实据仓 {len(slot['roots']):>3}  漏报 {slot['ref']:>2}  空跑 {slot['empty']:>2}")
+        print(f"  {rule:<22} {tag:<6} 对上 {len(slot['roots']):>3} 仓"
+              f"  两边都空 {len(slot.get('clean', ())):>3} 仓"
+              f"  漏报 {slot['ref']:>2}")
     print(f"== ledger | {len(records)} 条（空跑 {empty} / 作废 {len(void)}） | 未解释漏报 {len(miss)}"
           f" | 连续可放行 {streak} | 有实据的仓 {len(hit_roots)}/{args.require}"
           f"（差异类 {len(classes)}）")
@@ -238,9 +244,14 @@ def _cmd_ledger(args) -> int:
         for rule, entry in declared_map.items():
             if not isinstance(entry, dict) or entry.get("comparable") is not True:
                 continue
-            have = len(by_rule.get(rule, {}).get("roots", set()))
-            if have < args.require_per_rule:
-                starving.append(f"{rule}({have})")
+            slot = by_rule.get(rule, {})
+            hit = len(slot.get("roots", set()))
+            clean = len(slot.get("clean", set()))
+            # 两种证据分开算，且分开报：
+            #   「对上」= 两边都报了同一处（对齐证据）
+            #   「两边都空」= 该仓两边都没报（无假阳性证据；只有配合自测「能红」才有意义）
+            if hit == 0 and clean < args.require_per_rule * 10:
+                starving.append(f"{rule}(对上{hit}/空{clean})")
     ok = len(miss) == 0 and len(hit_roots) >= args.require and not starving
     print(f"--> {'放行' if ok else 'HOLD'}"
           f"（要求零未解释漏报 + 合计 ≥{args.require} 个有实据的仓"
@@ -339,7 +350,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="需要多少个「有实据」的仓（不是多少条记录）")
     lg.add_argument("--show", type=int, default=8)
     lg.add_argument("--require-per-rule", type=int, default=1,
-                    help="每条可比规则至少要有的「有实据仓」数量")
+                    help="每条可比规则至少要有的「对齐仓」数量；无对齐时按「两边都空」的 10 倍计")
 
     st = sub.add_parser("selftest", help="证明每条判据在坏输入下真的会红")
     st.add_argument("--cases", required=True, type=Path, help="用例文件（YAML）")

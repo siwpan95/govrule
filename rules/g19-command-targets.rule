@@ -1,0 +1,11 @@
+# 文档代码段里的命令目标必须存在（g19 的另一面）
+# 链接检查只能发现 [x](y) 断了，发现不了「README 让你跑 node src/cli.mjs，而文件早改名了」。
+# 解析基准 = 文档所在目录（与 GitHub 渲染一致）。
+
+rule g19.command-targets
+code    F-CMD-TARGET
+scope   repo "**/*.md"
+select  each file
+assert  all_resolve(md-commands())
+severity blocking
+applies platforms=[nt, posix]

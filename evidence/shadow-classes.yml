@@ -28,3 +28,10 @@ classes:
     reason: >-
       参照 g03 还会扫本机 git config 与本机明文目录，本仓只看被跟踪内容。
       差异方向是参照更宽，不影响「我们没漏掉仓内凭据」这一结论。
+
+  - id: REF_SELF_TEST_FIXTURES
+    reason: >-
+      参照 g03 会把它**自己源码里的夹具字符串**判成凭据（实测 allin-governance：
+      g03_credentials.py:484-506 共 12 条，形如 `"const fixture = 'glpat-...'"`），
+      而本仓对 tests/fixtures 与 test_*.py 做豁免（与 g01 同口径）。
+      差异方向是参照更吵，不影响「仓内真实凭据是否被漏掉」。

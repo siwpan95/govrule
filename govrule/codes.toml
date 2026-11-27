@@ -146,6 +146,12 @@ kind = "finding"
 severity = "error"
 since = "0.10.0"
 
+[codes.F-CMD-TARGET]
+title = "文档代码段里的命令目标不存在"
+kind = "finding"
+severity = "error"
+since = "0.15.0"
+
 [codes.F-NOT-COVERED]
 title = "存在未被台账覆盖的实对象（目录/文件没登记）"
 kind = "finding"

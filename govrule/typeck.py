@@ -24,6 +24,7 @@ EXTRACTORS: dict[str, tuple[int, int, frozenset[str]]] = {
     "md-links": (0, 0, frozenset()),
     "files": (1, 9, frozenset()),
     "siblings": (0, 0, frozenset()),
+    "md-commands": (0, 0, frozenset()),
     "yaml-query": (2, 3, frozenset()),
 }
 
@@ -218,10 +219,11 @@ def check(rule: Rule) -> list[Diagnostic]:
             ok_regex = (a.name == "all_match" and idx == 1 and isinstance(arg, Regex))
             if ok_regex:
                 continue
-            if not isinstance(arg, Call) or arg.name not in {"files", "md-links"}:
+            if not isinstance(arg, Call) or arg.name not in {"files", "md-links", "md-commands"}:
                 got = arg.name if isinstance(arg, Call) else type(arg).__name__
                 out.append(_err("E-TYPE-ASSERT", rule.line,
-                                "结构化断言只接受 files(...) / md-links()", "抽取调用", got))
+                                "结构化断言只接受 files(...) / md-links() / md-commands()",
+                                "抽取调用", got))
     if a is not None and not isinstance(a, StructuredAssert):
         if a.value < 0:
             out.append(_err("E-TYPE-ASSERT", rule.line, "assert 的阈值不能为负", ">= 0", str(a.value)))

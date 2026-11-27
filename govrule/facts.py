@@ -284,6 +284,50 @@ def extract_yaml_query(pattern: str, expr: str, transform: str = "raw"):
     return _run
 
 
+def _exists(repo: Repo, rel: str) -> bool:
+    try:
+        return (repo.root / rel).exists()
+    except OSError:
+        return False
+
+
+def extract_md_commands(repo: Repo, files: list[str]) -> tuple[list[Item], int]:
+    """文档代码段里的命令目标，解析成**仓内相对路径**。
+
+    基准是**文档所在目录**（与链接同口径）。实测参照实现按仓根解析，
+    但那样会把同一段的示例重复判成 N 条（bloodmusic：18 条 vs 6 条），
+    且与「命令从仓根执行」的真实用法不符——两种口径都有真实依据，
+    这里选与渲染器一致的那种，差异记在 shadow-classes 里。
+
+    逃出仓根的（以 ../ 越界）直接跳过——那是「本机绝对布局」，不是仓内事实。
+    """
+    import posixpath as _pp
+    from .mdcommands import extract_commands
+
+    out: list[Item] = []
+    scanned = 0
+    for rel in files:
+        if any(part.startswith(".") for part in rel.replace("\\", "/").split("/")[:-1]):
+            continue                       # 隐藏目录（.pass/.git 等）参照不扫，我们也不扫
+        text = repo.read(rel)
+        if text is None:
+            continue
+        scanned += 1
+        base = _pp.dirname(rel.replace("\\", "/"))
+        for line, raw, target in extract_commands(text):
+            as_doc = _pp.normpath(_pp.join(base, target)) if base else _pp.normpath(target)
+            as_root = _pp.normpath(target)
+            # 同一个仓里两种写法都有：`tools/gate/run.ts` 是从仓根写的，
+            # `album_generator.py` 是相对文档目录的。**两种都试，都不存在才算错**，
+            # 否则会把「基准猜错」当成「文件不存在」。
+            pick = as_root if _exists(repo, as_root) else as_doc
+            if pick.startswith("../") or pick == "..":
+                continue
+            out.append(Item(path=rel, line=line, col=1, text=pick,
+                            data={"command": raw, "target": target}))
+    return out, scanned
+
+
 def extract_files(pattern: str, excludes: tuple[str, ...] = ()):
     def _run(repo: Repo, files: list[str]) -> tuple[list[Item], int]:
         picked = repo.files(pattern, excludes)

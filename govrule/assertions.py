@@ -18,7 +18,8 @@ from collections import Counter
 from .astnodes import Call, Rule, Str, StructuredAssert
 from .diagnostics import Diagnostic, DiagnosticError
 from .evaluator import RuleResult
-from .facts import Item, Repo, extract_files, extract_md_links, extract_siblings, extract_yaml_query
+from .facts import (Item, Repo, extract_files, extract_md_commands, extract_md_links,
+                    extract_siblings, extract_yaml_query)
 from .mdparse import DEFAULT_KEYS, first_mismatch, parse as parse_md
 from .values import Verdict
 
@@ -41,6 +42,8 @@ def items_from(expr, repo: Repo, scope_files: list[str]) -> list[Item]:
         return extract_files(pat, excl)(repo, [])[0]
     if expr.name == "md-links":
         return extract_md_links(repo, scope_files)[0]
+    if expr.name == "md-commands":
+        return extract_md_commands(repo, scope_files)[0]
     if expr.name == "siblings":
         return extract_siblings(repo, [])[0]
     if expr.name == "yaml-query":
@@ -181,8 +184,11 @@ def _all_resolve(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
     if not scope_files:
         return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0, note="scope 命中 0 个文件")
     exists = set(repo.files("**/*"))
-    findings = [Diagnostic("F-LINK-MISSING", i.path, i.line, i.col,
-                           "链接目标不存在", expected="仓内存在该文件", found=i.text)
+    # 诊断码以规则声明为准：同一条断言（all_resolve）服务两条规则，
+    # 码写死会让「规则说自己是 F-CMD-TARGET、输出却是 F-LINK-MISSING」。
+    code = getattr(rule, "code", "") or "F-LINK-MISSING"
+    findings = [Diagnostic(code, i.path, i.line, i.col,
+                           "目标不存在", expected="仓内存在该文件", found=i.text)
                 for i in items if i.text not in exists]
     verdict = Verdict.FAIL if findings else Verdict.PASS
     return RuleResult(rule.rule_id, verdict, len(scope_files), findings=findings, matched=len(items))

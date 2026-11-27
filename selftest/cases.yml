@@ -213,3 +213,32 @@ cases:
         exceptions:
           - id: EX-997
             expires: 2099-12-31
+
+  - id: g19-command-target-missing
+    rule: g19.command-targets
+    expect: F-CMD-TARGET
+    files:
+      README.md: |
+        # 用法
+
+        ```bash
+        python nowhere/missing_tool.py
+        ```
+
+  - id: g19-command-target-ok
+    rule: g19.command-targets
+    expect: pass
+    files:
+      README.md: |
+        # 用法
+
+        ```bash
+        python tools/run.py
+        ```
+
+        ```
+        npm run build
+        cat /dev/null
+        ```
+      tools/run.py: |
+        print("ok")
