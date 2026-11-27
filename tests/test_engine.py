@@ -2179,3 +2179,33 @@ class TestLatestSelection(unittest.TestCase):
         rc = _cmd_ledger(Namespace(ledger=led, require=1, show=1, require_per_rule=1,
                                    cases=root / "none.yml"))
         self.assertEqual(rc, 0)
+
+
+class TestEvidenceFreshness(unittest.TestCase):
+    """规则改过之后，旧证据不能再给它背书。"""
+
+    def test_stale_record_is_excluded(self):
+        import json
+        from argparse import Namespace
+        from govrule.cli import _cmd_ledger
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        rules = root / "rules"
+        rules.mkdir()
+        (rules / "r.rule").write_text("\n".join([
+            "rule r.one", "code F-CREDENTIAL", 'scope repo "**/*"', "select each file",
+            "extract text-lines()", "assert count == 0", "severity warn",
+            "applies platforms=[nt]", "",
+        ]), encoding="utf-8")
+        led = root / "l.jsonl"
+        rec = {"root": "x", "rule": "r.one", "at": "2026-11-27T10:00:00", "control_ok": True,
+               "only_ref": 0, "only_dsl": 0, "agree": 1, "diverged": False, "note": "",
+               "candidate": {"exit": 0, "findings": 1}, "control": {"exit": 0, "findings": 1},
+               "empty": False, "rule_digest": "deadbeefdeadbeef",
+               "rules_digest": "d", "replay": "replayable", "universe": "tracked"}
+        led.write_text(json.dumps(rec) + "\n", encoding="utf-8")
+        rc = _cmd_ledger(Namespace(ledger=led, require=1, show=1, require_per_rule=1,
+                                   cases=root / "none.yml", rules=rules))
+        # 摘要不匹配 → 该记录不作数 → 没有证据 → 不放行
+        self.assertNotEqual(rc, 0)

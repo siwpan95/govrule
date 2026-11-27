@@ -544,12 +544,30 @@ def _cmd_ledger(args) -> int:
         # 那 70 条全是 findings=0 的假分歧（调研实测）。
         r["control_ok"] = (r.get("control") or {}).get("exit") not in VOID_CODES
 
+    stale = unknown = 0
+    if getattr(args, "rules", None):
+        from .shadow import rule_digest as _rd
+        for r in records:
+            rd = str(r.get("rule_digest") or "")
+            if not rd:
+                unknown += 1
+                continue
+            cur = _rd(args.rules, str(r.get("rule") or ""))
+            if cur and rd != cur:
+                stale += 1
+                r["_stale"] = True
+        if stale or unknown:
+            print(f"   证据新鲜度：过期 {stale} 条 / 未知 {unknown} 条"
+                  f"（过期=规则改过，旧证据不再作为放行依据）")
+
     latest: dict[tuple[str, str], dict] = {}
     for r in records:
         # 0.13.0 之前的记录没写 rule 字段，但它们全部是 g01 的运行——按事实归属
         rule = str(r.get("rule") or "g01.dead-root")
         r["rule"] = rule
         key = (str(r.get("root") or ""), rule)
+        if r.get("_stale"):
+            continue          # 规则改过：旧证据不再给当前版本背书
         if r.get("control_ok") is False:
             continue          # 作废记录没有结论，不能覆盖任何有结论的记录
         latest[key] = r
@@ -842,6 +860,8 @@ def main(argv: list[str] | None = None) -> int:
     lg.add_argument("--require", type=int, default=10,
                     help="需要多少个「有实据」的仓（不是多少条记录）")
     lg.add_argument("--show", type=int, default=8)
+    lg.add_argument("--rules", type=Path,
+                    help="规则目录：给了就检查证据是否对应当前这版规则")
     lg.add_argument("--cases", default="selftest/cases.yml", type=Path,
                     help="自测用例（fixture 型证据用它判断「能不能红」）")
     lg.add_argument("--recent", type=int, default=20, help="「最近」窗口大小")
@@ -925,8 +945,12 @@ def main(argv: list[str] | None = None) -> int:
             # 与 run 共用 aggregate()：同一个模块里两套合成规则，
             # 会让 ledger 记的 cand_exit 与用户看到的退出码不一致（实测 PASS+SKIP：0 vs 3）。
             cand_code = aggregate(results)[1] if results else EXIT_INCOMPLETE
+            rule_arg = ",".join(args.rule)
             rec = shadow_mod.compare(results, code, ref, args.root, digest, cand_code,
-                                     rule=",".join(args.rule))
+                                     rule=rule_arg)
+            # 单规则摘要：用于判断「这条证据是否还对应当前这版规则」
+            if args.rule and "," not in rule_arg:
+                rec.rule_digest = shadow_mod.rule_digest(args.rules, rule_arg)
             if truncated:
                 rec.control_ok = False
                 rec.void_reason = "truncated"

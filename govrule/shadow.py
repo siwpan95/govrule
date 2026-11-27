@@ -72,6 +72,10 @@ class ShadowRecord:
     #: 2026-11-27 起默认 tracked，历史记录是 walk——同一仓同一规则，两种口径数字不可比，
     #: 所以口径必须随记录落库，否则「这个数字是什么时候的」无从判断。
     universe: str = ""
+    #: **单条规则**的摘要。全局 rules_digest 一改规则就全变，
+    #: 加一条新规则会让所有历史证据同时「过期」——那样没法用。
+    #: 旧记录没有这个字段，视为「新鲜度未知」，不当作过期。
+    rule_digest: str = ""
     #: 记录标识：没有它就只能靠行号指认，而整份重建会让行号全部失效。
     #: 有了 id，「哪条被冲销/替换」才说得清（uuid4 前 16 位足够）。
     rid: str = ""
@@ -90,6 +94,15 @@ class ShadowRecord:
 
     def to_json(self) -> str:
         return json.dumps(self.__dict__, ensure_ascii=False, sort_keys=True)
+
+
+def rule_digest(rules_dir: Path, rule_id: str) -> str:
+    """单条规则文件的摘要：找包含 `rule <id>` 的那个文件，hash 它。"""
+    for p in sorted(rules_dir.glob("*.rule")):
+        text = p.read_text(encoding="utf-8")
+        if f"rule {rule_id}" in text:
+            return hashlib.sha256(text.encode()).hexdigest()[:16]
+    return ""
 
 
 def rules_digest(rules_dir: Path) -> str:
