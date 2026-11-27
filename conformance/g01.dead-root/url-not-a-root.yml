@@ -1,0 +1,9 @@
+# 负向后顾：URL 里的 c:/ 不是盘符
+id: url-not-a-root
+rule: g01.dead-root
+expect_exit: 0
+expect_reason: ok
+expect_findings: []
+files:
+  docs/link.md: |
+    见 https://example.com/c:/tmp/foo 与 https://x.dev/d:/bar

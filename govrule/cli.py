@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 from . import baseline as bl_mod
@@ -95,6 +96,63 @@ def aggregate(results: list[RuleResult]) -> tuple[Verdict, int]:
     """
     verdict, code, _reason = aggregate_verdicts([r.verdict for r in results])
     return verdict, code
+
+
+def _cmd_conformance(args) -> int:
+    """把一致性用例当作数据跑：同一批 fixture 分别喂给 DSL 与（可选）参照实现。
+
+    用例里的期望值是**手写**的，不调用被测函数——这是它与单元测试的关键差别：
+    单元测试常常拿被测代码当 oracle，一致性用例拿文件里的字面量当 oracle。
+    """
+    from .yamlite import parse_all
+
+    suite = Path(args.suite)
+    files = sorted(suite.rglob("*.yml")) + sorted(suite.rglob("*.yaml"))
+    if not files:
+        print(f"没有用例：{suite}", file=sys.stderr)
+        return EXIT_TOOL_ERROR
+
+    bad = 0
+    rows = []
+    for case_file in files:
+        text = case_file.read_text(encoding="utf-8")
+        try:
+            data = parse_all(text)[0].data
+        except Exception as e:                        # noqa: BLE001
+            print(f"用例无法解析 {case_file}: {e}", file=sys.stderr)
+            bad += 1
+            continue
+        case_id = str(data.get("id") or case_file.stem)
+        rule = str(data.get("rule") or "")
+        want_exit = int(data.get("expect_exit") or 0)
+        want_reason = str(data.get("expect_reason") or "")
+        want_findings = data.get("expect_findings") or []
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            for rel, content in (data.get("files") or {}).items():
+                target = root / str(rel)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(str(content), encoding="utf-8")
+            results = run_rules(args.rules, root, args.platform, False, True)
+            results = [r for r in results if r.rule_id == rule] if rule else results
+            verdict, code, reason = aggregate_verdicts([r.verdict for r in results])
+            got = sorted((f.path, f.line) for r in results for f in r.findings)
+            want = sorted((str(f["path"]), int(f.get("line") or 0)) for f in want_findings)
+
+        ok = (code == want_exit and reason == want_reason and got == want)
+        rows.append((case_id, rule, ok, code, reason, got, want))
+        if not ok:
+            bad += 1
+
+    for case_id, rule, ok, code, reason, got, want in rows:
+        mark = "ok  " if ok else "FAIL"
+        print(f"{mark} {case_id:<22} {rule:<18} exit={code} reason={reason}")
+        if not ok:
+            print(f"     期望 exit/reason: 见用例；findings 期望 {want}")
+            print(f"     实得 findings: {got}")
+    print(f"== conformance | {len(rows)} 例 | 失败 {bad}")
+    return EXIT_OK if not bad else EXIT_BLOCKING
 
 
 def _cmd_map(args) -> int:
@@ -603,6 +661,12 @@ def main(argv: list[str] | None = None) -> int:
                     help="零命中下支撑「发生率<1%%」所需曝光数（rule of three: 3/p0）")
     ex.add_argument("--min-hits", dest="min_hits", type=int, default=3)
 
+    cf = sub.add_parser("conformance", allow_abbrev=False,
+                        help="跑一致性用例（数据文件，期望值手写）")
+    cf.add_argument("--suite", required=True, type=Path)
+    cf.add_argument("--rules", required=True, type=Path)
+    cf.add_argument("--platform", default="nt", choices=["nt", "posix"])
+
     mp = sub.add_parser("map", allow_abbrev=False, help="校验规则与参照的映射/可比性/阈值一致性")
     mp.add_argument("--map", default="evidence/reference-map.yml", type=Path)
     mp.add_argument("--rules", default="rules", type=Path)
@@ -632,6 +696,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.cmd == "exposure":
             return _cmd_exposure(args)
+
+        if args.cmd == "conformance":
+            return _cmd_conformance(args)
 
         if args.cmd == "map":
             return _cmd_map(args)

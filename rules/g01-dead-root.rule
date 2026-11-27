@@ -7,10 +7,11 @@
 #   - 负向后顾排除 https:// 里的 s:/
 #   - 文档类命中降级为 warn（与 g01 的 report-only 同策略）
 #   - URL / 转义伪影 / 行内 allow / 归档目录 四类豁免
+#   - conformance/** 与 selftest/** 一样排除：那里的「坏样本」是数据，不是违规
 
 rule g01.dead-root
 code    F-DEAD-ROOT
-scope   repo "**/*" exclude ["**/node_modules/**", "**/.venv*/**", "**/__pycache__/**", "**/.pytest_cache/**", "**/dist/**", "**/build/**", "**/*.egg-info/**", "**/audit-fragments/**", "docs/md/**", "selftest/**", "tools/gate/**"]
+scope   repo "**/*" exclude ["**/node_modules/**", "**/.venv*/**", "**/__pycache__/**", "**/.pytest_cache/**", "**/dist/**", "**/build/**", "**/*.egg-info/**", "**/audit-fragments/**", "docs/md/**", "selftest/**", "conformance/**", "tools/gate/**"]
 select  each file
 extract text-lines(comments)
 where   matches(line, /(?<![A-Za-z0-9_])[A-Za-z]:[\\\/]+[A-Za-z0-9_.~]/) and is-dead(line)

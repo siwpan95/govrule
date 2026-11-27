@@ -1792,3 +1792,36 @@ class TestVoidNeverDiverges(unittest.TestCase):
         rec = compare([], 0, set(), Path("."), "d")   # 不传 candidate_code
         self.assertEqual(rec.candidate["exit"], -1)   # 0 会被读成「通过」
         self.assertEqual(rec.note, "candidate_exit_unknown")
+
+
+class TestConformanceRunner(unittest.TestCase):
+    """一致性用例是数据：期望写在文件里，不调用被测函数。"""
+
+    def _run(self, suite: Path, rules: Path) -> int:
+        import sys as _s
+        from govrule.cli import main
+        old = _s.argv
+        _s.argv = ["govrule", "conformance", "--suite", str(suite), "--rules", str(rules)]
+        try:
+            import io as _io
+            from contextlib import redirect_stdout
+            with redirect_stdout(_io.StringIO()):
+                return main()
+        finally:
+            _s.argv = old
+
+    def test_suite_passes_on_own_rules(self):
+        root = Path(__file__).resolve().parent.parent
+        self.assertEqual(self._run(root / "conformance", root / "rules"), 0)
+
+    def test_wrong_expectation_fails(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        suite = root / "c"
+        suite.mkdir()
+        (suite / "bad.yml").write_text(
+            "id: bad\nrule: g01.dead-root\nexpect_exit: 1\nexpect_reason: blocking\n"
+            "expect_findings: []\nfiles:\n  a.md: |\n    x\n", encoding="utf-8")
+        rp = Path(__file__).resolve().parent.parent / "rules"
+        self.assertNotEqual(self._run(suite, rp), 0)   # 用例期望错 → 必须红

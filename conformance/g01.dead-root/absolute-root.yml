@@ -1,0 +1,10 @@
+id: absolute-root
+rule: g01.dead-root
+expect_exit: 1
+expect_reason: blocking
+expect_findings:
+  - path: src/a.py
+    line: 1
+files:
+  src/a.py: |
+    ROOT = "Z:/nowhere/demo"

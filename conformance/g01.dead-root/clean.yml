@@ -1,0 +1,11 @@
+# 一致型用例：同一批 fixture 分别喂给 DSL 与参照实现。
+# 期望写在这里（手写），不调用任何被测函数——否则就是循环论证。
+id: clean
+rule: g01.dead-root
+expect_exit: 0
+expect_reason: ok
+expect_findings: []
+files:
+  README.md: |
+    # 说明
+    本仓用相对路径：`src/main.py`，不写盘符。
