@@ -2429,3 +2429,70 @@ class TestMetricIdentities(unittest.TestCase):
             d = _json.loads(buf.getvalue())
             from govrule.metrics import all_violations
             self.assertEqual(all_violations(d["metrics"]), [], argv[0])
+
+
+class TestParseMismatch(unittest.TestCase):
+    """参照自称的条数与解析出的条数不一致 → 作废。
+
+    这是最危险的一类失败：输出格式变了、解析全落空，only_ref 静默变 0，
+    报告显示「完全对齐」。
+    """
+
+    def _run(self, root: Path, rules: Path, ref_cmd: str, ledger: Path) -> int:
+        import sys as _s
+        from contextlib import redirect_stdout
+        import io as _io
+        from govrule.cli import main
+        old = _s.argv
+        _s.argv = ["govrule", "shadow", "--rules", str(rules), "--root", str(root),
+                   "--rule", "r.x", "--ledger", str(ledger), "--reference-cmd", ref_cmd]
+        try:
+            with redirect_stdout(_io.StringIO()):
+                return main()
+        finally:
+            _s.argv = old
+
+    def _setup(self, tmp: Path) -> tuple[Path, Path]:
+        rules = tmp / "rules"
+        rules.mkdir()
+        (rules / "r.rule").write_text(
+            'rule r.x\ncode F-CREDENTIAL\nscope repo "**/*.txt"\nselect each file\n'
+            "extract text-lines()\nassert count == 0\nseverity warn\napplies platforms=[nt]\n",
+            encoding="utf-8")
+        (tmp / "a.txt").write_text("x\n", encoding="utf-8")
+        return tmp, rules
+
+    def _fake_ref(self, root: Path, reported: int, lines: list[str]) -> str:
+        import sys as _s
+        script = root / "ref.py"
+        body = [f"print('scanned 9; blocking {reported}')"]
+        body += [f"print({ln!r})" for ln in lines]
+        script.write_text(chr(10).join(body) + chr(10), encoding="utf-8")
+        return f'"{_s.executable}" "{script}"'
+
+    def test_mismatch_voids_record(self):
+        import json
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root, rules = self._setup(Path(tmp.name))
+        led = root / "l.jsonl"
+        cmd = self._fake_ref(root, 5, ["BLOCK a.py:1: x", "BLOCK b.py:2: y"])  # 自称 5 实给 2
+        self._run(root, rules, cmd, led)
+        rec = json.loads(led.read_text(encoding="utf-8").strip().splitlines()[-1])
+        self.assertFalse(rec["control_ok"])
+        self.assertEqual(rec["void_reason"], "parse_mismatch")
+        self.assertEqual((rec["only_ref"], rec["only_dsl"]), (0, 0))
+
+    def test_consistent_counts_stay_valid(self):
+        import json
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root, rules = self._setup(Path(tmp.name))
+        led = root / "l.jsonl"
+        cmd = self._fake_ref(root, 2, ["BLOCK a.py:1: x", "BLOCK b.py:2: y"])
+        self._run(root, rules, cmd, led)
+        rec = json.loads(led.read_text(encoding="utf-8").strip().splitlines()[-1])
+        self.assertTrue(rec["control_ok"], rec.get("note"))
+        self.assertEqual(rec["only_ref"], 2)
+
+

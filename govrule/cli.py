@@ -1086,10 +1086,19 @@ def main(argv: list[str] | None = None) -> int:
             import re as _re
             rx = _re.compile(args.reference_regex)
             ref = set()
+            matched_lines = 0
             for line in out.splitlines():
                 m = rx.match(line)
                 if m:
+                    matched_lines += 1
                     ref.add((m.group(1).replace("\\", "/"), int(m.group(2))))
+            # 格式漂移自检：参照自己会打印 "blocking N"。解析出的条数与它对不上，
+            # 说明输出格式变了（加一列、换分隔符），而 only_ref 会静默变成 0 ——
+            # 那是最危险的情形：看起来「完全对齐」。
+            import re as _re2
+            m_rep = _re2.search(r"blocking (\d+)", out)
+            reported = int(m_rep.group(1)) if m_rep else -1
+            parse_mismatch = reported > 0 and matched_lines != reported
             # 与 run 共用 aggregate()：同一个模块里两套合成规则，
             # 会让 ledger 记的 cand_exit 与用户看到的退出码不一致（实测 PASS+SKIP：0 vs 3）。
             cand_code = aggregate(results)[1] if results else EXIT_INCOMPLETE
@@ -1099,6 +1108,13 @@ def main(argv: list[str] | None = None) -> int:
             # 单规则摘要：用于判断「这条证据是否还对应当前这版规则」
             if args.rule:
                 rec.rule_digest = shadow_mod.rule_digest(args.rules, rule_arg)
+            if parse_mismatch:
+                rec.control_ok = False
+                rec.void_reason = "parse_mismatch"
+                rec.only_dsl = rec.only_ref = rec.agree = 0
+                rec.diverged = False
+                rec.note = (f"参照自称 blocking {reported} 条，实际解析出 {matched_lines} 条："
+                            "输出格式可能已变，本次不作数")
             if truncated:
                 rec.control_ok = False
                 rec.void_reason = "truncated"
