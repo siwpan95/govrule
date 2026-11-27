@@ -1287,3 +1287,22 @@ class TestExperimentalRules(unittest.TestCase):
         self._rules(root, "experimental")
         (root / "a.txt").write_text("zzz\n", encoding="utf-8")
         self.assertEqual(len(run_rules(root, root, "nt", False, True)), 1)
+
+
+class TestExposure(unittest.TestCase):
+    """零命中要有分母：examined 是「看过多少条」，matched 是「命中多少条」。"""
+
+    def test_examined_counts_extracted_items(self):
+        from govrule.cli import run_rules
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "r.rule").write_text("\n".join([
+            "rule r.cnt", "code F-CREDENTIAL", 'scope repo "**/*.txt"', "select each file",
+            "extract text-lines()", "where matches(line, /zzz/)", "assert count == 0",
+            "severity warn", "applies platforms=[nt]", "",
+        ]), encoding="utf-8")
+        (root / "a.txt").write_text("zzz\nother\n", encoding="utf-8")
+        res = run_rules(root, root, "nt")[0]
+        self.assertEqual(res.extracted, 2)   # 两行都看过
+        self.assertEqual(res.matched, 1)     # 只有一行命中

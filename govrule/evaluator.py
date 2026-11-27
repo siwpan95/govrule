@@ -33,9 +33,15 @@ class RuleResult:
     exempted: Counter = field(default_factory=Counter)         # 分类计数：豁免必须可见
     note: str = ""
     matched: int = 0
+    #: 抽取出的候选条目数（**曝光量**）。命中数没有分母就没有意义：
+    #: 「零命中」在本仓 = 0 次曝光，在跑过 10 万条之后才是「零命中」。
+    extracted: int = 0
 
     def summary(self) -> str:
         parts = [f"{self.rule_id}: scanned {self.scanned}", f"blocking {len(self.findings)}"]
+        # 曝光量：零命中要有分母才有意义。即使是 0 也要打出来——
+        # 「0 次曝光」和「10 万次曝光零命中」是两件事。
+        parts.append(f"examined {self.extracted}")
         if self.warned:
             parts.append(f"warn {len(self.warned)}")
         if self.exempted:
@@ -85,20 +91,22 @@ def evaluate(rule: Rule, repo: Repo, platform: str = "nt", allow_exec: bool = Fa
             exempted[ex.name] += 1
 
     count = len(blocking)
+    extracted = len(items)
 
     if scanned == 0:
         return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0,
                           note="scope 命中 0 个可读文件；判不了不等于没违规",
-                          matched=count, exempted=exempted)
+                          matched=count, exempted=exempted, extracted=extracted)
 
     if _satisfied(rule.assertion, count):
         return RuleResult(rule.rule_id, Verdict.PASS, scanned, matched=count,
                           warned=[_finding(rule, it, "warning") for it in warned],
-                          exempted=exempted)
+                          exempted=exempted, extracted=extracted)
 
     # 判定集合必须完整：显示截断是渲染层的事，不是判定层的事。
     findings = [_finding(rule, it) for it in blocking]
     return RuleResult(rule.rule_id, Verdict.FAIL, scanned, findings=findings, matched=count,
+                      extracted=extracted,
                       warned=[_finding(rule, it, "warning") for it in warned],
                       exempted=exempted)
 
