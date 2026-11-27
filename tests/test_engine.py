@@ -2871,3 +2871,31 @@ class TestDigestVersion(unittest.TestCase):
         d1 = sh.rule_digest(root, "a.one")
         (root / "a.rule").write_text("rule a.one\n# 注释\ncode F-X\n", encoding="utf-8")
         self.assertEqual(sh.rule_digest(root, "a.one"), d1)
+
+
+class TestDesignDecisions(unittest.TestCase):
+    """设计决策必须可核对：每条要有状态，引用的事实要能对回代码或测试。"""
+
+    def test_doc_structure(self):
+        import re
+        root = Path(__file__).resolve().parent.parent
+        doc = (root / "docs" / "设计决策.md").read_text(encoding="utf-8")
+        # 每条决策带「状态」行
+        decisions = re.findall(r"^## \d+\.", doc, flags=re.M)
+        states = re.findall(r"^\*\*状态\*\*：", doc, flags=re.M)
+        self.assertGreaterEqual(len(decisions), 8)
+        self.assertEqual(len(decisions), len(states), "有决策缺状态行")
+
+    def test_cited_numbers_are_real(self):
+        """文档里引用的关键数字必须与实现一致（防止文档随实现漂移）。"""
+        import sys
+        root = Path(__file__).resolve().parent.parent
+        sys.path.insert(0, str(root))
+        from govrule.shadow import RULE_DIGEST_VERSION
+        from govrule.stats import cp_interval
+        doc = (root / "docs" / "设计决策.md").read_text(encoding="utf-8")
+        self.assertIn("digest_version", doc)
+        self.assertIn(f"（当前 {RULE_DIGEST_VERSION}）", doc)
+        self.assertAlmostEqual(cp_interval(0, 7)[1], 0.348, places=3)
+        self.assertIn("34.8%", doc)
+        self.assertIn("9.8%", doc)
