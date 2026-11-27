@@ -943,3 +943,29 @@ class TestPathExists(unittest.TestCase):
 
     def test_relative_path_is_unknown(self):
         self.assertIs(evaluate(self._rule("docs"), Repo(Path("."))).verdict, Verdict.UNKNOWN)
+
+
+class TestDecodingAndPathTriState(unittest.TestCase):
+    def test_bom_is_stripped_on_read(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "f.md").write_bytes(b"\xef\xbb\xbfhello\n")
+        self.assertEqual(Repo(root).read("f.md"), "hello\n")
+
+    def test_non_utf8_returns_none_not_mojibake(self):
+        """errors="replace" 会让两份 GBK 文本解成同样的乱码 → 假 PASS。"""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "gbk.md").write_bytes("中文".encode("gbk"))
+        self.assertIsNone(Repo(root).read("gbk.md"))
+
+    def test_relative_path_is_unknown_not_fail(self):
+        """三态：不存在是 FAIL；判不了（相对路径/无权限）是 UNKNOWN。"""
+        src = "\n".join([
+            "rule t", "code F-PATH-MISSING", 'scope repo "x"', "select each file",
+            'assert path_exists("docs")', "severity blocking", "applies platforms=[nt]", "",
+        ])
+        rule = parse(src, "t")[0]
+        self.assertIs(evaluate(rule, Repo(Path("."))).verdict, Verdict.UNKNOWN)

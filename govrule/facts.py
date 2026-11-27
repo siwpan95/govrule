@@ -98,7 +98,13 @@ class Repo:
             return None
         if b"\x00" in raw[:BINARY_SNIFF]:
             return None
-        return raw.decode("utf-8", errors="replace")
+        try:
+            # utf-8-sig：剥 BOM；严格解码：失败返回 None。
+            # 绝不用 errors="replace" —— 两份都以 GBK 编码的文本会解成同样的乱码，
+            # 于是「内容一致」被误判为真（假 PASS），比读不出来危险得多。
+            return raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            return None
 
     def read_bytes(self, rel: str) -> bytes | None:
         """按字节读：编码声明（PEP 263）只有把 bytes 喂给 ast.parse 才生效。

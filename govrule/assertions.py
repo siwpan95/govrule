@@ -310,6 +310,9 @@ def _yaml_ok(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
     for rel in files:
         text = repo.read(rel)
         if text is None:
+            findings.append(Diagnostic("F-YAML-BAD", rel, 1, 1,
+                                       "文件无法按 UTF-8 解码（或为二进制）",
+                                       expected="UTF-8 文本", found="解码失败"))
             continue
         try:
             parse_all(text)
@@ -578,8 +581,17 @@ def _path_exists(rule: Rule, repo: Repo) -> RuleResult:
     if not p.is_absolute():
         return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0,
                           note=f"{raw} 不是绝对路径；仓内事实请用 files()")
-    if p.exists():
+    import os as _os
+    try:
+        _os.stat(p)
         return RuleResult(rule.rule_id, Verdict.PASS, 1, matched=1)
-    return RuleResult(rule.rule_id, Verdict.FAIL, 1,
-                      findings=[Diagnostic("F-PATH-MISSING", raw, 1, 1,
-                                           "声明的机器路径不存在", expected="目录或文件存在", found=raw)])
+    except FileNotFoundError:
+        return RuleResult(rule.rule_id, Verdict.FAIL, 1,
+                          findings=[Diagnostic("F-PATH-MISSING", raw, 1, 1,
+                                               "声明的机器路径不存在",
+                                               expected="目录或文件存在", found=raw)])
+    except (PermissionError, OSError, ValueError) as e:
+        # 官方文档明说 Path.exists() 的 False 混了「不存在/不可访问/非法名」三种情况，
+        # 判据要能分开：不存在是缺陷，读不了是判不了。
+        return RuleResult(rule.rule_id, Verdict.UNKNOWN, 1,
+                          note=f"{raw} 无法判定：{type(e).__name__}")
