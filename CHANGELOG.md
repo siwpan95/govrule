@@ -1,5 +1,26 @@
 # CHANGELOG
 
+## 0.37.0 —— 2026-11-27
+
+### 上一轮只堵了一半：作废记录仍在声称分歧
+0.36 把参照的 `EXIT_ENV=3` 纳入作废，但 `compare()` 里还有一句没受约束：
+
+```python
+diverged = bool(only_dsl or only_ref) or (control_ok and candidate_code != ref_code)
+```
+
+前半句**不看 `control_ok`**。于是参照因环境失败、零输出时，DSL 侧任何发现都会被记成
+`only_dsl`——作废记录照样制造「分歧」，并可能计入未解释漏报。
+
+现在作废时 `only_dsl/only_ref/agree` 一律清零，`diverged` 也强制 false：
+没跑成的比对没有差集可言。
+
+### 候选侧默认值也是坑
+`candidate_code: int = 0` 让「没传」变成「通过」。改为 `None`，落库记 **-1** 并在 `note`
+写 `candidate_exit_unknown`——「不知道」与「通过」必须能分开。
+
+153 测试（新增：作废不产生分歧、未知退出码不为 0）。
+
 ## 0.36.0 —— 2026-11-27
 
 ### 参照实现把 3 定义成「环境跑不了」，我们却当成有效比对

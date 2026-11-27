@@ -84,7 +84,8 @@ def run_reference(cmd: str, root: Path, timeout: int = 300) -> tuple[int, str]:
 
 
 def compare(candidate: list[RuleResult], ref_code: int, ref_lines: set[tuple[str, int]],
-            root: Path | None = None, digest: str = "", candidate_code: int = 0,
+            root: Path | None = None, digest: str = "",
+            candidate_code: int | None = None,
             rule: str = "") -> ShadowRecord:
     # 只比 (path, line)：参照侧没有稳定 code（g01 的 74 个 kind 是自由字面量），
     # 比 code 会把「同一问题换了个词」当成新问题。
@@ -98,6 +99,13 @@ def compare(candidate: list[RuleResult], ref_code: int, ref_lines: set[tuple[str
     # 参照实现跑不起来（ENV / 超时 / 未安装）时，分歧数没有意义
     # 2 = 参照侧用法错误（参数不对/依赖缺失），124/125 = 超时/起不来。
     # 这三种都不代表「参照跑完且没有发现问题」，一律作废。
+    # 候选侧没给退出码时记 -1，不要默认 0：0 读起来是「通过」，
+    # 而「不知道」和「通过」在比对里必须分开（0.36 之前默认值就是这么吞掉未知的）。
+    if candidate_code is None:
+        candidate_code = -1
+        unknown_cand = True
+    else:
+        unknown_cand = False
     control_ok = ref_code not in VOID_CODES
     void_reason = VOID_CODES.get(ref_code, "")
     return ShadowRecord(
@@ -106,11 +114,14 @@ def compare(candidate: list[RuleResult], ref_code: int, ref_lines: set[tuple[str
         rules_digest=digest,
         candidate={"exit": candidate_code, "findings": len(cur)},
         control={"exit": ref_code, "findings": len(ref)},
-        only_dsl=len(only_dsl),
-        only_ref=len(only_ref),
-        agree=len(cur & ref),
-        diverged=bool(only_dsl or only_ref) or (control_ok and candidate_code != ref_code),
-        note="",
+        # 作废记录里的集合差没有意义：参照根本没跑，它「没输出」不等于「没发现」。
+        # 早先 only_dsl/only_ref 不受 control_ok 约束，于是参照 ENV 失败 + 我方有发现
+        # 会被记成分歧——凭空造出的漏报。作废时一律清零，只留 void_reason。
+        only_dsl=len(only_dsl) if control_ok else 0,
+        only_ref=len(only_ref) if control_ok else 0,
+        agree=len(cur & ref) if control_ok else 0,
+        diverged=control_ok and (bool(only_dsl or only_ref) or candidate_code != ref_code),
+        note="candidate_exit_unknown" if unknown_cand else "",
         rule=rule,
         void_reason=void_reason,
         control_ok=control_ok,

@@ -1768,3 +1768,27 @@ class TestReferenceEnvCode(unittest.TestCase):
         """旧记录没有 control_ok，按退出码反推时也必须认 3。"""
         from govrule.shadow import VOID_CODES
         self.assertIn(3, VOID_CODES)          # cli 的归一化直接用这张表
+
+
+class TestVoidNeverDiverges(unittest.TestCase):
+    """作废记录不能声称分歧：参照没跑，「没输出」不等于「没发现」。"""
+
+    def _fail_result(self):
+        from govrule.diagnostics import Diagnostic
+        from govrule.evaluator import RuleResult
+        from govrule.values import Verdict
+        return [RuleResult("r", Verdict.FAIL, 1,
+                           findings=[Diagnostic("F-DEAD-ROOT", "a.md", 3, 1, "x")])]
+
+    def test_void_record_zeroes_set_difference(self):
+        from govrule.shadow import compare
+        rec = compare(self._fail_result(), 3, set(), Path("."), "d", 1, "r")
+        self.assertFalse(rec.control_ok)
+        self.assertEqual((rec.only_dsl, rec.only_ref, rec.agree), (0, 0, 0))
+        self.assertFalse(rec.diverged)
+
+    def test_unknown_candidate_exit_is_not_zero(self):
+        from govrule.shadow import compare
+        rec = compare([], 0, set(), Path("."), "d")   # 不传 candidate_code
+        self.assertEqual(rec.candidate["exit"], -1)   # 0 会被读成「通过」
+        self.assertEqual(rec.note, "candidate_exit_unknown")
