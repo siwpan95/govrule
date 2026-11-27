@@ -37,6 +37,10 @@ VALID = "pass"
 SUBSTITUTIONS = {
     # 拆开写：本仓 g03 会扫源码，完整前缀会被当成真实凭证
     "${TOKEN_PREFIX}": "g" + "hp_",
+    "${TOK_GL}": "glpat-",
+    "${TOK_AWS}": "AK" + "IA",
+    "${TOK_SK}": "sk-",
+    "${TOK_GHAT}": "github" + "_pat_",
     "${DRIVE}": "C",
 }
 

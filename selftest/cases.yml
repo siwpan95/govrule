@@ -242,3 +242,50 @@ cases:
         ```
       tools/run.py: |
         print("ok")
+
+  # ---- g03 的形态矩阵：每种供应商前缀都要能独立触发 ----
+  # 依据检测器验证调研：正例是硬门槛（gitleaks 缺 TP 直接 Fatal），
+  # 反例只是惯例；「能红」要按形态逐条证明，不能只测一种前缀。
+  - id: g03-shape-glpat
+    rule: g03.credentials
+    expect: F-CREDENTIAL
+    files:
+      src/ci.py: |
+        CI_TOKEN = "${TOK_GL}ABCDEFGHIJKLMNOPQRSTUV"
+
+  - id: g03-shape-aws
+    rule: g03.credentials
+    expect: F-CREDENTIAL
+    files:
+      src/s3.py: |
+        KEY = "${TOK_AWS}LALEMEL33243OLIB"
+
+  - id: g03-shape-sk
+    rule: g03.credentials
+    expect: F-CREDENTIAL
+    files:
+      src/openai.py: |
+        CLIENT = "${TOK_SK}abcdefghijklmnopqrstuvwxyz012345"
+
+  - id: g03-shape-github-pat
+    rule: g03.credentials
+    expect: F-CREDENTIAL
+    files:
+      src/gh.py: |
+        TOKEN = "${TOK_GHAT}ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"
+
+  # 反例：文档占位符必须**不**触发（gitleaks 把 EXAMPLE 结尾直接放行）
+  - id: g03-negative-example-key
+    rule: g03.credentials
+    expect: pass
+    files:
+      docs/usage.md: |
+        export AWS_KEY="${TOK_AWS}IOSFODNN7EXAMPLE"
+
+  - id: g03-negative-env
+    rule: g03.credentials
+    expect: pass
+    files:
+      src/env.py: |
+        import os
+        KEY = os.environ["AWS_KEY"]
