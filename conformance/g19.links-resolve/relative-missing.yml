@@ -2,6 +2,9 @@ id: relative-missing
 rule: g19.links-resolve
 expect_exit: 1
 expect_reason: blocking
+# 抽取范围不同：参照 g19 判「命令目标 / npm 脚本 / 仓内路径提及」，
+# 不解析 Markdown 链接语法；我们判链接能否解析。方向相反的差异，设计如此。
+ref_expect: differ
 expect_findings:
   - path: docs/sub/b.md
     line: 1

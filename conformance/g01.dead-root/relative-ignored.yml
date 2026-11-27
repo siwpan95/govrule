@@ -8,3 +8,4 @@ expect_findings: []
 files:
   src/a.py: |
     DATA = "./data/not-there.txt"
+ref_expect: agree

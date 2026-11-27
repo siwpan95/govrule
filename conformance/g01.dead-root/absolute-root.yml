@@ -8,3 +8,4 @@ expect_findings:
 files:
   src/a.py: |
     ROOT = "${DRIVE}:/nowhere/demo"
+ref_expect: agree

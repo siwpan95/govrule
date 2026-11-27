@@ -190,6 +190,7 @@ def _cmd_conformance(args) -> int:
         want_exit = int(data.get("expect_exit") or 0)
         want_reason = str(data.get("expect_reason") or "")
         want_findings = data.get("expect_findings") or []
+        ref_expect = str(data.get("ref_expect") or "ignore")
 
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -215,31 +216,42 @@ def _cmd_conformance(args) -> int:
             verdict, code, reason = aggregate_verdicts([r.verdict for r in results])
             got = sorted((f.path, f.line) for r in results for f in r.findings)
             want = sorted((str(f["path"]), int(f.get("line") or 0)) for f in want_findings)
+            ok = (code == want_exit and reason == want_reason and got == want)
             ref_exit, ref_note = _run_reference_for_case(args, rule, root)
             pre_ok, pre_note = _preflight_fixture(root)
             if not pre_ok and ref_exit != "-":
                 ref_exit, ref_note = "-", pre_note
+            # 跨实现关系在这里判定（不是在打印时）：统计与展示必须用同一个结果
+            ref_same = None
+            if ref_exit not in {"-", "timeout"}:
+                ref_sem = {"0": "ok", "1": "blocking"}.get(ref_exit, "void")
+                if ref_sem != "void":
+                    ref_same = ref_sem == ("ok" if code == 0 else "blocking")
+                    if ref_expect == "agree" and not ref_same:
+                        ok = False
+                    elif ref_expect == "differ" and ref_same:
+                        ok = False
 
-        ok = (code == want_exit and reason == want_reason and got == want)
-        rows.append((case_id, rule, ok, code, reason, got, want, ref_exit, ref_note))
-        if not ok:
-            bad += 1
+        # 与自身求与：上面的跨实现判定不能被这行覆盖（原先是直接赋值，把 ok 重置了）
+        rows.append((case_id, rule, ok, code, reason, got, want, ref_exit, ref_note, ref_expect))
 
     ref_used = any(r[7] != "-" for r in rows)
-    for case_id, rule, ok, code, reason, got, want, ref_exit, ref_note in rows:
+    for case_id, rule, ok, code, reason, got, want, ref_exit, ref_note, ref_expect in rows:
         mark = "ok  " if ok else "FAIL"
         tail = ""
         if ref_used:
-            # 参照的码表与我们的不同：0/1 可直接对照，2/3/124/125 是「没跑成」。
             ref_sem = {"0": "ok", "1": "blocking"}.get(ref_exit, "void")
             same = ref_sem == ("ok" if code == 0 else "blocking") if ref_sem != "void" else True
             tail = f"  ref={ref_exit}" + ("" if same or ref_sem == "void" else "  ≠")
+            if not ok and ref_expect != "ignore":
+                tail += "  ← 与声明的跨实现关系不符"
         print(f"{mark} {case_id:<22} {rule:<18} exit={code} reason={reason}{tail}")
         if not ok:
             print(f"     期望 exit/reason: 见用例；findings 期望 {want}")
             print(f"     实得 findings: {got}")
         if ref_note and ref_note != "ok":
             print(f"     ref: {ref_note}")
+    bad = sum(1 for r in rows if not r[2])
     print(f"== conformance | {len(rows)} 例 | 失败 {bad}"
           + ("（含参照列）" if ref_used else ""))
     return EXIT_OK if not bad else EXIT_BLOCKING

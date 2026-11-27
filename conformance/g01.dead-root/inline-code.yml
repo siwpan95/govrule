@@ -7,3 +7,4 @@ expect_findings: []
 files:
   README.md: |
     用法：把 `<盘符>:/path` 换成相对路径。
+ref_expect: agree

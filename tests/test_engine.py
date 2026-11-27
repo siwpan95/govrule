@@ -1888,3 +1888,46 @@ class TestFixturePreflight(unittest.TestCase):
         subprocess.run(["git", "add", "-A"], cwd=str(root), capture_output=True)
         ok, note = _preflight_fixture(root)
         self.assertTrue(ok, note)
+
+
+class TestRefExpect(unittest.TestCase):
+    """声明的跨实现关系必须自证：声明「应一致」却不一致 → 红。"""
+
+    def _run(self, suite: Path, rules: Path, ref: str) -> int:
+        import sys as _s
+        from contextlib import redirect_stdout
+        import io as _io
+        from govrule.cli import main
+        old = _s.argv
+        _s.argv = ["govrule", "conformance", "--suite", str(suite), "--rules", str(rules),
+                   "--ref-cmd", ref]
+        try:
+            with redirect_stdout(_io.StringIO()):
+                return main()
+        finally:
+            _s.argv = old
+
+    def _suite(self, tmp: Path, ref_expect: str) -> Path:
+        suite = tmp / "c"
+        suite.mkdir()
+        (suite / "case.yml").write_text(
+            "id: c\nrule: g01.dead-root\nexpect_exit: 0\nexpect_reason: ok\n"
+            "expect_findings: []\nref_expect: " + ref_expect + "\n"
+            "files:\n  a.md: |\n    x\n", encoding="utf-8")
+        return suite
+
+    def test_declared_agree_but_reference_differs_fails(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        suite = self._suite(root, "agree")
+        rules = Path(__file__).resolve().parent.parent / "rules"
+        self.assertNotEqual(self._run(suite, rules, "exit 1"), 0)
+
+    def test_declared_differ_accepts_difference(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        suite = self._suite(root, "differ")
+        rules = Path(__file__).resolve().parent.parent / "rules"
+        self.assertEqual(self._run(suite, rules, "exit 1"), 0)

@@ -9,3 +9,4 @@ files:
     # A
   docs/sub/b.md: |
     见 [A](./a.md)。
+ref_expect: agree

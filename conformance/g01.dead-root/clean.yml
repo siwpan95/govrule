@@ -9,3 +9,4 @@ files:
   README.md: |
     # 说明
     本仓用相对路径：`src/main.py`，不写盘符。
+ref_expect: agree

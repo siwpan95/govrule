@@ -9,3 +9,4 @@ files:
     ```text
     ${DRIVE}:/nowhere/example
     ```
+ref_expect: agree

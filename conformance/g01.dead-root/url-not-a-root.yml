@@ -7,3 +7,4 @@ expect_findings: []
 files:
   docs/link.md: |
     见 https://example.com/c:/tmp/foo 与 https://x.dev/d:/bar
+ref_expect: agree

@@ -10,3 +10,4 @@ expect_findings:
 files:
   src/b.py: |
     P = "${DRIVE}:\nowhere\data"
+ref_expect: agree

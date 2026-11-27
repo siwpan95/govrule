@@ -63,6 +63,11 @@ rules:
       有意义的比对只在合并口径下成立，见下面的组合条目。
 
   g19.links-resolve,g19.command-targets:
+    ref_note_scope: >-
+      抽取范围不同（实测用例 relative-missing）：参照 g19 判「围栏块里的命令目标」
+      「npm 脚本」「仓内路径提及（tools/… docs/…）」，**不解析 Markdown 链接语法**；
+      我们判链接能否解析。所以「链接断了参照不报」属设计差异，不是参照漏判。
+
     ref: g19_docs_refs
     comparable: partial
     covers: [links, command-target]
