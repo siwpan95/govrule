@@ -2321,10 +2321,14 @@ class TestLedgerJsonSelfDescribing(unittest.TestCase):
     def test_every_metric_has_definition(self):
         d = self._run_json()
         self.assertIn("metrics", d)
+        self.assertIn("definition_version", d)
         for name, m in d["metrics"].items():
             self.assertIn("value", m, name)
             self.assertIn("definition", m, name)
+            self.assertIn("label", m, name)
             self.assertGreater(len(m["definition"]), 6, f"{name} 的定义太短")
+            # label 是给人看的短名，definition 是身份；两者不得相同（否则又回到混用）
+            self.assertNotEqual(m["label"], m["definition"], name)
 
     def test_counts_are_consistent(self):
         d = self._run_json()["metrics"]
