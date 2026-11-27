@@ -289,3 +289,40 @@ cases:
       src/env.py: |
         import os
         KEY = os.environ["AWS_KEY"]
+
+  # ---- g03 的上下文维度：这些是**已知边界**，不是通过 ----
+  # 判据只在单行原文上匹配前缀，下列四种形态检不出。写下来是为了让边界可见，
+  # 而不是让它藏在「没有用例」里（没有用例 = 假装不存在）。
+  # 注释里也要抓：这一步实测**能**检出（与 gitleaks 一致），所以它是正例不是边界。
+  - id: g03-in-comment
+    rule: g03.credentials
+    expect: F-CREDENTIAL
+    files:
+      src/a.py: |
+        # 迁移脚本用过的临时串：${TOKEN_PREFIX}ABCDEFGHIJKLMNOPQRSTUVWXYZ012345
+
+  - id: gap-g03-concatenated
+    rule: g03.credentials
+    known_gap: true
+    expect: pass
+    files:
+      src/b.py: |
+        PREFIX = "${TOKEN_PREFIX}"
+        TOKEN = PREFIX + "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"
+
+  - id: gap-g03-multiline
+    rule: g03.credentials
+    known_gap: true
+    expect: pass
+    files:
+      src/c.py: |
+        TOKEN = ("${TOKEN_PREFIX}"
+                 "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345")
+
+  - id: gap-g03-base64
+    rule: g03.credentials
+    known_gap: true
+    expect: pass
+    files:
+      src/d.py: |
+        BLOB = "Z2hwX0FCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaMDEyMzQ1"

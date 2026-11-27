@@ -1210,3 +1210,26 @@ class TestFixtureEvidence(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.assertEqual(self._run(Path(tmp.name), firing_rule="g03.credentials"), 0)
+
+
+class TestKnownGap(unittest.TestCase):
+    """已知边界要显式记录，不能靠「没有用例」假装不存在。"""
+
+    def test_gap_case_is_counted_separately(self):
+        from govrule.selftest import Case, run_case
+        from pathlib import Path
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        rd = root / "rules"
+        rd.mkdir()
+        (rd / "r.rule").write_text("\n".join([
+            "rule r.one", "code F-CREDENTIAL", 'scope repo "**/*"', "select each file",
+            "extract text-lines()", "where matches(line, /NEVER_MATCH_THIS/)",
+            "assert count == 0", "severity blocking", "applies platforms=[nt]", "",
+        ]), encoding="utf-8")
+        case = Case(case_id="g", rule="r.one", expect="pass", files={"a.txt": "x\n"},
+                    rules_dir="rules", known_gap=True)
+        res = run_case(case, root)
+        self.assertTrue(res.ok)          # 边界样例本就该通过（不检出）
+        self.assertTrue(case.known_gap)  # 但它要能被单独统计

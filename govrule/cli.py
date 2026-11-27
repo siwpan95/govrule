@@ -434,8 +434,9 @@ def _cmd_selftest(args) -> int:
         print(f"{flag} {r.case.case_id:<28} {r.case.rule:<26} {cat:<15} {r.detail}")
     bad = [r for r in results if not r.ok]
     valid = sum(1 for c in manifest.cases if c.is_valid_case)
+    known = [c for c in manifest.cases if c.known_gap]
     print(f"== selftest | {len(results)} 例（invalid {len(results) - valid} / valid {valid}）"
-          f" | 覆盖缺口 {len(gaps)} | 失败 {len(bad)}")
+          f" | 覆盖缺口 {len(gaps)} | 已知边界 {len(known)} | 失败 {len(bad)}")
     # 自测失败是 harness 的配置问题，不是被检仓的违规 → 2，与 run 的 1 区分
     return EXIT_OK if not bad and not gaps else EXIT_USAGE
 

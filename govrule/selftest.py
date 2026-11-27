@@ -54,6 +54,9 @@ class Case:
     rules_dir: str = "rules"
     platform: str = "nt"
     line: int = 0
+    #: 已知边界：这条样例期望**不**被检出，用来把判据的边界写下来。
+    #: 它不是「通过」，也不该被当成通过——单独统计、单独列。
+    known_gap: bool = False
 
     @property
     def is_valid_case(self) -> bool:
@@ -109,6 +112,7 @@ def load_manifest(path: Path) -> Manifest:
             rules_dir=str(item.get("rules_dir") or "rules"),
             platform=str(item.get("platform") or "nt"),
             line=int(item.get("line") or 0),
+            known_gap=bool(item.get("known_gap")),
         ))
     return Manifest(cases, skips)
 
