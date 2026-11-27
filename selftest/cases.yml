@@ -10,20 +10,23 @@ skip_rules:
       等于把 %TEMP% 当发布区（实测报出 3 万条）。该判据的证据在真实发布区上：
       78 个工作树全覆盖，与公共核数字一致。
 
+# 夹具里的坏串用占位符（${DRIVE} / ${TOKEN_PREFIX}），写出临时文件时才展开：
+# 否则本仓自己的 g01/g03 会把夹具当违规（实测过：假凭证与假盘符都被命中）。
+
 cases:
   - id: g01-dead-root
     rule: g01.dead-root
     expect: F-DEAD-ROOT
     files:
       src/app.py: |
-        CACHE = "C:/definitely-missing-dir-xyz/cache"
+        CACHE = "${DRIVE}:/definitely-missing-dir-xyz/cache"
 
   - id: g03-credential
     rule: g03.credentials
     expect: F-CREDENTIAL
     files:
       src/net.py: |
-        TOKEN = "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+        TOKEN = "${TOKEN_PREFIX}ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
   - id: g05-big-file
     rule: g05.big-file

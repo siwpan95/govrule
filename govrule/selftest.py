@@ -31,6 +31,15 @@ from .yamlite import YamlError, parse_all
 
 VALID = "pass"
 
+#: 样例里的「坏东西」不写字面量：否则本仓自己的 g01/g03 会把夹具当违规扫出来
+#: （实测：假凭证被 provider-token 命中、假盘符被 windows 命中）。
+#: 占位符在写出临时文件时才展开，仓库里永远不存在真实形态的坏串。
+SUBSTITUTIONS = {
+    # 拆开写：本仓 g03 会扫源码，完整前缀会被当成真实凭证
+    "${TOKEN_PREFIX}": "g" + "hp_",
+    "${DRIVE}": "C",
+}
+
 
 @dataclass
 class Case:
@@ -134,7 +143,10 @@ def run_case(case: Case, rules_root: Path) -> CaseResult:
             if isinstance(text, int):
                 p.write_bytes(b"x" * text)
             else:
-                p.write_text(str(text), encoding="utf-8")
+                body = str(text)
+                for k, v in SUBSTITUTIONS.items():
+                    body = body.replace(k, v)
+                p.write_text(body, encoding="utf-8")
         result = evaluate(target, Repo(root), case.platform)
 
     if result.scanned <= 0:
