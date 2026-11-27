@@ -68,6 +68,10 @@ class ShadowRecord:
     control_ok: bool = True
     #: 两边都没命中 = 空单元（EMPTY），只记录、不计入证据。
     empty: bool = False
+    #: 这次比对用的**判定域**：tracked（git ls-files）或 walk（文件系统遍历）。
+    #: 2026-11-27 起默认 tracked，历史记录是 walk——同一仓同一规则，两种口径数字不可比，
+    #: 所以口径必须随记录落库，否则「这个数字是什么时候的」无从判断。
+    universe: str = ""
 
     def to_json(self) -> str:
         return json.dumps(self.__dict__, ensure_ascii=False, sort_keys=True)
@@ -135,6 +139,7 @@ def compare(candidate: list[RuleResult], ref_code: int, ref_lines: set[tuple[str
         void_reason=void_reason,
         control_ok=control_ok,
         empty=(not cur and not ref),
+        universe=("tracked" if root is not None and (Path(root) / ".git").exists() else "walk"),
     )
 
 

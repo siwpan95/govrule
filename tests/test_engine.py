@@ -1995,3 +1995,17 @@ class TestMapClassClosure(unittest.TestCase):
         p4 = _class_problems("r", {**universe, "covers": ["command-target"],
                                    "missing": ["npm-script", "path-ref"]})
         self.assertEqual(p4, [])
+
+
+class TestUniverseProvenance(unittest.TestCase):
+    """判定域必须随记录落库：两种口径的数字不可比。"""
+
+    def test_record_carries_universe(self):
+        import subprocess
+        from govrule.shadow import compare
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.assertEqual(compare([], 0, set(), root, "d").universe, "walk")
+        subprocess.run(["git", "init", "-q"], cwd=str(root), capture_output=True)
+        self.assertEqual(compare([], 0, set(), root, "d").universe, "tracked")

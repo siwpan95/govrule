@@ -627,6 +627,11 @@ def _cmd_ledger(args) -> int:
         k = _reason(r)
         by_reason[k] = by_reason.get(k, 0) + 1
     valid_rate = (len(records) - len(void)) / len(records) if records else 0.0
+    from collections import Counter as _Counter
+    uni = _Counter(str(r.get("universe") or "walk") for r in records)
+    if len(uni) > 1:
+        print("   判定域混用：" + "、".join(f"{k} {v} 条" for k, v in sorted(uni.items()))
+              + "（0.46.0 起为 tracked）")
     print(f"== ledger | {len(records)} 条（空跑 {empty} / 作废 {len(void)}"
           f"{'：' + '、'.join(f'{k}={v}' for k, v in sorted(by_reason.items())) if by_reason else ''}）"
           f" | 有效率 {valid_rate:.0%}"
