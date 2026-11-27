@@ -299,9 +299,13 @@ def _python(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
     # 曝光量的单位必须与命中的单位一致：导入判据按**导入条数**算分母，
     # 否则会出现「命中率 263%」这种自相矛盾的数字（按文件算分母时实测如此）。
     examined = 0
+    skipped_binary = 0
     for rel in files:
         raw = repo.read_bytes(rel)          # 必须是 bytes：编码声明只有交给 ast 才生效
         if raw is None:
+            # 二进制嗅探跳过 ≠ 判定通过。一个 .py 里全是 NUL 字节本来就判不了，
+            # 静默 continue 会让规则在「一个文件都没看」的情况下报 pass（实测如此）。
+            skipped_binary += 1
             continue
         rep = scan(raw, rel)
         examined += len(rep.imports) if a.name != "python_ok" else len(raw.splitlines())
@@ -324,10 +328,17 @@ def _python(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
 
     blocking = [f for f in findings if f.severity == "error"]
     warned = [f for f in findings if f.severity != "error"]
-    verdict = Verdict.FAIL if blocking else Verdict.PASS
+    if blocking:
+        verdict = Verdict.FAIL
+    elif skipped_binary and not findings:
+        # 全部（或剩余的）文件都判不了：这是 unknown，不是 pass
+        verdict = Verdict.UNKNOWN
+    else:
+        verdict = Verdict.PASS
+    note = f"{skipped_binary} 个文件因二进制内容跳过判定" if skipped_binary else ""
     return RuleResult(rule.rule_id, verdict, len(files), findings=blocking,
                       warned=warned, matched=len(findings),
-                      extracted=examined or len(files))
+                      extracted=examined or len(files), note=note)
 
 
 def _yaml_ok(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:

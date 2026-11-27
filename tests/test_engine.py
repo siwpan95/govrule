@@ -2496,3 +2496,29 @@ class TestParseMismatch(unittest.TestCase):
         self.assertEqual(rec["only_ref"], 2)
 
 
+
+
+class TestBinarySkippedIsUnknown(unittest.TestCase):
+    """二进制嗅探跳过的文件不能算「判过且没问题」。"""
+
+    def test_binary_py_is_unknown_not_pass(self):
+        from govrule.cli import run_rules
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "a.py").write_bytes(bytes(range(256)) * 2)
+        rules = Path(__file__).resolve().parent.parent / "rules"
+        res = [r for r in run_rules(rules, root, "nt", False, False) if r.rule_id == "py.syntax"]
+        self.assertEqual(len(res), 1)
+        self.assertEqual(res[0].verdict.value, "unknown")
+        self.assertIn("二进制", res[0].note)
+
+    def test_clean_py_still_passes(self):
+        from govrule.cli import run_rules
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "a.py").write_text("x = 1\n", encoding="utf-8")
+        rules = Path(__file__).resolve().parent.parent / "rules"
+        res = [r for r in run_rules(rules, root, "nt", False, False) if r.rule_id == "py.syntax"]
+        self.assertEqual(res[0].verdict.value, "pass")

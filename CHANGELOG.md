@@ -1,5 +1,25 @@
 # CHANGELOG
 
+## 0.65.0 —— 2026-11-27
+
+### 扫到文件、却一个都没判，结果是 pass
+`py.syntax` 遇见二进制内容（前若干字节含 NUL）会跳过——`read_bytes` 返回 `None`，
+断言里 `continue`。于是：`scanned 1 / blocking 0 / verdict pass`，
+**看起来检查过，实际一个文件都没解析**。
+
+这是同一天里第三个「空真」：`scope 命中 0` 早就返回 unknown，
+`read_bytes` 跳过这条路径却没人管。
+
+修法：跳过计数；若没有任何 finding 且存在跳过 → `unknown` + note
+`N 个文件因二进制内容跳过判定`。
+
+### 途中还犯了个错
+第一次改把 verdict 逻辑插进了**另一个函数**（同样有 `blocking/warned/verdict` 三行），
+导致 5 个测试 `NameError: skipped_binary`。测试立刻抓住了——这也说明那段代码本身该抽公共函数，
+只是现在还没到非抽不可的时候。
+
+194 测试。
+
 ## 0.64.0 —— 2026-11-27
 
 ### 解析全落空时，报告会显示「完全对齐」
