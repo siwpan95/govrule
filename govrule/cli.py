@@ -536,10 +536,11 @@ def _cmd_selftest(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="govrule", description="治理规则 DSL（M0 子集）")
+    ap = argparse.ArgumentParser(
+        allow_abbrev=False, prog="govrule", description="治理规则 DSL（M0 子集）")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    run = sub.add_parser("run", help="跑一个仓")
+    run = sub.add_parser("run", allow_abbrev=False, help="跑一个仓")
     run.add_argument("--rules", required=True, type=Path)
     run.add_argument("--root", required=True, type=Path)
     run.add_argument("--platform", default="nt", choices=["nt", "posix"])
@@ -557,16 +558,18 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--include-experimental", action="store_true",
                      help="连 status=experimental 的规则一起跑（默认跳过）")
 
-    bw = sub.add_parser("baseline-write", help="把当下命中写成基线（纯增长会被拒绝）")
+    bw = sub.add_parser("baseline-write", allow_abbrev=False, help="把当下命中写成基线（纯增长会被拒绝）")
     bw.add_argument("--rules", required=True, type=Path)
     bw.add_argument("--root", required=True, type=Path)
     bw.add_argument("--out", required=True, type=Path)
     bw.add_argument("--reason", required=True)
     bw.add_argument("--allow-growth", action="store_true")
+    bw.add_argument("--allow-empty", action="store_true",
+                    help="允许写入空基线（默认拒绝：0 个键多半是参数写错）")
     bw.add_argument("--ci", action="store_true")
     bw.add_argument("--platform", default="nt", choices=["nt", "posix"])
 
-    sh = sub.add_parser("shadow", help="影子运行：与参照实现比对并记账（M2 切换判据）")
+    sh = sub.add_parser("shadow", allow_abbrev=False, help="影子运行：与参照实现比对并记账（M2 切换判据）")
     sh.add_argument("--rules", required=True, type=Path)
     sh.add_argument("--root", required=True, type=Path)
     sh.add_argument("--reference-cmd", required=True, help="参照实现命令（在 --root 下执行）")
@@ -577,14 +580,14 @@ def main(argv: list[str] | None = None) -> int:
     sh.add_argument("--rule", action="append", default=[], help="只比较这些规则（默认全部）")
     sh.add_argument("--note", default="", help="给这条台账记录加备注（差异类写作 class:<ID>）")
 
-    chk = sub.add_parser("check", help="静态检查（不读仓，只判规则本身）")
+    chk = sub.add_parser("check", allow_abbrev=False, help="静态检查（不读仓，只判规则本身）")
     chk.add_argument("--rules", required=True, type=Path)
     chk.add_argument("--json", action="store_true")
 
-    lst = sub.add_parser("list", help="列出规则与它们声称的判定域")
+    lst = sub.add_parser("list", allow_abbrev=False, help="列出规则与它们声称的判定域")
     lst.add_argument("--rules", required=True, type=Path)
 
-    ex = sub.add_parser("exposure", help="跨仓汇总曝光量与命中率（转正/退场判据）")
+    ex = sub.add_parser("exposure", allow_abbrev=False, help="跨仓汇总曝光量与命中率（转正/退场判据）")
     ex.add_argument("--rules", required=True, type=Path)
     ex.add_argument("--fleet", type=Path, help="发布区根目录（每个子目录一个仓）")
     ex.add_argument("--root", type=Path, help="只跑一个仓")
@@ -600,11 +603,11 @@ def main(argv: list[str] | None = None) -> int:
                     help="零命中下支撑「发生率<1%%」所需曝光数（rule of three: 3/p0）")
     ex.add_argument("--min-hits", dest="min_hits", type=int, default=3)
 
-    mp = sub.add_parser("map", help="校验规则与参照的映射/可比性/阈值一致性")
+    mp = sub.add_parser("map", allow_abbrev=False, help="校验规则与参照的映射/可比性/阈值一致性")
     mp.add_argument("--map", default="evidence/reference-map.yml", type=Path)
     mp.add_argument("--rules", default="rules", type=Path)
 
-    lg = sub.add_parser("ledger", help="影子台账的放行判据：连续 N 次无漏报")
+    lg = sub.add_parser("ledger", allow_abbrev=False, help="影子台账的放行判据：连续 N 次无漏报")
     lg.add_argument("--ledger", default="evidence/shadow-ledger.jsonl", type=Path)
     lg.add_argument("--require", type=int, default=10,
                     help="需要多少个「有实据」的仓（不是多少条记录）")
@@ -617,7 +620,7 @@ def main(argv: list[str] | None = None) -> int:
     lg.add_argument("--require-per-rule", type=int, default=1,
                     help="每条可比规则至少要有的「对齐仓」数量；无对齐时按「两边都空」的 10 倍计")
 
-    st = sub.add_parser("selftest", help="证明每条判据在坏输入下真的会红")
+    st = sub.add_parser("selftest", allow_abbrev=False, help="证明每条判据在坏输入下真的会红")
     st.add_argument("--cases", required=True, type=Path, help="用例文件（YAML）")
     st.add_argument("--rules-root", default=".", type=Path, help="规则目录的基准路径")
     st.add_argument("--require-all", action="store_true", default=True,
@@ -646,6 +649,12 @@ def main(argv: list[str] | None = None) -> int:
             results = run_rules(args.rules, args.root, args.platform, _allow_exec(args),
                             getattr(args, "include_experimental", False))
             cur = _keys(results, _granularity(args.rules))
+            if not cur and not args.allow_empty:
+                # 「写了 0 个键」几乎总是参数或路径出错（实测：--rule 被当成 --rules 的缩写，
+                # 目录变成不存在的路径，于是静默写出空基线还返回 0）。
+                print("拒绝写入：0 个键。规则目录是否为空/路径是否写错？"
+                      "（确要写空基线请加 --allow-empty）", file=sys.stderr)
+                return EXIT_USAGE
             old = bl_mod.load(args.out)
             d = bl_mod.diff(old, cur)
             if d.pure_growth and not args.allow_growth:

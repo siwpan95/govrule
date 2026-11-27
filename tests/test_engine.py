@@ -1475,3 +1475,37 @@ class TestGranularity(unittest.TestCase):
         after = _keys(run_rules(root / "rules", root, "nt"), _granularity(root / "rules"))
         self.assertEqual(before, after)      # 插一行后键不变
         self.assertIn(("r.idx", "docs/a.md", 0), before)
+
+
+class TestArgparseSafety(unittest.TestCase):
+    """参数写错必须报错：--rule 曾被当成 --rules 的缩写，静默写出空基线。"""
+
+    def _run(self, argv: list[str]) -> int:
+        import sys as _s
+        from govrule.cli import main
+        old = _s.argv
+        _s.argv = ["govrule"] + argv
+        try:
+            return main()
+        finally:
+            _s.argv = old
+
+    def test_abbrev_is_rejected(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "rules").mkdir()
+        with self.assertRaises(SystemExit) as ctx:      # argparse 走 SystemExit(2)
+            self._run(["baseline-write", "--rules", str(root / "rules"), "--root", str(root),
+                       "--out", str(root / "b.txt"), "--reason", "t", "--rule", "x.y"])
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_empty_baseline_is_refused(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "rules").mkdir()
+        rc = self._run(["baseline-write", "--rules", str(root / "rules"), "--root", str(root),
+                        "--out", str(root / "b.txt"), "--reason", "t"])
+        self.assertEqual(rc, 2)                          # 拒绝写空基线
+        self.assertFalse((root / "b.txt").exists())

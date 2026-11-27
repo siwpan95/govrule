@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## 0.29.0 —— 2026-11-27
+
+### `--rule` 被 argparse 当成了 `--rules` 的缩写
+上一轮我执行 `baseline-write ... --rule g15.index-bijection`，它成功退出、写出 0 个键。
+查下去不是「参数没校验」，而是 **argparse 的长参数缩写**：`--rule` 是 `--rules` 的合法前缀，
+于是 `--rules` 的值被设成 `g15.index-bijection`——一个不存在的目录，规则集为空，
+基线自然是空的，而退出码仍是 0。
+
+两处修改：
+- 主解析器与**每个**子解析器都关掉 `allow_abbrev`（父级设置不会继承给子解析器）；
+  现在同样的命令直接 `error: unrecognized arguments` + exit 2。
+- `baseline-write` 拒绝写入 0 个键（`--allow-empty` 才放行）：
+  空基线几乎总是参数或路径写错，不该算成功。
+
+139 测试（新增 2 个：缩写必须报错、空基线必须拒绝）。
+
 ## 0.28.0 —— 2026-11-27
 
 ### 行号不该进文件级判据的基线键
