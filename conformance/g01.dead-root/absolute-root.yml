@@ -7,4 +7,4 @@ expect_findings:
     line: 1
 files:
   src/a.py: |
-    ROOT = "Z:/nowhere/demo"
+    ROOT = "${DRIVE}:/nowhere/demo"

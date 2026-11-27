@@ -9,4 +9,4 @@ expect_findings:
     line: 1
 files:
   src/b.py: |
-    P = "Z:\nowhere\data"
+    P = "${DRIVE}:\nowhere\data"

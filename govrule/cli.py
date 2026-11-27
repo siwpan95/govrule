@@ -21,6 +21,7 @@ from pathlib import Path
 
 from . import baseline as bl_mod
 from .shadow import VOID_CODES
+from .selftest import SUBSTITUTIONS
 from . import sarif as sarif_mod
 from . import shadow as shadow_mod
 from . import typeck as tc
@@ -133,7 +134,12 @@ def _cmd_conformance(args) -> int:
             for rel, content in (data.get("files") or {}).items():
                 target = root / str(rel)
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(str(content), encoding="utf-8")
+                # 坏样本不写字面量：否则参照门禁（不认 conformance/ 排除）会把 fixture
+                # 当成真违规，本仓就永远过不了自己的门禁。占位符只在建临时仓时展开。
+                text = str(content)
+                for k, v in {**SUBSTITUTIONS, "${DRIVE}": "Z"}.items():
+                    text = text.replace(k, v)
+                target.write_text(text, encoding="utf-8")
             results = run_rules(args.rules, root, args.platform, False, True)
             results = [r for r in results if r.rule_id == rule] if rule else results
             verdict, code, reason = aggregate_verdicts([r.verdict for r in results])
