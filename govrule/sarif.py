@@ -15,6 +15,7 @@ from pathlib import Path
 
 from .diagnostics import CODE_TABLE
 from .evaluator import RuleResult
+from .values import aggregate_verdicts, description_of, exit_of_reason
 
 SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 
@@ -40,29 +41,9 @@ def _counts(results: list[RuleResult]) -> dict[str, int]:
     return out
 
 
-def _exit_reason(results: list[RuleResult]) -> str:
-    """退出码的**原因**，机器可读。与 cli.aggregate 的优先级保持一致。"""
-    vs = [r.verdict.value for r in results]
-    if not vs:
-        return "incomplete"
-    if "fail" in vs:
-        return "blocking"
-    if "unknown" in vs:
-        return "incomplete"
-    if "pass" in vs:
-        return "ok"
-    return "incomplete"
-
-
-_DESCRIPTION = {
-    "ok": "检查完成，未发现问题",
-    "blocking": "检查完成，发现需要处理的问题",
-    "incomplete": "检查未完成：有判据无法判定",
-}
-
-
-def _exit_description(results: list[RuleResult]) -> str:
-    return _DESCRIPTION[_exit_reason(results)]
+def _reason(results: list[RuleResult]) -> str:
+    """与 cli.aggregate 同源：都来自 values.aggregate_verdicts。"""
+    return aggregate_verdicts([r.verdict for r in results])[2]
 
 
 def _notifications(results: list[RuleResult]) -> list[dict]:
@@ -78,13 +59,9 @@ def _notifications(results: list[RuleResult]) -> list[dict]:
                 "message": {"text": f"{r.rule_id}: {r.note or '判据无法判定'}"},
                 "descriptor": {"id": r.rule_id},
             })
-    if results and all(r.verdict.value in {"skip", "pass"} for r in results)             and not any(r.verdict.value == "pass" for r in results):
+    if results and all(r.verdict.value == "skip" for r in results):
         out.append({"level": "warning", "message": {"text": "所有判据均不适用于本平台"}})
     return out
-
-
-def _exit_code(results: list[RuleResult]) -> int:
-    return {"ok": 0, "blocking": 1, "incomplete": 3}[_exit_reason(results)]
 
 
 def build(results: list[RuleResult], root: Path) -> dict:
@@ -121,12 +98,12 @@ def build(results: list[RuleResult], root: Path) -> dict:
                 # 原先写成 all(pass|skip)：一旦有 FAIL 就 false，消费方会当成工具崩了，
                 # 反而把 results 里真实的违规丢掉。判不了（UNKNOWN）才是没跑成。
                 "executionSuccessful": all(r.verdict.value != "unknown" for r in results),
-                "exitCode": _exit_code(results),
+                "exitCode": exit_of_reason(_reason(results)),
                 # 人类可读一句话；机器原因在 properties.exitReason（别把枚举塞人话里）
-                "exitCodeDescription": _exit_description(results),
+                "exitCodeDescription": description_of(_reason(results)),
                 "toolExecutionNotifications": _notifications(results),
                 "properties": {
-                    "exitReason": _exit_reason(results),
+                    "exitReason": _reason(results),
                     "counts": _counts(results),
                     "rules": {r.rule_id: {"scanned": r.scanned, "verdict": r.verdict.value,
                                           "matched": r.matched, "examined": r.extracted}

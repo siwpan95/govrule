@@ -1,5 +1,26 @@
 # CHANGELOG
 
+## 0.34.0 —— 2026-11-27
+
+### 漂移修了两次，这次修根因
+`verdict → 退出码 → 原因` 这段映射原先有三份实现：`cli.aggregate`、`sarif._exit_reason`、
+`values.exit_code`。已经漂移过两次（`cand_exit` 记成 3、`executionSuccessful` 用反）。
+
+现在收敛到 `values.py` 一个入口：
+
+```python
+aggregate_verdicts(vs) -> (Verdict, exit_code, reason)
+```
+
+`cli` 与 `sarif` 都从它派生，**不再暴露 `exit_code(单个 verdict)`**——
+那个一元映射正是能给出「PASS+SKIP → 3」的元凶。
+
+### 一致性用全组合锁死
+新增测试枚举 `PASS/FAIL/UNKNOWN/SKIP` 长度 0–3 的**全部 85 种组合**，
+逐格断言 `cli` 与 `sarif` 的退出码一致。漂移过一次的地方，用穷举而不是抽样。
+
+148 测试。
+
 ## 0.33.0 —— 2026-11-27
 
 ### 出错时什么都不留，是最后一个盲区

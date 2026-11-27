@@ -57,11 +57,59 @@ EXIT_USAGE = EXIT_TOOL_ERROR          # 兼容旧名，勿在新代码里用
 EXIT_INCOMPLETE = 3
 
 
-def exit_code(verdict: Verdict) -> int:
-    if verdict is Verdict.FAIL:
-        return EXIT_BLOCKING
-    if verdict is Verdict.UNKNOWN:
-        return EXIT_INCOMPLETE
-    if verdict is Verdict.SKIP:
-        return EXIT_INCOMPLETE  # 全 skip 走这里；部分 skip 由聚合器处理
-    return EXIT_OK
+#: 原因枚举：**唯一**的来源。退出码与 SARIF 描述都从它派生。
+#: 为什么不再暴露 exit_code(单个 verdict)：它能给出「PASS+SKIP → 3」这种
+#: 与批量语义相反的答案（实测在 shadow 与 run 之间漂移过一次）。
+REASONS = ("ok", "blocking", "incomplete", "tool_error")
+
+_EXIT_OF = {
+    "ok": EXIT_OK,
+    "blocking": EXIT_BLOCKING,
+    "incomplete": EXIT_INCOMPLETE,
+    "tool_error": EXIT_TOOL_ERROR,
+}
+
+_DESCRIPTION_OF = {
+    "ok": "检查完成，未发现问题",
+    "blocking": "检查完成，发现需要处理的问题",
+    "incomplete": "检查未完成：有判据无法判定",
+    "tool_error": "工具自身出错：规则或参数有误",
+}
+
+
+def reason_of(vs: list[Verdict]) -> str:
+    """一组判定 → 原因。优先级是显式的，不靠 rank 比较。
+
+    FAIL > UNKNOWN > PASS > 全 SKIP。`PASS + SKIP` 归 ok：
+    「不适用的规则被跳过、适用的都过了」不是「没做完」。
+    """
+    if not vs:
+        return "incomplete"
+    if any(v is Verdict.FAIL for v in vs):
+        return "blocking"
+    if any(v is Verdict.UNKNOWN for v in vs):
+        return "incomplete"
+    if any(v is Verdict.PASS for v in vs):
+        return "ok"
+    return "incomplete"
+
+
+def exit_of_reason(reason: str) -> int:
+    if reason not in _EXIT_OF:
+        raise ValueError(f"未知原因 {reason!r}（合法值：{', '.join(REASONS)}）")
+    return _EXIT_OF[reason]
+
+
+def description_of(reason: str) -> str:
+    exit_of_reason(reason)               # 顺带校验合法性
+    return _DESCRIPTION_OF[reason]
+
+
+def verdict_of_reason(reason: str) -> Verdict:
+    return {"ok": Verdict.PASS, "blocking": Verdict.FAIL}.get(reason, Verdict.UNKNOWN)
+
+
+def aggregate_verdicts(vs: list[Verdict]) -> tuple[Verdict, int, str]:
+    """唯一出口：(verdict, exit, reason)。cli 与 sarif 都必须从这里派生。"""
+    reason = reason_of(vs)
+    return verdict_of_reason(reason), exit_of_reason(reason), reason

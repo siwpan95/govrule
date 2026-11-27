@@ -21,7 +21,8 @@ from govrule.evaluator import evaluate
 from govrule.facts import Repo
 from govrule.lexer import tokenize
 from govrule.parser import parse
-from govrule.values import EXIT_BLOCKING, EXIT_INCOMPLETE, EXIT_OK, Verdict, combine, combine_all, exit_code
+from govrule.values import (EXIT_BLOCKING, EXIT_INCOMPLETE, EXIT_OK, Verdict, combine,
+                            combine_all, exit_of_reason, reason_of)
 
 RULE = """\
 rule t.demo
@@ -51,9 +52,10 @@ class TestValues(unittest.TestCase):
             bool(Verdict.UNKNOWN)
 
     def test_exit_codes(self):
-        self.assertEqual(exit_code(Verdict.PASS), EXIT_OK)
-        self.assertEqual(exit_code(Verdict.FAIL), EXIT_BLOCKING)
-        self.assertEqual(exit_code(Verdict.UNKNOWN), EXIT_INCOMPLETE)
+        """一元映射已删除：退出码只从「一组判定」派生，避免 PASS+SKIP 被算成 3。"""
+        self.assertEqual(exit_of_reason(reason_of([Verdict.PASS])), EXIT_OK)
+        self.assertEqual(exit_of_reason(reason_of([Verdict.FAIL])), EXIT_BLOCKING)
+        self.assertEqual(exit_of_reason(reason_of([Verdict.UNKNOWN])), EXIT_INCOMPLETE)
 
 
 class TestLexer(unittest.TestCase):
@@ -1603,9 +1605,12 @@ class TestOneComposer(unittest.TestCase):
         res = run_rules(rules, root, "nt")
         # 一条 PASS、一条 SKIP → 0（不是 3）
         self.assertEqual(aggregate(res)[1], 0)
-        # 同一结果交给旧的一元映射会是 3——这正是要消灭的分歧
-        from govrule.values import exit_code, combine_all
-        self.assertEqual(exit_code(combine_all([r.verdict for r in res])), 3)
+        # 朴素的「逐条映射再取最坏」会给出 3——这正是已消灭的分歧，留作对照
+        from govrule.values import combine_all
+        worst = combine_all([r.verdict for r in res])
+        naive = {"pass": 0, "skip": 3, "unknown": 3, "fail": 1}[worst.value]
+        self.assertEqual(naive, 3)
+        self.assertNotEqual(aggregate(res)[1], naive)
 
 
 class TestMachineReadableReason(unittest.TestCase):
@@ -1636,12 +1641,12 @@ class TestMachineReadableReason(unittest.TestCase):
         self.assertEqual(inv["properties"]["exitReason"], "incomplete")
 
     def test_reason_precedence(self):
-        from govrule.sarif import _exit_reason
+        from govrule.sarif import _reason
         from govrule.values import Verdict as V
-        self.assertEqual(_exit_reason(self._results(V.PASS, V.SKIP)), "ok")
-        self.assertEqual(_exit_reason(self._results(V.PASS, V.UNKNOWN)), "incomplete")
-        self.assertEqual(_exit_reason(self._results(V.FAIL, V.UNKNOWN)), "blocking")
-        self.assertEqual(_exit_reason([]), "incomplete")
+        self.assertEqual(_reason(self._results(V.PASS, V.SKIP)), "ok")
+        self.assertEqual(_reason(self._results(V.PASS, V.UNKNOWN)), "incomplete")
+        self.assertEqual(_reason(self._results(V.FAIL, V.UNKNOWN)), "blocking")
+        self.assertEqual(_reason([]), "incomplete")
 
 
 class TestMachineEnvelope(unittest.TestCase):
@@ -1687,3 +1692,25 @@ class TestMachineEnvelope(unittest.TestCase):
         self.assertFalse(inv["executionSuccessful"])
         self.assertTrue(inv["toolExecutionNotifications"])   # 判不了要有通知
         self.assertEqual(inv["properties"]["exitReason"], "incomplete")
+
+
+class TestSingleSource(unittest.TestCase):
+    """同一组判定在 cli 与 sarif 两个出口必须给出相同的退出码与原因。
+
+    漂移已经发生过两次（cand_exit、executionSuccessful），所以逐格比对而不是抽样。
+    """
+
+    def test_cli_and_sarif_agree_on_every_combo(self):
+        import itertools
+        from govrule.cli import aggregate
+        from govrule.sarif import _reason
+        from govrule.evaluator import RuleResult
+        from govrule.values import Verdict as V, exit_of_reason
+
+        for n in (0, 1, 2, 3):
+            for combo in itertools.product(list(V), repeat=n):
+                rs = [RuleResult(f"r{i}", v, 1) for i, v in enumerate(combo)]
+                _, cli_code = aggregate(rs)
+                sarif_reason = _reason(rs)
+                self.assertEqual(exit_of_reason(sarif_reason), cli_code,
+                                 f"{[v.value for v in combo]} cli={cli_code} sarif={sarif_reason}")
