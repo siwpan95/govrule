@@ -138,6 +138,53 @@ def _cmd_map(args) -> int:
     return EXIT_OK if not problems else EXIT_USAGE
 
 
+def _cmd_exposure(args) -> int:
+    """跨仓汇总每条规则的曝光量与命中率：零命中要有分母，「转正」才有依据。"""
+    roots = sorted(p for p in Path(args.fleet).iterdir()
+                   if (p / ".git").exists() and p.name != "govrule")         if args.fleet else [Path(args.root)]
+    status_of = {r.rule_id: getattr(r, "status", "active") for r in load_rules(args.rules)}
+    per_rule: dict[str, dict] = {}
+    for root in roots:
+        try:
+            results = run_rules(args.rules, root, args.platform, False,
+                                args.include_experimental)
+        except DiagnosticError as e:
+            print(e.render_all(), file=sys.stderr)
+            return EXIT_USAGE
+        for r in results:
+            slot = per_rule.setdefault(r.rule_id, {"examined": 0, "hits": 0, "repos": 0,
+                                                   "empty": 0})
+            slot["examined"] += r.extracted
+            slot["hits"] += len(r.findings) + len(r.warned)
+            slot["repos"] += 1
+            if r.extracted == 0:
+                slot["empty"] += 1
+
+    print(f"== exposure | {len(roots)} 个仓 | {len(per_rule)} 条规则")
+    print(f"  {'rule':<34}{'仓':>4}{'曝光':>10}{'命中':>6}{'命中率':>9}  转正判据")
+    for rule, slot in sorted(per_rule.items()):
+        rate = (slot["hits"] / slot["examined"]) if slot["examined"] else 0.0
+        if status_of.get(rule) != "experimental":
+            # 只有 experimental 的规则才谈「转正」；其余只报数字
+            print(f"  {rule:<34}{slot['repos']:>4}{slot['examined']:>10}"
+                  f"{slot['hits']:>6}{rate:>8.2%}  —")
+            continue
+        # 升级与退场是**两个方向**，不能 OR：
+        #   有真阳 → 具备升级评估资格；
+        #   零命中且样本够 → 具备退场评估资格（n ≥ 3/p0）。
+        if slot["hits"] >= args.min_hits:
+            verdict = f"可评估转正（命中 {slot['hits']} ≥ {args.min_hits}）"
+        elif slot["hits"] == 0 and slot["examined"] >= args.deprecate_n:
+            verdict = f"可评估退场（0 命中 / 曝光 {slot['examined']} ≥ {args.deprecate_n}）"
+        elif slot["hits"] == 0:
+            verdict = f"样本不足（0 命中，需曝光 {args.deprecate_n} 才能说「率很低」）"
+        else:
+            verdict = f"命中偏少（{slot['hits']} < {args.min_hits}）"
+        print(f"  {rule:<34}{slot['repos']:>4}{slot['examined']:>10}"
+              f"{slot['hits']:>6}{rate:>8.2%}  {verdict}")
+    return EXIT_OK
+
+
 def _cmd_ledger(args) -> int:
     """影子台账的放行判据：**连续 N 次没有漏报**（only_ref=0）。
 
@@ -461,6 +508,8 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--baseline", type=Path, help="基线文件：命中的存量不阻断，新增即拦")
     run.add_argument("--pass-on-stale", action="store_true", help="允许过期账单通过（CI 下会被拒绝）")
     run.add_argument("--ci", action="store_true", help="CI 模式：人手开关一律 exit 2")
+    run.add_argument("--rule", action="append", default=[],
+                     help="只跑指定规则（可重复），用于单规则统计")
     run.add_argument("--include-experimental", action="store_true",
                      help="连 status=experimental 的规则一起跑（默认跳过）")
 
@@ -491,6 +540,17 @@ def main(argv: list[str] | None = None) -> int:
     lst = sub.add_parser("list", help="列出规则与它们声称的判定域")
     lst.add_argument("--rules", required=True, type=Path)
 
+    ex = sub.add_parser("exposure", help="跨仓汇总曝光量与命中率（转正/退场判据）")
+    ex.add_argument("--rules", required=True, type=Path)
+    ex.add_argument("--fleet", type=Path, help="发布区根目录（每个子目录一个仓）")
+    ex.add_argument("--root", type=Path, help="只跑一个仓")
+    ex.add_argument("--platform", default="nt", choices=["nt", "posix"])
+    ex.add_argument("--include-experimental", action="store_true")
+    ex.add_argument("--min-examined", dest="min_examined", type=int, default=1000)
+    ex.add_argument("--deprecate-n", dest="deprecate_n", type=int, default=300,
+                    help="零命中下支撑「发生率<1%%」所需曝光数（rule of three: 3/p0）")
+    ex.add_argument("--min-hits", dest="min_hits", type=int, default=3)
+
     mp = sub.add_parser("map", help="校验规则与参照的映射/可比性/阈值一致性")
     mp.add_argument("--map", default="evidence/reference-map.yml", type=Path)
     mp.add_argument("--rules", default="rules", type=Path)
@@ -518,6 +578,9 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     try:
+        if args.cmd == "exposure":
+            return _cmd_exposure(args)
+
         if args.cmd == "map":
             return _cmd_map(args)
 
@@ -602,6 +665,8 @@ def main(argv: list[str] | None = None) -> int:
             return EXIT_OK
         results = run_rules(args.rules, args.root, args.platform, _allow_exec(args),
                             getattr(args, "include_experimental", False))
+        if getattr(args, "rule", None):
+            results = [r for r in results if r.rule_id in args.rule]
         if not getattr(args, "include_experimental", False):
             skipped = [r.rule_id for r in load_rules(args.rules)
                        if getattr(r, "status", "active") == "experimental"]
@@ -657,6 +722,7 @@ def main(argv: list[str] | None = None) -> int:
                     "verdict": r.verdict.value,
                     "scanned": r.scanned,
                     "matched": r.matched,
+                    "examined": r.extracted,
                     "findings": [f.render() for f in r.findings],
                     "note": r.note,
                 }

@@ -1306,3 +1306,73 @@ class TestExposure(unittest.TestCase):
         res = run_rules(root, root, "nt")[0]
         self.assertEqual(res.extracted, 2)   # 两行都看过
         self.assertEqual(res.matched, 1)     # 只有一行命中
+
+
+class TestExposureCommand(unittest.TestCase):
+    def test_g03b_shows_as_below_threshold(self):
+        import io as _io
+        from contextlib import redirect_stdout
+        from argparse import Namespace
+        from govrule.cli import _cmd_exposure
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        rules = root / "rules"
+        rules.mkdir()
+        (rules / "r.rule").write_text("\n".join([
+            "rule r.exp", "code F-CREDENTIAL", 'scope repo "**/*.txt"', "select each file",
+            "extract text-lines()", "where matches(line, /zzz/)", "assert count == 0",
+            "severity warn", "status  experimental", "applies platforms=[nt]", "",
+        ]), encoding="utf-8")
+        (root / "a.txt").write_text("zzz\nzzz\n", encoding="utf-8")
+        buf = _io.StringIO()
+        with redirect_stdout(buf):
+            rc = _cmd_exposure(Namespace(rules=rules, fleet=None, root=root, platform="nt",
+                                         include_experimental=True, min_examined=1000,
+                                         min_hits=3))
+        out = buf.getvalue()
+        self.assertEqual(rc, 0)
+        self.assertIn("r.exp", out)
+        # 2 次命中不到 3：既不能转正，也谈不上退场
+        self.assertIn("命中偏少", out)
+
+
+class TestExposureDirection(unittest.TestCase):
+    """升级与退场是两个方向：零命中 + 大样本是**退场**证据，不是转正理由。"""
+
+    def _run(self, hits: int, examined: int, deprecate_n: int = 300):
+        import io as _io
+        from contextlib import redirect_stdout
+        from argparse import Namespace
+        from govrule.cli import _cmd_exposure
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        rules = root / "rules"
+        rules.mkdir()
+        (rules / "r.rule").write_text("\n".join([
+            "rule r.exp", "code F-CREDENTIAL", 'scope repo "**/*.txt"', "select each file",
+            "extract text-lines()", "where matches(line, /zzz/)", "assert count == 0",
+            "severity warn", "status  experimental", "applies platforms=[nt]", "",
+        ]), encoding="utf-8")
+        body = ("zzz\n" * hits) + ("ok\n" * max(0, examined - hits))
+        (root / "a.txt").write_text(body, encoding="utf-8")
+        buf = _io.StringIO()
+        with redirect_stdout(buf):
+            _cmd_exposure(Namespace(rules=rules, fleet=None, root=root, platform="nt",
+                                    include_experimental=True, min_examined=1000,
+                                    min_hits=3, deprecate_n=deprecate_n))
+        return buf.getvalue()
+
+    def test_zero_hits_with_large_n_is_retirement_evidence(self):
+        out = self._run(hits=0, examined=400, deprecate_n=300)
+        self.assertIn("可评估退场", out)
+        self.assertNotIn("可评估转正", out)
+
+    def test_zero_hits_with_small_n_is_insufficient(self):
+        out = self._run(hits=0, examined=50, deprecate_n=300)
+        self.assertIn("样本不足", out)
+
+    def test_real_hits_enable_promotion_review(self):
+        out = self._run(hits=3, examined=10)
+        self.assertIn("可评估转正", out)

@@ -121,7 +121,8 @@ def evaluate(rule: Rule, repo: Repo, scope_files: list[str], allow_exec: bool = 
                                    "条目只在右侧存在", expected="左侧应有对应项", found=key))
 
     verdict = Verdict.FAIL if findings else Verdict.PASS
-    return RuleResult(rule.rule_id, verdict, scanned, findings=findings, matched=len(findings))
+    return RuleResult(rule.rule_id, verdict, scanned, findings=findings,
+                      matched=len(findings), extracted=len(items))
 
 
 def _paired_shape(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
@@ -167,7 +168,8 @@ def _paired_shape(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
             expected=want, found=got))
 
     verdict = Verdict.FAIL if findings else Verdict.PASS
-    return RuleResult(rule.rule_id, verdict, len(pairs), findings=findings, matched=len(findings))
+    return RuleResult(rule.rule_id, verdict, len(pairs), findings=findings,
+                      matched=len(findings), extracted=len(pairs))
 
 
 def _all_resolve(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
@@ -191,7 +193,8 @@ def _all_resolve(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
                            "目标不存在", expected="仓内存在该文件", found=i.text)
                 for i in items if i.text not in exists]
     verdict = Verdict.FAIL if findings else Verdict.PASS
-    return RuleResult(rule.rule_id, verdict, len(scope_files), findings=findings, matched=len(items))
+    return RuleResult(rule.rule_id, verdict, len(scope_files), findings=findings,
+                      matched=len(items), extracted=len(items))
 
 
 def _all_match(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
@@ -299,7 +302,7 @@ def _python(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
     warned = [f for f in findings if f.severity != "error"]
     verdict = Verdict.FAIL if blocking else Verdict.PASS
     return RuleResult(rule.rule_id, verdict, len(files), findings=blocking,
-                      warned=warned, matched=len(findings))
+                      warned=warned, matched=len(findings), extracted=len(files))
 
 
 def _yaml_ok(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
