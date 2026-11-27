@@ -1410,3 +1410,39 @@ class TestExposurePartial(unittest.TestCase):
         self.assertNotEqual(rc, 0)          # 有仓未纳入 → 不返回 0
         self.assertIn("未纳入", out)
         self.assertIn("repo1", out)
+
+
+class TestBaselineScope(unittest.TestCase):
+    """基线只跟「本次跑过的规则」比：否则 --rule 单跑会把其它规则的键算成已修复。"""
+
+    def test_unrun_rules_are_not_counted_as_fixed(self):
+        import io as _io
+        from contextlib import redirect_stdout
+        from govrule.cli import main
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        rules = root / "rules"
+        rules.mkdir()
+        for rid in ("r.a", "r.b"):
+            (rules / f"{rid}.rule").write_text("\n".join([
+                f"rule {rid}", "code F-CREDENTIAL", 'scope repo "**/*.txt"', "select each file",
+                "extract text-lines()", "where matches(line, /zzz/)", "assert count == 0",
+                "severity warn", "applies platforms=[nt]", "",
+            ]), encoding="utf-8")
+        (root / "a.txt").write_text("zzz\n", encoding="utf-8")
+        base = root / "base.txt"
+        base.write_text("rules/r.a|a.txt|1\nrules/r.b|a.txt|1\n", encoding="utf-8")
+        buf = _io.StringIO()
+        with redirect_stdout(buf):
+            import sys as _s
+            argv = _s.argv
+            _s.argv = ["govrule", "run", "--rules", str(rules), "--root", str(root),
+                       "--rule", "r.a", "--baseline", str(base)]
+            try:
+                main()
+            finally:
+                _s.argv = argv
+        out = buf.getvalue()
+        self.assertIn("未参与比较", out)
+        self.assertNotIn("-fixed 1", out)

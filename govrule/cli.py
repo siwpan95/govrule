@@ -65,7 +65,13 @@ def _allow_exec(args) -> bool:
 
 
 def _keys(results: list[RuleResult]) -> set[tuple[str, str, int]]:
-    return {(r.rule_id, f.path, f.line) for r in results for f in r.findings}
+    """基线的键：规则|路径|行号。
+
+    有意不用内容摘要：一次无害的格式化会让所有存量变成「新增」（baseline.py 里已记）。
+    代价是「同一条问题整体上移几行」会被当成新增——这个缺陷已知且被接受。
+    """
+    return {(r.rule_id, f.path, f.line)
+            for r in results for f in (*r.findings, *r.warned)}
 
 
 def aggregate(results: list[RuleResult]) -> tuple[Verdict, int]:
@@ -717,7 +723,27 @@ def main(argv: list[str] | None = None) -> int:
             return EXIT_USAGE
         base = bl_mod.load(args.baseline)
         cur = _keys(results)
-        d = bl_mod.diff(base, cur)
+        # warn 也要能封存：否则 600 条存量 warn 每次刷屏，等于没报。
+        sealed = 0
+        for r in results:
+            keep = []
+            for w in r.warned:
+                if (r.rule_id, w.path, w.line) in base.keys:
+                    sealed += 1
+                else:
+                    keep.append(w)
+            r.warned = keep
+        if sealed:
+            print(f"baseline: {sealed} 条 warn 已封存（存量不计入报告）")
+        # 只跟「本次真正跑过的规则」比：否则用 --rule 只跑一条时，
+        # 基线里其它规则的键会被算成「已修复」，报出一堆假 stale。
+        ran = {r.rule_id for r in results}
+        scoped = bl_mod.Baseline(keys={k for k in base.keys if k[0] in ran},
+                                 meta=base.meta)
+        skipped_rules = {k[0] for k in base.keys} - ran
+        d = bl_mod.diff(scoped, cur)
+        if skipped_rules:
+            print(f"baseline: {len(skipped_rules)} 条规则的基线未参与比较（本次未运行）")
         if d.fixed:
             print(f"baseline: -fixed {len(d.fixed)}")
         if d.new:
