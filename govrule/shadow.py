@@ -38,6 +38,8 @@ VOID_CODES = {2: "usage", 3: "env", 124: "timeout", 125: "env"}
 #: 参照实现的输出会**截断**：默认只列 20 条，尾部写 "... and N more"。
 #: 按 stdout 数行会把「25 条」记成「20 条」，only_ref 随之偏小——
 #: 这类污染不报错，只是让账本安静地少算。见到标记就整条作废。
+#: 注意：`--list-all` **不能**解除这个上限——实测 bloodmusic 加了它仍输出
+#: "... and 32 more blocking finding(s)"。所以截断只能被检测，不能被规避。
 TRUNCATION_MARKERS = ("more blocking finding", "and more", "… and ")
 
 
