@@ -389,11 +389,14 @@ def _cmd_smoke(args) -> int:
     if not cases:
         print(f"{args.manifest}: 没有用例", file=sys.stderr)
         return EXIT_TOOL_ERROR
+    if not os.environ.get("GOVRULE_FLEET") and "${FLEET}" in Path(args.manifest).read_text(encoding="utf-8"):
+        print("未设置 GOVRULE_FLEET：清单里的 ${FLEET} 无法展开", file=sys.stderr)
+        return EXIT_TOOL_ERROR
 
     rows: list[tuple[str, str, str, int, int]] = []
     bad = 0
     for case in cases:
-        root = Path(str(case.get("repo")))
+        root = Path(str(case.get("repo")).replace("${FLEET}", os.environ.get("GOVRULE_FLEET", "")))
         kind = str(case.get("kind") or "")
         assumes = case.get("assumes") or []
         if not assumes:
