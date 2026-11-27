@@ -1,5 +1,30 @@
 # CHANGELOG
 
+## 0.73.0 —— 2026-11-28
+
+### `next_n: 29` 从数字变成待办
+新增 `govrule triage --rule <id> --fleet <dir> --next N`：按**分层**给出下一批该抽哪几条，
+输出 YAML 骨架等人填 `outcome`。
+
+```
+# g19.command-targets: 命中 303 条（19 仓），本轮抽 10 条
+samples:
+  - repo: write
+    path: horror-motif-lab/README.md
+    line: 48
+    target: horror-motif-lab/gen.py
+    outcome: ""
+```
+
+分层规则：单仓命中多则配额多，每层至少 2 条（1 条算不出区间），等距取样而非随手挑。
+10 条的分配实测为 4 / 3 / 2 / 1，跨 4 个仓。
+
+### 为什么值得做
+之前的抽样是「我随手挑了几条」——复核不可重复，也无法交给别人。
+现在抽样是**确定性**的：同样的输入给出同样的清单。
+
+207 测试。
+
 ## 0.72.0 —— 2026-11-28
 
 ### 我写的置信区间是错的

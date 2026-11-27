@@ -2757,3 +2757,38 @@ class TestClopperPearson(unittest.TestCase):
         from govrule.stats import cp_interval
         self.assertEqual(cp_interval(0, 7)[0], 0.0)    # 全无 → 下界恒 0
         self.assertEqual(cp_interval(7, 7)[1], 1.0)    # 全有 → 上界恒 1
+
+
+class TestTriageSampler(unittest.TestCase):
+    """「下一批抽哪几条」要能生成，否则 next_n 只是一个数字。"""
+
+    def _run(self, root: Path, rules: Path, n: int) -> str:
+        import io as _io
+        import sys as _s
+        from contextlib import redirect_stdout
+        from govrule.cli import main
+        old = _s.argv
+        _s.argv = ["govrule", "triage", "--rules", str(rules), "--root", str(root),
+                   "--rule", "g19.command-targets", "--next", str(n)]
+        buf = _io.StringIO()
+        try:
+            with redirect_stdout(buf):
+                main()
+        finally:
+            _s.argv = old
+        return buf.getvalue()
+
+    def test_generates_skeleton(self):
+        from govrule.yamlite import parse_all
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "a.md").write_text("```\npython missing_tool.py\n```\n", encoding="utf-8")
+        rules = Path(__file__).resolve().parent.parent / "rules"
+        out = self._run(root, rules, 3)
+        body = "\n".join(l for l in out.splitlines() if not l.startswith("#"))
+        data = parse_all(body)[0].data
+        samples = data.get("samples") or []
+        self.assertEqual(len(samples), 1)
+        self.assertEqual(samples[0]["repo"], root.name)
+        self.assertEqual(samples[0]["outcome"], "")

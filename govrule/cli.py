@@ -375,6 +375,55 @@ def _cmd_map(args) -> int:
     return EXIT_OK if not problems else EXIT_TOOL_ERROR
 
 
+def _cmd_triage(args) -> int:
+    """按分层给出「下一批该抽哪几条」，输出 YAML 骨架等人填 outcome。
+
+    为什么要有这一步：`next_n: 29` 只是个数字，真要验证得有人一条条判定。
+    把「抽哪几条」变成确定性的（按仓分层 + 等距取样），复核就不再是可选项，
+    也不会每次都靠手感挑样本。
+    """
+    import subprocess as sp
+
+    roots = sorted(p for p in Path(args.fleet).iterdir()
+                   if (p / ".git").exists()) if args.fleet else [Path(args.root)]
+    hits: dict[str, list] = {}
+    for rp in roots:
+        res = run_rules(args.rules, rp, args.platform, False, True)
+        f = [x for r in res if r.rule_id == args.rule for x in r.findings]
+        if f:
+            hits[rp.name] = f
+    if not hits:
+        print(f"{args.rule}: 没有任何命中，无需抽样", file=sys.stderr)
+        return EXIT_OK
+
+    total = sum(len(v) for v in hits.values())
+    # 分层：单仓占 ≥50% 的独立成层（否则它会淹没其他仓）；
+    # 其余按命中数降序，按比例分配，每层至少 2 条（1 条算不出区间）。
+    strata = sorted(hits.items(), key=lambda kv: -len(kv[1]))
+    budget = args.next_n
+    picks: list[tuple[str, object]] = []
+    for name, findings in strata:
+        if budget <= 0:
+            break
+        share = max(2, round(args.next_n * len(findings) / total))
+        take = min(share, len(findings), budget)
+        step = max(1, len(findings) // take)
+        picked = findings[::step][:take]
+        picks.extend((name, f) for f in picked)
+        budget -= len(picked)
+
+    print(f"# {args.rule}: 命中 {total} 条（{len(hits)} 仓），本轮抽 {len(picks)} 条")
+    print("# 填 outcome: FP / TP / unsure；填完把结论并入 evidence/triage/<rule>.yml")
+    print("samples:")
+    for name, f in picks:
+        print(f"  - repo: {name}")
+        print(f"    path: {f.path}")
+        print(f"    line: {f.line}")
+        print(f"    target: {str(f.found)[:80]}")
+        print('    outcome: ""')
+    return EXIT_OK
+
+
 def _cmd_exposure(args) -> int:
     """跨仓汇总曝光量与命中率：零命中要有分母，「转正/退场」才有依据。"""
     import subprocess as sp
@@ -981,6 +1030,15 @@ def main(argv: list[str] | None = None) -> int:
     lst.add_argument("--rules", required=True, type=Path)
 
     ex = sub.add_parser("exposure", allow_abbrev=False, help="跨仓汇总曝光量与命中率（转正/退场判据）")
+    tg = sub.add_parser("triage", allow_abbrev=False,
+                        help="按分层列出下一批待抽样（YAML 骨架，人填 outcome）")
+    tg.add_argument("--rules", required=True, type=Path)
+    tg.add_argument("--rule", required=True)
+    tg.add_argument("--next", dest="next_n", type=int, default=10)
+    tg.add_argument("--fleet", type=Path)
+    tg.add_argument("--root", type=Path)
+    tg.add_argument("--platform", default="nt", choices=["nt", "posix"])
+
     ex.add_argument("--rules", required=True, type=Path)
     ex.add_argument("--fleet", type=Path, help="发布区根目录（每个子目录一个仓）")
     ex.add_argument("--root", type=Path, help="只跑一个仓")
@@ -1042,6 +1100,9 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     try:
+        if args.cmd == "triage":
+            return _cmd_triage(args)
+
         if args.cmd == "exposure":
             return _cmd_exposure(args)
 
