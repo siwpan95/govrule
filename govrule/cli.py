@@ -73,24 +73,34 @@ def aggregate(results: list[RuleResult]) -> tuple[Verdict, int]:
 
 
 def _cmd_selftest(args) -> int:
-    from .selftest import load_cases, run_case
+    from .selftest import coverage_gap, load_manifest, run_case
     cases_path = Path(args.cases)
     if not cases_path.is_file():
         print(f"{cases_path}: 用例文件不存在", file=sys.stderr)
         return EXIT_USAGE
     try:
-        cases = load_cases(cases_path)
+        manifest = load_manifest(cases_path)
     except Exception as e:                       # noqa: BLE001
         print(f"{cases_path}: 无法载入用例：{e}", file=sys.stderr)
         return EXIT_USAGE
+
     rules_root = Path(args.rules_root)
-    results = [run_case(c, rules_root) for c in cases]
+    dirs = {d: rules_root / d for d in sorted({c.rules_dir for c in manifest.cases})}
+    gaps = coverage_gap(manifest, dirs) if args.require_all else []
+    for g in gaps:
+        print(f"GAP  {g:<52} 没有用例，也未在 skip_rules 里说明理由")
+
+    results = [run_case(c, rules_root) for c in manifest.cases]
     for r in results:
         flag = "ok  " if r.ok else "FAIL"
-        print(f"{flag} {r.case.case_id:<28} {r.case.rule:<24} {r.detail}")
+        cat = r.category if not r.ok else ""
+        print(f"{flag} {r.case.case_id:<28} {r.case.rule:<26} {cat:<15} {r.detail}")
     bad = [r for r in results if not r.ok]
-    print(f"== selftest | {len(results)} 例 | 失败 {len(bad)}")
-    return EXIT_OK if not bad else EXIT_BLOCKING
+    valid = sum(1 for c in manifest.cases if c.is_valid_case)
+    print(f"== selftest | {len(results)} 例（invalid {len(results) - valid} / valid {valid}）"
+          f" | 覆盖缺口 {len(gaps)} | 失败 {len(bad)}")
+    # 自测失败是 harness 的配置问题，不是被检仓的违规 → 2，与 run 的 1 区分
+    return EXIT_OK if not bad and not gaps else EXIT_USAGE
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -140,6 +150,9 @@ def main(argv: list[str] | None = None) -> int:
     st = sub.add_parser("selftest", help="证明每条判据在坏输入下真的会红")
     st.add_argument("--cases", required=True, type=Path, help="用例文件（YAML）")
     st.add_argument("--rules-root", default=".", type=Path, help="规则目录的基准路径")
+    st.add_argument("--require-all", action="store_true", default=True,
+                    help="要求规则目录里每条规则都有用例（默认开）")
+    st.add_argument("--no-require-all", dest="require_all", action="store_false")
 
     args = ap.parse_args(argv)
 

@@ -1,5 +1,15 @@
 # 规则自测：每条判据配一组**故意写坏的样例**，断言它必须 FAIL 且给出预期码。
 # 这不是覆盖率，是「判据真的生效」的证明。少了任何一条，那条规则就可能是一具标本。
+# 每条规则的诊断码至少要有一个 invalid 样例（防假绿）；
+# 每个规则目录至少要有 valid 样例（防「永远红」）。这两条依据 Semgrep Registry 的 TP/TN 准入。
+
+skip_rules:
+  - rule: g17.registry-covers
+    reason: >-
+      它判的是「root 的父目录里有未登记的 git 工作树」，harness 在临时目录里造兄弟仓
+      等于把 %TEMP% 当发布区（实测报出 3 万条）。该判据的证据在真实发布区上：
+      78 个工作树全覆盖，与公共核数字一致。
+
 cases:
   - id: g01-dead-root
     rule: g01.dead-root
@@ -111,3 +121,92 @@ cases:
         exceptions:
           - id: EX-999
             expires: 2000-01-01
+
+  # ---- 覆盖缺口补齐 ----
+
+  - id: g14-bad-plugin-id
+    rule: g14.preset-plugin-ids
+    rules_dir: rules-external/allin
+    expect: F-YAML-QUERY
+    files:
+      preset/allin/allin.patch.yml: |
+        - insert:
+            - id: preset-allin
+              config:
+                plugins:
+                  - id: Bad Plugin Id
+
+  - id: g16-archive-mismatch
+    rule: g16.archive-parity
+    rules_dir: rules-external/allin
+    expect: F-BLOCK-MISMATCH
+    files:
+      preset/allin/allin.patch.yml: |
+        # GOVERNANCE:BEGIN
+        源正文
+        # GOVERNANCE:END
+      preset/allin/agent.cordis.yml: |
+        # GOVERNANCE:BEGIN
+        归档正文
+        # GOVERNANCE:END
+
+  - id: g18-missing-field
+    rule: g18.exceptions-fields
+    rules_dir: rules-external/allin-governance
+    expect: F-LEDGER-FIELD
+    files:
+      src/allin_governance/_gatesuite/exceptions.yml: |
+        exceptions:
+          - id: EX-998
+            kind: known-gap
+
+  # ---- valid 用例（防「永远红」）----
+
+  - id: g15-clean-index
+    rule: g15.index-bijection
+    expect: pass
+    files:
+      docs/INDEX.md: |
+        [A](a.md)
+      docs/a.md: |
+        x
+
+  - id: g03-clean-code
+    rule: g03.credentials
+    expect: pass
+    files:
+      src/net.py: |
+        import os
+        TOKEN = os.environ["TOKEN"]
+
+  - id: py-syntax-clean
+    rule: py.syntax
+    expect: pass
+    files:
+      pkg/ok.py: |
+        def f() -> int:
+            return 1
+
+  - id: g16-parity-clean
+    rule: g16.bundle-parity
+    rules_dir: rules-external/allin
+    expect: pass
+    files:
+      preset/allin/allin.patch.yml: |
+        # GOVERNANCE:BEGIN
+        同一段正文
+        # GOVERNANCE:END
+      preset/allin/bundle/cordis.patch.yml: |
+            # GOVERNANCE:BEGIN
+            同一段正文
+            # GOVERNANCE:END
+
+  - id: g18-not-expired
+    rule: g18.exceptions-expiry
+    rules_dir: rules-external/allin-governance
+    expect: pass
+    files:
+      src/allin_governance/_gatesuite/exceptions.yml: |
+        exceptions:
+          - id: EX-997
+            expires: 2099-12-31

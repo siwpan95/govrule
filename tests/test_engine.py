@@ -1011,10 +1011,29 @@ class TestSelftestHarness(unittest.TestCase):
         self.assertIn("码不对", res.detail)
 
     def test_empty_cases_file_rejected(self):
-        from govrule.selftest import load_cases
+        from govrule.selftest import load_manifest
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         p = Path(tmp.name) / "c.yml"
         p.write_text("cases: []\n", encoding="utf-8")
         with self.assertRaises(Exception):
-            load_cases(p)
+            load_manifest(p)
+
+    def test_valid_case_catches_always_red_rule(self):
+        """`expect: pass` 的用例要能抓住「永远红」的规则（缺了它们，红线只会越加越多）。"""
+        from govrule.selftest import Case, run_case
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        rd = root / "rules"
+        rd.mkdir()
+        (rd / "red.rule").write_text("\n".join([
+            "rule red.always", "code F-DEAD-ROOT", 'scope repo "**/*"', "select each file",
+            "extract text-lines()", "assert count == 0", "severity blocking",
+            "applies platforms=[nt]", "",
+        ]), encoding="utf-8")
+        case = Case(case_id="v", rule="red.always", expect="pass",
+                    files={"a.txt": "x\n"}, rules_dir="rules")
+        res = run_case(case, root)
+        self.assertFalse(res.ok)
+        self.assertEqual(res.category, "unexpected")

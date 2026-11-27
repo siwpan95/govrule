@@ -1,5 +1,25 @@
 # CHANGELOG
 
+## 0.12.0 —— 2026-11-27
+
+按 `docs/记录/2026-11-27-规则自测调研笔记.md` 把 selftest 补到「能证明判据有效」的强度。
+
+### 新增
+- **valid 用例**（`expect: pass`）：反方向证明——防「永远红」的规则。
+  Semgrep Registry 的准入是「≥1 true positive + ≥1 true negative」，我们照此。
+  现有 20 例：invalid 15 / valid 5。
+- **`line` 断言**：诊断码对了但位置错了也算失败（抄 ESLint RuleTester 的 `line`/`column`）。
+- **覆盖缺口检查**（`--require-all`，默认开）：规则目录里每条规则都必须有用例，
+  否则在 manifest 的 `skip_rules` 里写明理由。只跑一半规则的自测不算自测。
+- **失败四分类**：`missing`（规则不存在）/ `unexpected-pass`（没红）/ `wrong-code`（红错地方）/
+  `wrong-location`（位置错）/ `not-run`（空跑）。
+
+### 行为变更
+- selftest 失败退出码从 `1` 改为 **`2`**：自测失败是 harness 的配置问题，
+  不是被检仓的违规，不能和 `run` 的「有违规」混成同一个码（抄 pytest 区分 5 与 1 的思路）。
+
+110 个测试。
+
 ## 0.11.0 —— 2026-11-27
 
 ### 新增：`govrule selftest`
