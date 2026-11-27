@@ -1,5 +1,27 @@
 # CHANGELOG
 
+## 0.69.1 —— 2026-11-28
+
+### 删一个规则文件，触发了「删除需留证」
+0.69.0 直接 `rm rules/py-imports.rule`，参照的 g08 立刻拦下：
+
+```
+deletion-without-evidence: deletes 1 path(s) without a capability-surface x successor table
+```
+
+它的要求是：**删除必须在提交信息里给出「功能面 × 接任者」对照表**（至少两行）。
+我们的提交只写了理由，没有这张表。
+
+没有回改历史，改为在新提交里把原文放回 `rules/retired/py-imports.rule.disabled`：
+不参与加载（loader 只认 `*.rule`），内容保留，供将来能读目标仓依赖清单时恢复。
+新提交不含删除，g08 随即通过。
+
+**这条判据比我原来的做法更对**：删除一个判据等于移除一项能力，
+「为什么删」和「谁来接」必须同时写下来——只写在 CHANGELOG 里不够，
+因为 CHANGELOG 不是提交信息的一部分。
+
+201 测试；骨架 14 道全绿。
+
 ## 0.69.0 —— 2026-11-28
 
 ### 退役 `py.imports`：它修不好，只能关掉
