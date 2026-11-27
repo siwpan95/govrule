@@ -251,6 +251,16 @@ def _parse_clause(rule: Rule, toks: list[Token], path: str, seen: set[str]) -> s
         rule.severity = t.text
         return "severity"
 
+    if name == "status":
+        dup("status")
+        t = _expect(toks, 1, "IDENT", path, "active 或 experimental")
+        if t.text not in {"active", "experimental"}:
+            raise DiagnosticError(Diagnostic(
+                "E-PARSE-TOKEN", path, t.line, t.col,
+                "status 只能是 active / experimental", "active|experimental", t.text))
+        rule.status = t.text
+        return "status"
+
     if name == "applies":
         dup("applies")
         kw = _expect(toks, 1, "IDENT", path, "platforms")

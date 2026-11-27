@@ -50,9 +50,12 @@ def load_rules(rules_dir: Path) -> list:
     return rules
 
 
-def run_rules(rules_dir: Path, root: Path, platform: str = "nt", allow_exec: bool = False) -> list[RuleResult]:
+def run_rules(rules_dir: Path, root: Path, platform: str = "nt", allow_exec: bool = False,
+              include_experimental: bool = False) -> list[RuleResult]:
     rules = load_rules(rules_dir)
     repo = Repo(root)
+    if not include_experimental:
+        rules = [r for r in rules if getattr(r, "status", "active") != "experimental"]
     return [evaluate(r, repo, platform, allow_exec) for r in rules]
 
 
@@ -458,6 +461,8 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--baseline", type=Path, help="基线文件：命中的存量不阻断，新增即拦")
     run.add_argument("--pass-on-stale", action="store_true", help="允许过期账单通过（CI 下会被拒绝）")
     run.add_argument("--ci", action="store_true", help="CI 模式：人手开关一律 exit 2")
+    run.add_argument("--include-experimental", action="store_true",
+                     help="连 status=experimental 的规则一起跑（默认跳过）")
 
     bw = sub.add_parser("baseline-write", help="把当下命中写成基线（纯增长会被拒绝）")
     bw.add_argument("--rules", required=True, type=Path)
@@ -526,7 +531,8 @@ def main(argv: list[str] | None = None) -> int:
             if args.ci and args.allow_growth:
                 print("CI 下不允许 --allow-growth（人手开关不能进无人值守）", file=sys.stderr)
                 return EXIT_USAGE
-            results = run_rules(args.rules, args.root, args.platform, _allow_exec(args))
+            results = run_rules(args.rules, args.root, args.platform, _allow_exec(args),
+                            getattr(args, "include_experimental", False))
             cur = _keys(results)
             old = bl_mod.load(args.out)
             d = bl_mod.diff(old, cur)
@@ -546,7 +552,8 @@ def main(argv: list[str] | None = None) -> int:
                 ok, why = shadow_mod.promotion_status(args.ledger, args.require, digest)
                 print(("PROMOTE " if ok else "HOLD    ") + why)
                 return EXIT_OK if ok else EXIT_BLOCKING
-            results = run_rules(args.rules, args.root, args.platform, _allow_exec(args))
+            results = run_rules(args.rules, args.root, args.platform, _allow_exec(args),
+                            getattr(args, "include_experimental", False))
             if args.rule:
                 results = [r for r in results if r.rule_id in args.rule]
             code, out = shadow_mod.run_reference(args.reference_cmd, args.root)
@@ -593,7 +600,15 @@ def main(argv: list[str] | None = None) -> int:
             for r in load_rules(args.rules):
                 print(f"{r.describe()}  platforms={','.join(r.platforms)}")
             return EXIT_OK
-        results = run_rules(args.rules, args.root, args.platform, _allow_exec(args))
+        results = run_rules(args.rules, args.root, args.platform, _allow_exec(args),
+                            getattr(args, "include_experimental", False))
+        if not getattr(args, "include_experimental", False):
+            skipped = [r.rule_id for r in load_rules(args.rules)
+                       if getattr(r, "status", "active") == "experimental"]
+            if skipped:
+                # 不静默跳过：读者看到「9 rule(s)」而目录里有 10 个文件时会以为漏了
+                print(f"  （跳过 experimental：{', '.join(skipped)}；"
+                      f"需要时加 --include-experimental）")
     except DiagnosticError as e:
         print(e.render_all(), file=sys.stderr)
         return EXIT_USAGE

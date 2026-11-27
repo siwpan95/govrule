@@ -1260,3 +1260,30 @@ class TestBase64Decode(unittest.TestCase):
         (root / "a.py").write_text("x = 1\n", encoding="utf-8")
         items, _ = extract_text_lines(Repo(root), ["a.py"], {"base64"})
         self.assertEqual(items, [])
+
+
+class TestExperimentalRules(unittest.TestCase):
+    def _rules(self, tmp: Path, status: str):
+        (tmp / "r.rule").write_text("\n".join([
+            "rule r.exp", "code F-CREDENTIAL", 'scope repo "**/*"', "select each file",
+            "extract text-lines()", "where matches(line, /zzz/)", "assert count == 0",
+            "severity warn", f"status  {status}", "applies platforms=[nt]", "",
+        ]), encoding="utf-8")
+
+    def test_experimental_skipped_by_default(self):
+        from govrule.cli import run_rules
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self._rules(root, "experimental")
+        (root / "a.txt").write_text("zzz\n", encoding="utf-8")
+        self.assertEqual(run_rules(root, root, "nt"), [])
+
+    def test_experimental_runs_when_asked(self):
+        from govrule.cli import run_rules
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self._rules(root, "experimental")
+        (root / "a.txt").write_text("zzz\n", encoding="utf-8")
+        self.assertEqual(len(run_rules(root, root, "nt", False, True)), 1)

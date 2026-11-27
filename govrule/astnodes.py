@@ -114,6 +114,9 @@ class Rule:
     severity: str = "blocking"
     platforms: tuple[str, ...] = ("nt", "posix")
     code: str = "F-DEAD-ROOT"      # 诊断码，必须是 diagnostics.CODES 里的闭集成员
+    #: experimental：默认不跑。给「能力已实现但语料上零命中」的判据一个诚实的归宿——
+    #: 删掉会丢掉能力，常驻又要付代价（实测 g03b：78 仓零命中、+2.2% 耗时）。
+    status: str = "active"         # active | experimental
     exemptions: list[Exemption] = field(default_factory=list)
     source: str = ""            # 规则文件路径（诊断定位用）
 
