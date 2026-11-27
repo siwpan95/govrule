@@ -2522,3 +2522,17 @@ class TestBinarySkippedIsUnknown(unittest.TestCase):
         rules = Path(__file__).resolve().parent.parent / "rules"
         res = [r for r in run_rules(rules, root, "nt", False, False) if r.rule_id == "py.syntax"]
         self.assertEqual(res[0].verdict.value, "pass")
+
+
+class TestCatalogLinks(unittest.TestCase):
+    """空真目录里引用的锁测必须真实存在——否则目录本身就成了「标签与事实脱节」。"""
+
+    def test_referenced_tests_exist(self):
+        import re
+        root = Path(__file__).resolve().parent.parent
+        doc = (root / "docs" / "空真目录.md").read_text(encoding="utf-8")
+        src = (root / "tests" / "test_engine.py").read_text(encoding="utf-8")
+        names = set(re.findall(r"`(test_[a-z_]+|Test[A-Za-z]+)`", doc))
+        self.assertTrue(names, "目录里应当至少引用一条测试")
+        missing = [n for n in sorted(names) if n not in src]
+        self.assertEqual(missing, [], f"目录引用了不存在的测试：{missing}")
