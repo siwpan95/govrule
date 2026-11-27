@@ -1697,20 +1697,58 @@ class TestMachineEnvelope(unittest.TestCase):
 class TestSingleSource(unittest.TestCase):
     """同一组判定在 cli 与 sarif 两个出口必须给出相同的退出码与原因。
 
-    漂移已经发生过两次（cand_exit、executionSuccessful），所以逐格比对而不是抽样。
+    两个防循环论证的要点（上一版是循环的）：
+    1. oracle 是**测试里手写的**映射，不调用被测的 exit_of_reason；
+    2. 比对的是 sarif.build() 的真实 payload，不是它的私有 helper。
+    并断言顺序无关（判定集合的语义与次序无关），用多重集而非序列遍历。
     """
 
-    def test_cli_and_sarif_agree_on_every_combo(self):
+    #: 手写 oracle：故意不复用 values 里的表
+    _EXPECT = {
+        frozenset(): 3,
+        frozenset({"pass"}): 0,
+        frozenset({"skip"}): 3,
+        frozenset({"unknown"}): 3,
+        frozenset({"fail"}): 1,
+        frozenset({"pass", "skip"}): 0,
+        frozenset({"pass", "unknown"}): 3,
+        frozenset({"pass", "fail"}): 1,
+        frozenset({"skip", "unknown"}): 3,
+        frozenset({"skip", "fail"}): 1,
+        frozenset({"unknown", "fail"}): 1,
+        frozenset({"pass", "skip", "unknown"}): 3,
+        frozenset({"pass", "skip", "fail"}): 1,
+        frozenset({"pass", "unknown", "fail"}): 1,
+        frozenset({"skip", "unknown", "fail"}): 1,
+        frozenset({"pass", "skip", "unknown", "fail"}): 1,
+    }
+
+    def test_payload_matches_handwritten_oracle(self):
         import itertools
         from govrule.cli import aggregate
-        from govrule.sarif import _reason
         from govrule.evaluator import RuleResult
-        from govrule.values import Verdict as V, exit_of_reason
+        from govrule.sarif import build
+        from govrule.values import Verdict as V
 
-        for n in (0, 1, 2, 3):
-            for combo in itertools.product(list(V), repeat=n):
+        for n in range(0, 5):
+            for combo in itertools.combinations_with_replacement(list(V), n):
                 rs = [RuleResult(f"r{i}", v, 1) for i, v in enumerate(combo)]
+                want = self._EXPECT[frozenset(v.value for v in combo)]
                 _, cli_code = aggregate(rs)
-                sarif_reason = _reason(rs)
-                self.assertEqual(exit_of_reason(sarif_reason), cli_code,
-                                 f"{[v.value for v in combo]} cli={cli_code} sarif={sarif_reason}")
+                payload = build(rs, Path("."))
+                sarif_code = payload["runs"][0]["invocations"][0]["exitCode"]
+                self.assertEqual(cli_code, want, f"cli {[v.value for v in combo]}")
+                self.assertEqual(sarif_code, want, f"sarif {[v.value for v in combo]}")
+
+    def test_order_does_not_matter(self):
+        import itertools
+        from govrule.cli import aggregate
+        from govrule.evaluator import RuleResult
+        from govrule.values import Verdict as V
+
+        for combo in itertools.combinations_with_replacement(list(V), 3):
+            codes = {
+                aggregate([RuleResult(f"r{i}", v, 1) for i, v in enumerate(perm)])[1]
+                for perm in itertools.permutations(combo)
+            }
+            self.assertEqual(len(codes), 1, f"次序影响了结果：{combo} → {codes}")

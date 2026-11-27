@@ -1,5 +1,26 @@
 # CHANGELOG
 
+## 0.35.0 —— 2026-11-27
+
+### 单源调研拆穿了我上一版的三处「假收敛」
+0.34.0 把映射收到 `values.py`，但调研逐行审计后指出：
+
+1. **不是一处字面量，是四处**：`REASONS`、`_EXIT_OF`、`_DESCRIPTION_OF`、
+   `verdict_of_reason` 的内联 dict 各写了一遍；加一个原因要改四处，Python 不会报错。
+   → 合并为单张 `_REASON: dict[str, (exit, description, Verdict)]`，四个视图全部派生，
+   并在 import 时 `_self_check()` 检查「退出码互不重复」。
+2. **我的测试是循环论证**：拿 `exit_of_reason` 当 oracle，而它就是被测的一部分——
+   `_EXIT_OF` 写错时两边一起错、测试全绿。而且比的是私有 helper，不是 SARIF payload。
+   → 改为：oracle 在测试里**手写**，比对 `sarif.build()` 的真实 payload，
+   覆盖长度 0–4 的全部重复组合，并断言**次序无关**。
+3. **`combine_all` 留在公开 API**：它与 `reason_of` 在 `PASS+SKIP` 上结论相反（SKIP vs ok）。
+   没删，等于把诱因留着。→ 包一层 `worst()` 并写明「禁止用它出退出码」。
+
+顺带补齐 `docs/INDEX.md` 里缺的 3 条记录（REC-021..023）——索引是双射判据，
+缺登记会让 g15 报孤儿。
+
+149 测试。
+
 ## 0.34.0 —— 2026-11-27
 
 ### 漂移修了两次，这次修根因

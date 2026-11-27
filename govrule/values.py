@@ -38,6 +38,16 @@ def combine(a: Verdict, b: Verdict) -> Verdict:
     return a if a.rank >= b.rank else b
 
 
+def worst(vs: list[Verdict]) -> Verdict:
+    """取最坏判定（按 rank）。**禁止用它出退出码**。
+
+    它对 `PASS + SKIP` 给 SKIP，而退出码语义要求 ok——这正是 0.31 之前
+    shadow 与 run 各给 0/3 的根源。改名并加这句，是为了让「用作退出码」这件事
+    在代码里显得突兀；出码请用 aggregate_verdicts()。
+    """
+    return combine_all(vs)
+
+
 def combine_all(vs: list[Verdict]) -> Verdict:
     if not vs:
         return Verdict.SKIP  # 空集不是 Pass。g15 的「空真通过」就是这么来的
@@ -57,24 +67,32 @@ EXIT_USAGE = EXIT_TOOL_ERROR          # 兼容旧名，勿在新代码里用
 EXIT_INCOMPLETE = 3
 
 
-#: 原因枚举：**唯一**的来源。退出码与 SARIF 描述都从它派生。
-#: 为什么不再暴露 exit_code(单个 verdict)：它能给出「PASS+SKIP → 3」这种
-#: 与批量语义相反的答案（实测在 shadow 与 run 之间漂移过一次）。
-REASONS = ("ok", "blocking", "incomplete", "tool_error")
-
-_EXIT_OF = {
-    "ok": EXIT_OK,
-    "blocking": EXIT_BLOCKING,
-    "incomplete": EXIT_INCOMPLETE,
-    "tool_error": EXIT_TOOL_ERROR,
+#: 原因表：**唯一**的字面量来源。四个视图（名字/退出码/描述/判定）都从它派生。
+#: 之前同一组字符串写了四遍（REASONS / _EXIT_OF / _DESCRIPTION_OF / 内联 dict），
+#: 加一个原因要改四处，而 Python 不会因为漏改而报错。
+_REASON: dict[str, tuple[int, str, Verdict]] = {
+    "ok": (EXIT_OK, "检查完成，未发现问题", Verdict.PASS),
+    "blocking": (EXIT_BLOCKING, "检查完成，发现需要处理的问题", Verdict.FAIL),
+    "incomplete": (EXIT_INCOMPLETE, "检查未完成：有判据无法判定", Verdict.UNKNOWN),
+    "tool_error": (EXIT_TOOL_ERROR, "工具自身出错：规则或参数有误", Verdict.UNKNOWN),
 }
 
-_DESCRIPTION_OF = {
-    "ok": "检查完成，未发现问题",
-    "blocking": "检查完成，发现需要处理的问题",
-    "incomplete": "检查未完成：有判据无法判定",
-    "tool_error": "工具自身出错：规则或参数有误",
-}
+REASONS = tuple(_REASON)
+
+
+def _self_check() -> None:
+    """import 时自检：表结构与退出码互不重复。
+
+    这里只能查「互斥/完备」，查不出「映射写反」——那要靠外部 oracle 的测试。
+    """
+    codes = [v[0] for v in _REASON.values()]
+    if len(set(codes)) != len(codes):
+        raise RuntimeError(f"原因表的退出码有重复：{_REASON}")
+    if set(REASONS) != set(_REASON):
+        raise RuntimeError("REASONS 与 _REASON 不同步")
+
+
+_self_check()
 
 
 def reason_of(vs: list[Verdict]) -> str:
@@ -94,19 +112,23 @@ def reason_of(vs: list[Verdict]) -> str:
     return "incomplete"
 
 
+def _row(reason: str) -> tuple[int, str, Verdict]:
+    try:
+        return _REASON[reason]
+    except KeyError:
+        raise ValueError(f"未知原因 {reason!r}（合法值：{', '.join(REASONS)}）") from None
+
+
 def exit_of_reason(reason: str) -> int:
-    if reason not in _EXIT_OF:
-        raise ValueError(f"未知原因 {reason!r}（合法值：{', '.join(REASONS)}）")
-    return _EXIT_OF[reason]
+    return _row(reason)[0]
 
 
 def description_of(reason: str) -> str:
-    exit_of_reason(reason)               # 顺带校验合法性
-    return _DESCRIPTION_OF[reason]
+    return _row(reason)[1]
 
 
 def verdict_of_reason(reason: str) -> Verdict:
-    return {"ok": Verdict.PASS, "blocking": Verdict.FAIL}.get(reason, Verdict.UNKNOWN)
+    return _row(reason)[2]
 
 
 def aggregate_verdicts(vs: list[Verdict]) -> tuple[Verdict, int, str]:
