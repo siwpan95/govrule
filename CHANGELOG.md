@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 0.21.1 —— 2026-11-27
+
+`govrule map` 抓到新规则 `g03b.encoded-credentials` 没有可比性声明——自己的门禁先发现了自己的疏漏。
+已补：`ref: none` / `comparable: false`，并写明它是**超出参照**的补充（参照实现不解 base64）。
+
 ## 0.21.0 —— 2026-11-27
 
 ### base64 编码的凭据：能力常备、默认 warn
