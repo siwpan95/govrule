@@ -26,7 +26,7 @@ from .diagnostics import Diagnostic, DiagnosticError
 from .evaluator import RuleResult, evaluate
 from .facts import Repo
 from .parser import parse
-from .values import EXIT_BLOCKING, EXIT_INCOMPLETE, EXIT_OK, EXIT_USAGE, Verdict, combine_all, exit_code
+from .values import EXIT_BLOCKING, EXIT_INCOMPLETE, EXIT_OK, EXIT_TOOL_ERROR, Verdict
 
 
 def _require_rules(rules_dir: Path) -> None:
@@ -119,16 +119,16 @@ def _cmd_map(args) -> int:
     rules_dir = Path(args.rules)
     if not map_path.is_file():
         print(f"{map_path}: 映射文件不存在", file=sys.stderr)
-        return EXIT_USAGE
+        return EXIT_TOOL_ERROR
     try:
         doc = parse_all(map_path.read_text(encoding="utf-8"))[0].data or {}
     except YamlError as e:
         print(f"{map_path}: 无法解析：{e}", file=sys.stderr)
-        return EXIT_USAGE
+        return EXIT_TOOL_ERROR
     declared = doc.get("rules") or {}
     if not isinstance(declared, dict) or not declared:
         print("映射表为空：零声明不算通过", file=sys.stderr)
-        return EXIT_USAGE
+        return EXIT_TOOL_ERROR
 
     problems: list[str] = []
     seen: set[str] = set()
@@ -167,7 +167,7 @@ def _cmd_map(args) -> int:
     comparable = sum(1 for v in declared.values()
                      if isinstance(v, dict) and v.get("comparable") is True)
     print(f"== map | {len(seen)} 条规则 | 完全可比 {comparable} | 问题 {len(problems)}")
-    return EXIT_OK if not problems else EXIT_USAGE
+    return EXIT_OK if not problems else EXIT_TOOL_ERROR
 
 
 def _cmd_exposure(args) -> int:
@@ -254,7 +254,7 @@ def _cmd_ledger(args) -> int:
     path = Path(args.ledger)
     if not path.is_file():
         print(f"{path}: 台账不存在", file=sys.stderr)
-        return EXIT_USAGE
+        return EXIT_TOOL_ERROR
     records = []
     for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
@@ -262,7 +262,7 @@ def _cmd_ledger(args) -> int:
             records.append(json.loads(line))
     if not records:
         print("台账为空：零记录不算通过", file=sys.stderr)
-        return EXIT_USAGE
+        return EXIT_TOOL_ERROR
 
     firing: set[str] = set()
     cases_path = Path(getattr(args, "cases", "selftest/cases.yml"))
@@ -512,9 +512,6 @@ def _cmd_ledger(args) -> int:
     for issue in class_issues:
         print("   差异类失效：" + issue)
     return EXIT_OK if ok else EXIT_INCOMPLETE
-    ok = streak >= args.require
-    print(f"--> {'放行' if ok else 'HOLD'}（要求连续 {args.require} 次无漏报）")
-    return EXIT_OK if ok else EXIT_INCOMPLETE
 
 
 def _cmd_selftest(args) -> int:
@@ -522,12 +519,12 @@ def _cmd_selftest(args) -> int:
     cases_path = Path(args.cases)
     if not cases_path.is_file():
         print(f"{cases_path}: 用例文件不存在", file=sys.stderr)
-        return EXIT_USAGE
+        return EXIT_TOOL_ERROR
     try:
         manifest = load_manifest(cases_path)
     except Exception as e:                       # noqa: BLE001
         print(f"{cases_path}: 无法载入用例：{e}", file=sys.stderr)
-        return EXIT_USAGE
+        return EXIT_TOOL_ERROR
 
     rules_root = Path(args.rules_root)
     dirs = {d: rules_root / d for d in sorted({c.rules_dir for c in manifest.cases})}
@@ -546,7 +543,7 @@ def _cmd_selftest(args) -> int:
     print(f"== selftest | {len(results)} 例（invalid {len(results) - valid} / valid {valid}）"
           f" | 覆盖缺口 {len(gaps)} | 已知边界 {len(known)} | 失败 {len(bad)}")
     # 自测失败是 harness 的配置问题，不是被检仓的违规 → 2，与 run 的 1 区分
-    return EXIT_OK if not bad and not gaps else EXIT_USAGE
+    return EXIT_OK if not bad and not gaps else EXIT_TOOL_ERROR
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -659,7 +656,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "baseline-write":
             if args.ci and args.allow_growth:
                 print("CI 下不允许 --allow-growth（人手开关不能进无人值守）", file=sys.stderr)
-                return EXIT_USAGE
+                return EXIT_TOOL_ERROR
             results = run_rules(args.rules, args.root, args.platform, _allow_exec(args),
                             getattr(args, "include_experimental", False))
             cur = _keys(results, _granularity(args.rules))
@@ -668,7 +665,7 @@ def main(argv: list[str] | None = None) -> int:
                 # 目录变成不存在的路径，于是静默写出空基线还返回 0）。
                 print("拒绝写入：0 个键。规则目录是否为空/路径是否写错？"
                       "（确要写空基线请加 --allow-empty）", file=sys.stderr)
-                return EXIT_USAGE
+                return EXIT_TOOL_ERROR
             old = bl_mod.load(args.out)
             d = bl_mod.diff(old, cur)
             if d.pure_growth and not args.allow_growth:
@@ -699,7 +696,9 @@ def main(argv: list[str] | None = None) -> int:
                 m = rx.match(line)
                 if m:
                     ref.add((m.group(1).replace("\\", "/"), int(m.group(2))))
-            cand_code = exit_code(combine_all([r.verdict for r in results])) if results else EXIT_INCOMPLETE
+            # 与 run 共用 aggregate()：同一个模块里两套合成规则，
+            # 会让 ledger 记的 cand_exit 与用户看到的退出码不一致（实测 PASS+SKIP：0 vs 3）。
+            cand_code = aggregate(results)[1] if results else EXIT_INCOMPLETE
             rec = shadow_mod.compare(results, code, ref, args.root, digest, cand_code,
                                      rule=",".join(args.rule))
             if getattr(args, "note", ""):
@@ -725,11 +724,11 @@ def main(argv: list[str] | None = None) -> int:
                 for d in problems:
                     print(d.render())
                 print(f"check: {len(rules)} rule(s), {len(problems)} problem(s)")
-            return EXIT_USAGE if problems else EXIT_OK
+            return EXIT_TOOL_ERROR if problems else EXIT_OK
 
         if args.cmd in {"run", "shadow", "baseline-write"} and not args.root.is_dir():
             print(f"{args.root}: 不是目录（--root 指向的判定域不存在）", file=sys.stderr)
-            return EXIT_USAGE
+            return EXIT_TOOL_ERROR
 
         if args.cmd == "list":
             for r in load_rules(args.rules):
@@ -749,13 +748,13 @@ def main(argv: list[str] | None = None) -> int:
                       f"需要时加 --include-experimental）", file=sys.stderr)
     except DiagnosticError as e:
         print(e.render_all(), file=sys.stderr)
-        return EXIT_USAGE
+        return EXIT_TOOL_ERROR
 
     stale_note = ""
     if args.baseline:
         if args.ci and args.pass_on_stale:
             print("CI 下不允许 --pass-on-stale", file=sys.stderr)
-            return EXIT_USAGE
+            return EXIT_TOOL_ERROR
         base = bl_mod.load(args.baseline)
         cur = _keys(results, _granularity(args.rules))
         # warn 也要能封存：否则 600 条存量 warn 每次刷屏，等于没报。

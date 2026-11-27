@@ -1574,3 +1574,35 @@ class TestSkipDoesNotDowngradeRun(unittest.TestCase):
         self.assertEqual({r.verdict.value for r in res}, {"pass", "skip"})
         from govrule.cli import aggregate
         self.assertEqual(aggregate(res)[1], 0)
+
+
+class TestOneComposer(unittest.TestCase):
+    """run 与 shadow 必须用同一套合成规则：否则 ledger 记的码与用户看到的不一致。"""
+
+    def test_shadow_and_run_agree(self):
+        import io as _io
+        from contextlib import redirect_stdout
+        from argparse import Namespace
+        from govrule.cli import aggregate
+        from govrule.evaluator import RuleResult
+        from govrule.values import Verdict
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        rules = root / "rules"
+        rules.mkdir()
+        for name, plat in (("a", "nt"), ("b", "posix")):
+            (rules / f"{name}.rule").write_text("\n".join([
+                f"rule r.{name}", "code F-CREDENTIAL", 'scope repo "**/*.txt"',
+                "select each file", "extract text-lines()", "where matches(line, /zzz/)",
+                "assert count == 0", "severity warn", f"applies platforms=[{plat}]", "",
+            ]), encoding="utf-8")
+        (root / "a.txt").write_text("ok\n", encoding="utf-8")
+        from govrule.cli import run_rules
+        res = run_rules(rules, root, "nt")
+        # 一条 PASS、一条 SKIP → 0（不是 3）
+        self.assertEqual(aggregate(res)[1], 0)
+        # 同一结果交给旧的一元映射会是 3——这正是要消灭的分歧
+        from govrule.values import exit_code, combine_all
+        self.assertEqual(exit_code(combine_all([r.verdict for r in res])), 3)

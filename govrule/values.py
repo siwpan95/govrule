@@ -50,7 +50,10 @@ def combine_all(vs: list[Verdict]) -> Verdict:
 #: 退出码词汇（与 allin-governance 的 0/1/2/3 对齐）
 EXIT_OK = 0
 EXIT_BLOCKING = 1
-EXIT_USAGE = 2
+#: 工具自身出错（规则写错、参数非法、参照命令跑不起来）。
+#: 名字不叫 EXIT_USAGE：2 不只在「用法错」时出现，叫 usage 会让人以为「重试就好」。
+EXIT_TOOL_ERROR = 2
+EXIT_USAGE = EXIT_TOOL_ERROR          # 兼容旧名，勿在新代码里用
 EXIT_INCOMPLETE = 3
 
 
