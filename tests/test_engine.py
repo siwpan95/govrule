@@ -1622,7 +1622,8 @@ class TestMachineReadableReason(unittest.TestCase):
         inv = d["runs"][0]["invocations"][0]
         self.assertTrue(inv["executionSuccessful"])   # 跑成了，只是发现了问题
         self.assertEqual(inv["exitCode"], 1)
-        self.assertEqual(inv["exitCodeDescription"], "blocking")
+        self.assertIn("需要处理", inv["exitCodeDescription"])   # 人话
+        self.assertEqual(inv["properties"]["exitReason"], "blocking")  # 机器原因
 
     def test_sarif_unknown_is_not_successful(self):
         from govrule.sarif import build
@@ -1631,7 +1632,8 @@ class TestMachineReadableReason(unittest.TestCase):
         inv = d["runs"][0]["invocations"][0]
         self.assertFalse(inv["executionSuccessful"])
         self.assertEqual(inv["exitCode"], 3)
-        self.assertEqual(inv["exitCodeDescription"], "incomplete")
+        self.assertIn("未完成", inv["exitCodeDescription"])
+        self.assertEqual(inv["properties"]["exitReason"], "incomplete")
 
     def test_reason_precedence(self):
         from govrule.sarif import _exit_reason
@@ -1640,3 +1642,48 @@ class TestMachineReadableReason(unittest.TestCase):
         self.assertEqual(_exit_reason(self._results(V.PASS, V.UNKNOWN)), "incomplete")
         self.assertEqual(_exit_reason(self._results(V.FAIL, V.UNKNOWN)), "blocking")
         self.assertEqual(_exit_reason([]), "incomplete")
+
+
+class TestMachineEnvelope(unittest.TestCase):
+    """出错与判不了都必须留机读信封；results 永远是数组（GitHub 契约）。"""
+
+    def _run_main(self, argv):
+        import sys as _s
+        from govrule.cli import main
+        old = _s.argv
+        _s.argv = ["govrule"] + argv
+        try:
+            return main()
+        finally:
+            _s.argv = old
+
+    def test_tool_error_still_emits_json(self):
+        import io as _io
+        from contextlib import redirect_stdout, redirect_stderr
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        rules = root / "rules"
+        rules.mkdir()
+        (rules / "bad.rule").write_text(
+            'rule bad\ncode F-NOT-A-CODE\nscope repo "**/*"\n', encoding="utf-8")
+        buf = _io.StringIO()
+        with redirect_stdout(buf), redirect_stderr(_io.StringIO()):
+            rc = self._run_main(["run", "--rules", str(rules), "--root", str(root), "--json"])
+        self.assertEqual(rc, 2)
+        import json as _json
+        d = _json.loads(buf.getvalue())
+        self.assertEqual(d["exit_reason"], "tool_error")
+        self.assertEqual(d["exit"], 2)
+
+    def test_sarif_results_always_array(self):
+        from govrule.sarif import build
+        from govrule.values import Verdict as V
+        from govrule.evaluator import RuleResult
+        d = build([RuleResult("r", V.UNKNOWN, 0)], Path("."))
+        run = d["runs"][0]
+        self.assertIsInstance(run["results"], list)          # 空也要是 []
+        inv = run["invocations"][0]
+        self.assertFalse(inv["executionSuccessful"])
+        self.assertTrue(inv["toolExecutionNotifications"])   # 判不了要有通知
+        self.assertEqual(inv["properties"]["exitReason"], "incomplete")

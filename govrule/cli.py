@@ -747,7 +747,23 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  （跳过 experimental：{', '.join(skipped)}；"
                       f"需要时加 --include-experimental）", file=sys.stderr)
     except DiagnosticError as e:
+        # 出错也要留机读信封：否则 CI 拿到的只有 stderr 文本和 exit 2，
+        # 无法区分「规则写错」与「没问题」。SARIF 侧同时置 executionSuccessful=false。
         print(e.render_all(), file=sys.stderr)
+        envelope = {
+            "root": str(getattr(args, "root", "")),
+            "platform": getattr(args, "platform", "nt"),
+            "verdict": "unknown",
+            "exit": EXIT_TOOL_ERROR,
+            "exit_reason": "tool_error",
+            "counts": {"pass": 0, "fail": 0, "unknown": 0, "skip": 0},
+            "error": {"kind": "diagnostic", "count": len(getattr(e, "items", []) or [])},
+            "rules": [],
+        }
+        if getattr(args, "format", "text") == "sarif":
+            print(sarif_mod.dumps_error(str(e), root=getattr(args, "root", None)))
+        elif getattr(args, "json", False):
+            print(json.dumps(envelope, ensure_ascii=False, indent=2))
         return EXIT_TOOL_ERROR
 
     stale_note = ""

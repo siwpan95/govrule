@@ -54,6 +54,35 @@ def _exit_reason(results: list[RuleResult]) -> str:
     return "incomplete"
 
 
+_DESCRIPTION = {
+    "ok": "检查完成，未发现问题",
+    "blocking": "检查完成，发现需要处理的问题",
+    "incomplete": "检查未完成：有判据无法判定",
+}
+
+
+def _exit_description(results: list[RuleResult]) -> str:
+    return _DESCRIPTION[_exit_reason(results)]
+
+
+def _notifications(results: list[RuleResult]) -> list[dict]:
+    """判不了（UNKNOWN）要进 toolExecutionNotifications，不是 results。
+
+    按 SARIF：通知放「工具/执行」的问题，结果放「被检对象」的问题。
+    """
+    out = []
+    for r in results:
+        if r.verdict.value == "unknown":
+            out.append({
+                "level": "error",
+                "message": {"text": f"{r.rule_id}: {r.note or '判据无法判定'}"},
+                "descriptor": {"id": r.rule_id},
+            })
+    if results and all(r.verdict.value in {"skip", "pass"} for r in results)             and not any(r.verdict.value == "pass" for r in results):
+        out.append({"level": "warning", "message": {"text": "所有判据均不适用于本平台"}})
+    return out
+
+
 def _exit_code(results: list[RuleResult]) -> int:
     return {"ok": 0, "blocking": 1, "incomplete": 3}[_exit_reason(results)]
 
@@ -93,7 +122,9 @@ def build(results: list[RuleResult], root: Path) -> dict:
                 # 反而把 results 里真实的违规丢掉。判不了（UNKNOWN）才是没跑成。
                 "executionSuccessful": all(r.verdict.value != "unknown" for r in results),
                 "exitCode": _exit_code(results),
-                "exitCodeDescription": _exit_reason(results),
+                # 人类可读一句话；机器原因在 properties.exitReason（别把枚举塞人话里）
+                "exitCodeDescription": _exit_description(results),
+                "toolExecutionNotifications": _notifications(results),
                 "properties": {
                     "exitReason": _exit_reason(results),
                     "counts": _counts(results),
@@ -104,6 +135,27 @@ def build(results: list[RuleResult], root: Path) -> dict:
             }],
         }],
     }
+
+
+def dumps_error(message: str, root: Path | None = None) -> str:
+    """规则/工具出错时的 SARIF：executionSuccessful=false + 一条 error 通知。"""
+    run = {
+        "tool": {"driver": {"name": "govrule",
+                            "informationUri": "https://gitee.com/siwpan/govrule",
+                            "rules": []}},
+        "results": [],
+        "invocations": [{
+            "executionSuccessful": False,
+            "exitCode": 2,
+            "exitCodeDescription": "工具自身出错：规则或参数有误",
+            "toolExecutionNotifications": [{"level": "error", "message": {"text": message}}],
+            "properties": {"exitReason": "tool_error", "counts": {}},
+        }],
+    }
+    if root is not None:
+        run["originalUriBaseIds"] = {"SRCROOT": {"uri": Path(root).resolve().as_uri() + "/"}}
+    return json.dumps({"$schema": SCHEMA, "version": "2.1.0", "runs": [run]},
+                      ensure_ascii=False, indent=2)
 
 
 def dumps(results: list[RuleResult], root: Path) -> str:

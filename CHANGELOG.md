@@ -1,5 +1,27 @@
 # CHANGELOG
 
+## 0.33.0 —— 2026-11-27
+
+### 出错时什么都不留，是最后一个盲区
+`DiagnosticError`（规则写错、参数非法）原先只打印 stderr 并返回 2——**没有 JSON、没有 SARIF**。
+CI 侧拿到的只有一段文本，无法区分「工具坏了」与「没问题」。
+
+现在两种格式都会产出信封：
+
+```json
+{"verdict": "unknown", "exit": 2, "exit_reason": "tool_error", "counts": {...}, "rules": []}
+```
+
+SARIF 侧：`executionSuccessful: false` + `exitCodeDescription` + 一条 `level: "error"` 的通知。
+
+### 按 SARIF 规范调整三处
+- `exitCodeDescription` 改成人话（「检查完成，发现需要处理的问题」），机器原因放
+  `properties.exitReason` —— 枚举不该塞进给人看的字段；
+- UNKNOWN 现在进 `toolExecutionNotifications`（通知放工具/执行问题，`results` 放被检对象问题）；
+- 全部 SKIP 时补一条 `warning` 通知「所有判据均不适用于本平台」。
+
+147 测试（新增：出错仍有 JSON、results 永远是数组）。
+
 ## 0.32.0 —— 2026-11-27
 
 ### SARIF 的 executionSuccessful 被用反了
