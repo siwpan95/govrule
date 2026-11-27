@@ -1,5 +1,32 @@
 # CHANGELOG
 
+## 0.71.0 —— 2026-11-28
+
+### 抽样结论从对话里搬进仓库
+「抽了 7 条，5 条是误报」这句话此前只存在于我的回复里。现在它是数据：
+
+```
+evidence/triage/g19.command-targets.yml
+  rule / reviewed_at / decision / method / counts / samples[]
+evidence/triage/py.imports.yml
+```
+
+`samples` 每条带 `repo` / `target` / `outcome`（FP·TP·unsure）/ `why`。
+测试校验 `counts` 与 `samples` 一致——**结论与依据必须同时在场**。
+
+### 曝光表多了一列「裁决」
+```
+g19.command-targets  50  1186  303  25.55%  抽样  downgrade-warn
+```
+结论不再只躺在文件里，也不只躺在对话里。
+
+### 一句实话
+7 个样本的置信区间很宽（约 25%–84%），**不足以精确估计误报率**。
+它只够支撑一个决策：不能作为阻断。这一点写进 triage 文件的「未做」段，
+不假装样本量足够。
+
+204 测试。
+
 ## 0.70.0 —— 2026-11-28
 
 ### 规则头写着「基准=文档目录」，实现只用了仓根
