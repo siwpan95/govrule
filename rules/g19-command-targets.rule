@@ -1,6 +1,10 @@
 # 文档代码段里的命令目标必须存在（g19 的另一面）
 # 链接检查只能发现 [x](y) 断了，发现不了「README 让你跑 node src/cli.mjs，而文件早改名了」。
-# 解析基准 = 文档所在目录（与 GitHub 渲染一致）。
+# 解析基准有三个（逐个试，任一存在即算存在）：
+#   1. 仓根——大多数 README 从根写路径；
+#   2. 文档所在目录——与 GitHub 渲染一致；
+#   3. 后缀匹配——文档常写「子项目内路径」（先 `cd host-js` 再 `node src/index.mjs`）。
+# 第一版只用了基准 1，而头部写的是基准 2：文档与实现不一致，实测 7 条抽样里 5 条是误报。
 
 rule g19.command-targets
 code    F-CMD-TARGET
@@ -9,5 +13,7 @@ code    F-CMD-TARGET
 scope   repo "**/*.md" exclude ["docs/md/**", "**/node_modules/**", "**/.venv*/**", "**/archive/**"]
 select  each file
 assert  all_resolve(md-commands())
-severity blocking
+# 降为 warn 的理由：命中率 25%（50 仓 303 条），抽样显示仍有「同名不同目录」的歧义，
+# 且阻断级误报会直接卡住别人的仓。参照实现把它算 blocking——所以我们与它不可比（见 reference-map）。
+severity warn
 applies platforms=[nt, posix]

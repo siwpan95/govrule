@@ -1,5 +1,32 @@
 # CHANGELOG
 
+## 0.70.0 —— 2026-11-28
+
+### 规则头写着「基准=文档目录」，实现只用了仓根
+`g19.command-targets` 的问题不是精度不够，是**文档与实现不一致**：
+头部写「解析基准 = 文档所在目录」，代码只按仓根解析。
+
+抽样 7 条，5 条的**文件其实就在仓里**：
+
+```
+bloodmusic  src/index.mjs   → host-js/src/index.mjs   （README 先 cd host-js）
+particlefx  fireworks.py    → examples/fireworks.py
+```
+
+改成三个基准逐个试：仓根 / 文档目录 / **后缀匹配**。命中率 29.35% → 25.55%。
+
+### 剩下的仍然不够准，所以降级
+再抽样：仍有「同名不同目录」的歧义（`tournament/reports/ml/import_human.mjs` vs `tools/import_human.mjs`）。
+阻断级误报会直接卡住别人的仓，因此：
+
+- `severity blocking` → **`warn`**；
+- 理由与复核数据写进规则头与 `reference-map.yml`；
+- 与参照仍不可比（它按 blocking 算）。
+
+这不是「修好了」，是「承认它还不可靠，先降级」。`exposure` 的「抽样」标记继续挂着。
+
+201 测试；本仓 0 阻断。
+
 ## 0.69.1 —— 2026-11-28
 
 ### 删一个规则文件，触发了「删除需留证」

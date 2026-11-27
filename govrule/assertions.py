@@ -198,20 +198,46 @@ def _all_resolve(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
     if len(a.args) != 1:
         raise DiagnosticError(Diagnostic("E-TYPE-ASSERT", "<rule>", rule.line, 1,
                                          "all_resolve 需要一个抽取参数", "all_resolve(md-links())", str(len(a.args))))
+    def _tracked_cache() -> list[str]:
+        nonlocal _tracked
+        if _tracked is None:
+            _tracked = repo.files("**/*")
+        return _tracked
+    _tracked: list[str] | None = None
     items = items_from(a.args[0], repo, scope_files)
     if not scope_files:
         return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0, note="scope 命中 0 个文件")
     # 「目标是否存在」问**文件系统**，不是「被跟踪清单」：
     # 刚写好还没 git add 的文档是真文件，不是断链（实测：新笔记未 add 时报 F-LINK-MISSING）。
     # 枚举（扫哪些文件）用 tracked，存在性用 stat——两者是不同的语义。
-    def _exists(rel: str) -> bool:
-        return (repo.root / rel).exists()
+    def _exists(rel: str, doc: str = "") -> bool:
+        """目标是否存在。**两个基准都要试**：仓根与文档所在目录。
+
+        为什么要两个：文档里的 `node src/index.mjs` 往往是相对**子项目目录**写的，
+        只按仓根解析会把它判成断链——实测 bloodmusic 的 `src/index.mjs`
+        实际在 `host-js/src/index.mjs`，7 条抽样里有 5 条属于这类误报。
+        """
+        if (repo.root / rel).exists():
+            return True
+        if doc:
+            parent = (repo.root / doc).parent
+            if (parent / rel).exists():
+                return True
+        # 后缀匹配：文档里的命令常写子项目内路径（README 先 `cd host-js` 再 `node src/index.mjs`）。
+        # 只看「同后缀是否存在」会放宽召回，但对比「要求路径必须在仓根」的误报率（实测 5/7），
+        # 这个取舍更划算：真正写错的路径（`src/indx.mjs`）依然匹配不到。
+        norm = rel.replace("\\", "/").lstrip("./")
+        suffix = "/" + norm
+        for tracked in _tracked_cache():
+            if tracked == norm or tracked.endswith(suffix):
+                return True
+        return False
     # 诊断码以规则声明为准：同一条断言（all_resolve）服务两条规则，
     # 码写死会让「规则说自己是 F-CMD-TARGET、输出却是 F-LINK-MISSING」。
     code = getattr(rule, "code", "") or "F-LINK-MISSING"
     findings = [Diagnostic(code, i.path, i.line, i.col,
                            "目标不存在", expected="仓内存在该文件", found=i.text)
-                for i in items if not _exists(i.text)]
+                for i in items if not _exists(i.text, i.path)]
     verdict = Verdict.FAIL if findings else Verdict.PASS
     return RuleResult(rule.rule_id, verdict, len(scope_files), findings=findings,
                       matched=len(items), extracted=len(items))

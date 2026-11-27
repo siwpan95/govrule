@@ -112,6 +112,8 @@ rules:
   g19.command-targets:
     ref: g19_docs_refs
     comparable: false
+    #: 2026-11-28 复核：命中率 25%（50 仓 303 条），抽样显示「同名不同目录」仍有歧义，
+    #: 已降为 warn。与参照不可比——它按 blocking 算，且解析基准与我们不同。
     note: >-
       命令目标。实测 bloodmusic：参照**全部**命中（only_ref=0），方向是我们更严。
       （旧 note 有三处失实，已按源码与实跑更正：
