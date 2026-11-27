@@ -16,6 +16,14 @@ rules:
       参照判「任何机器绝对路径」，本仓只判死根（父目录不存在）。
       差异类 LIVE_MACHINE_PATH；方向由 g20 负责。
 
+  g03b.encoded-credentials:
+    ref: none
+    comparable: false
+    note: >-
+      参照 g03 不解 base64（它的实现里没有解码步骤）。本规则是**超出参照**的补充：
+      依据混淆凭据调研，gitleaks 有 --max-decode-depth（默认关）、trufflehog 默认解，
+      我们取中间路线并降为 warn。没有参照可比，证据靠自测（一条正例 + 一条反例）。
+
   g03.credentials:
     ref: g03_credentials
     comparable: true
