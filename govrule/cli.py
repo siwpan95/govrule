@@ -641,6 +641,15 @@ def _cmd_ledger(args) -> int:
             slot["ref"] += 1
         if r.get("agree", 0) == 0:
             slot["empty"] += 1
+    contradictions = []
+    for rule, slot in by_rule.items():
+        mapped = declared_map.get(rule) if declared_map else None
+        if isinstance(mapped, dict) and str(mapped.get("ref")) in {"none", "None"}:
+            if slot.get("roots") or slot.get("clean"):
+                contradictions.append(rule)
+    if contradictions:
+        print("   参照声明矛盾：" + "、".join(sorted(contradictions))
+              + "（映射表写 ref: none，台账却有比对记录）")
     print("-- 按规则 --")
     for rule, slot in sorted(by_rule.items()):
         mapped = declared_map.get(rule) if declared_map else None
@@ -649,6 +658,13 @@ def _cmd_ledger(args) -> int:
                    else {True: "可比", "partial": "部分"}.get(mapped.get("comparable"), "无参照"))
         else:
             tag = "未声明"
+        no_ref = isinstance(mapped, dict) and str(mapped.get("ref")) in {"none", "None"}
+        if no_ref:
+            # 声明「无参照」却有比对记录：这些记录不可能有意义（没有对照物）。
+            # 把「两边都空 8 仓」读成「验证过 8 仓」是最容易发生的误读。
+            print(f"  {rule:<22} {tag:<6} 无参照，{len(slot.get('clean', ())) + len(slot['roots'])}"
+                  f" 条历史比对不计入证据")
+            continue
         print(f"  {rule:<22} {tag:<6} 对上 {len(slot['roots']):>3} 仓"
               f"  两边都空 {len(slot.get('clean', ())):>3} 仓"
               f"  漏报 {slot['ref']:>2}")

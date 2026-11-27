@@ -2275,3 +2275,23 @@ class TestRuleDigest(unittest.TestCase):
         self.assertNotEqual(combo, rule_digest(root, "a.one"))
         self.assertNotEqual(rule_digest(root, "a.one,nope"),
                             rule_digest(root, "a.one"))   # 缺成员 → 空
+
+
+class TestNoReferenceContradiction(unittest.TestCase):
+    """声明 ref: none 的规则不该有比对记录；有就说明声明与事实不一致。"""
+
+    def test_g03b_records_are_not_evidence(self):
+        import io as _io
+        from argparse import Namespace
+        from contextlib import redirect_stdout
+        from govrule.cli import _cmd_ledger
+        root = Path(__file__).resolve().parent.parent
+        buf = _io.StringIO()
+        with redirect_stdout(buf):
+            rc = _cmd_ledger(Namespace(ledger=root / "evidence/shadow-ledger.jsonl",
+                                       require=10, show=3, require_per_rule=1,
+                                       cases=root / "selftest/cases.yml", rules=root / "rules"))
+        out = buf.getvalue()
+        self.assertIn("参照声明矛盾", out)
+        self.assertIn("g03b", out)
+        self.assertEqual(rc, 0)          # 矛盾要报出来，但不因此拦住放行
