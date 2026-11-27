@@ -2536,3 +2536,94 @@ class TestCatalogLinks(unittest.TestCase):
         self.assertTrue(names, "目录里应当至少引用一条测试")
         missing = [n for n in sorted(names) if n not in src]
         self.assertEqual(missing, [], f"目录引用了不存在的测试：{missing}")
+
+
+class TestCatalogGapsClosed(unittest.TestCase):
+    """空真目录里标明「无锁测」的四条，逐条补上。"""
+
+    def test_b2_reason_table_views_are_consistent(self):
+        """B2：四个视图必须来自同一张表——键集合与取值域一致。"""
+        from govrule import values as v
+        keys = set(v.REASONS)
+        self.assertEqual(keys, set(v._REASON))
+        exits = {v.exit_of_reason(r) for r in keys}
+        self.assertEqual(len(exits), len(keys), "退出码必须两两不同")
+        for r in keys:
+            self.assertIsInstance(v.description_of(r), str)
+            self.assertIsInstance(v.verdict_of_reason(r), v.Verdict)
+        # 未知原因必须报错，不能静默
+        with self.assertRaises(ValueError):
+            v.exit_of_reason("nope")
+
+    def _ledger_rows(self, tmp: Path, n: int, extra: dict) -> Path:
+        import json
+        base = {"root": "r", "rule": "g01.dead-root", "at": "2026-11-27T10:00:00",
+                "control_ok": True, "control": {"exit": 1, "findings": 1},
+                "candidate": {"exit": 1, "findings": 1}, "empty": False,
+                "only_dsl": 0, "only_ref": 0, "agree": 1, "diverged": False, "note": ""}
+        rows = [dict(base, root=f"r{i}") for i in range(n)]
+        rows.append(dict(base, **extra))
+        p = tmp / "l.jsonl"
+        p.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+        return p
+
+    def test_b3_partial_miss_does_not_break_streak(self):
+        """B3：部分可比规则的漏报单列，不应打断连续计数。"""
+        import io as _io
+        from argparse import Namespace
+        from contextlib import redirect_stdout
+        from govrule.cli import _cmd_ledger
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        led = self._ledger_rows(root, 9, {
+            "rule": "g19.links-resolve,g19.command-targets", "root": "z",
+            "only_ref": 2, "diverged": True})
+        # 台账旁边必须有映射表：partial 的判定来自它（映射表缺省时该规则不算部分可比）
+        map_text = chr(10).join([
+            "rules:",
+            "  g19.links-resolve,g19.command-targets:",
+            "    ref: g19_docs_refs",
+            "    comparable: partial",
+            "    covers: [command-target]",
+            "    missing: [path-ref]",
+            "",
+        ])
+        (root / "reference-map.yml").write_text(map_text, encoding="utf-8")
+        buf = _io.StringIO()
+        with redirect_stdout(buf):
+            _cmd_ledger(Namespace(ledger=led, require=1, show=1, require_per_rule=1,
+                                  cases=root / "none.yml"))
+        out = buf.getvalue()
+        self.assertIn("部分可比另", out)
+        import re as _re
+        m = _re.search(r"连续无未解释漏报 (\d+) 条", out)
+        self.assertIsNotNone(m)
+        self.assertGreater(int(m.group(1)), 1, "部分漏报不应把连续数打断到 1")
+
+    def test_d1_no_ref_row_hides_counts(self):
+        """D1：声明 ref: none 的规则，行内不得出现「仓」数。"""
+        import io as _io
+        from contextlib import redirect_stdout
+        import sys as _s
+        from govrule.cli import main
+        root = Path(__file__).resolve().parent.parent
+        old = _s.argv
+        _s.argv = ["govrule", "ledger", "--rules", str(root / "rules")]
+        buf = _io.StringIO()
+        try:
+            with redirect_stdout(buf):
+                main()
+        finally:
+            _s.argv = old
+        line = [l for l in buf.getvalue().splitlines()
+                if "g03b" in l and "不计入证据" in l][0]
+        self.assertIn("不计入证据", line)
+        self.assertNotIn("仓", line)
+
+    def test_d3_truncation_hint_does_not_mislead(self):
+        """D3：截断提示不得再教人加 --list-all（实测无效）。"""
+        from govrule.shadow import TRUNCATION_MARKERS  # noqa: F401
+        src = (Path(__file__).resolve().parent.parent / "govrule" / "shadow.py").read_text(encoding="utf-8")
+        self.assertNotIn("加 --list-all 重跑", src)
+        self.assertIn("list-all", src)  # 应说明它无效，而不是消失
