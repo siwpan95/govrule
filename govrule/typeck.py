@@ -18,7 +18,7 @@ from .diagnostics import Diagnostic, code_status
 
 #: 取值函数的签名：名字 -> (最少参数, 最多参数, 允许的 flag)
 EXTRACTORS: dict[str, tuple[int, int, frozenset[str]]] = {
-    "text-lines": (0, 2, frozenset({"comments", "fences"})),
+    "text-lines": (0, 3, frozenset({"comments", "fences", "base64"})),
     "filename": (0, 0, frozenset()),
     "file-meta": (0, 0, frozenset()),
     "md-links": (0, 0, frozenset()),

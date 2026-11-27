@@ -1233,3 +1233,30 @@ class TestKnownGap(unittest.TestCase):
         res = run_case(case, root)
         self.assertTrue(res.ok)          # 边界样例本就该通过（不检出）
         self.assertTrue(case.known_gap)  # 但它要能被单独统计
+
+
+class TestBase64Decode(unittest.TestCase):
+    """解码只扩大输入面，不引入新判据；只解一层。"""
+
+    def test_decodes_and_matches(self):
+        import base64
+        from govrule.facts import Repo, extract_text_lines
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        token = "g" + "hp_" + "A" * 36
+        (root / "a.py").write_text(
+            'B = "%s"\n' % base64.b64encode(token.encode()).decode(), encoding="utf-8")
+        items, scanned = extract_text_lines(Repo(root), ["a.py"], {"base64"})
+        self.assertEqual(scanned, 1)
+        self.assertTrue(any(token in i.text for i in items))
+        self.assertEqual(items[0].data.get("decoded"), "base64")
+
+    def test_plain_text_not_decoded(self):
+        from govrule.facts import Repo, extract_text_lines
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "a.py").write_text("x = 1\n", encoding="utf-8")
+        items, _ = extract_text_lines(Repo(root), ["a.py"], {"base64"})
+        self.assertEqual(items, [])

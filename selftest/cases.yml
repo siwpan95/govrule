@@ -319,10 +319,17 @@ cases:
         TOKEN = ("${TOKEN_PREFIX}"
                  "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345")
 
-  - id: gap-g03-base64
-    rule: g03.credentials
-    known_gap: true
-    expect: pass
+  # base64 不再是边界：g03b 覆盖它（默认 warn）。
+  - id: g03b-base64-token
+    rule: g03b.encoded-credentials
+    expect: F-CREDENTIAL-B64
     files:
       src/d.py: |
         BLOB = "Z2hwX0FCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaMDEyMzQ1"
+
+  - id: g03b-base64-harmless
+    rule: g03b.encoded-credentials
+    expect: pass
+    files:
+      src/e.py: |
+        CONFIG = "aGVsbG8gd29ybGQgZnJvbSBnb3ZydWxlIHRlc3QgZml4dHVyZQ=="

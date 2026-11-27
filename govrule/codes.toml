@@ -146,6 +146,12 @@ kind = "finding"
 severity = "error"
 since = "0.10.0"
 
+[codes.F-CREDENTIAL-B64]
+title = "base64 编码的凭据"
+kind = "finding"
+severity = "warning"
+since = "0.21.0"
+
 [codes.F-CMD-TARGET]
 title = "文档代码段里的命令目标不存在"
 kind = "finding"

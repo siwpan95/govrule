@@ -102,6 +102,7 @@ applies platforms=[nt, posix]
 | `filename()` / `file-meta()` | 文件名 / 文件元数据（`line.size`） |
 | `md-links()` | Markdown 链接，归一化为仓内相对路径 |
 | `md-commands()` | 代码段里的命令目标（`node src/a.mjs` → `src/a.mjs`），两种基准都试 |
+| `text-lines(base64)` | 先 base64 解码再逐行判；只解一层，命中标记 `decoded:base64` |
 | `files(模式, *排除)` | 文件清单 |
 | `yaml-query(模式, 查询[, basename])` | 按路径查询取值 |
 | `siblings()` | 发布区里的 git 工作树（唯一越出仓根的读取） |

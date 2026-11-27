@@ -159,8 +159,32 @@ def extract_text_lines(repo: Repo, files: list[str], strip: set[str]) -> tuple[l
             if not stripped:
                 continue
             col = len(line) - len(line.lstrip()) + 1
+            if "base64" in strip:
+                # 解码不引入新判据，只扩大原判据的输入面（gitleaks/trufflehog 同法）。
+                # 只解一层：多层解码会把误报推高一个量级，而收益是边际的。
+                for blob, decoded in _decode_b64(line):
+                    items.append(Item(path=rel, line=lineno, col=col, text=decoded,
+                                      data={"decoded": "base64", "blob": blob[:24]}))
+                continue
             items.append(Item(path=rel, line=lineno, col=col, text=line))
     return items, scanned
+
+
+_B64 = __import__("re").compile(r"[A-Za-z0-9+/]{24,}={0,2}")
+
+
+def _decode_b64(line: str):
+    """把行内看起来像 base64 的片段解出来（可打印才算），逐条产出。"""
+    import base64 as _b64
+    for m in _B64.finditer(line):
+        blob = m.group(0)
+        try:
+            raw = _b64.b64decode(blob + "=" * (-len(blob) % 4), validate=True)
+            text = raw.decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if all(32 <= ord(ch) < 127 or ch in " " for ch in text):
+            yield blob, text
 
 
 def extract_filenames(repo: Repo, files: list[str]) -> tuple[list[Item], int]:
