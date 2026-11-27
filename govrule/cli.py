@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -432,6 +433,10 @@ def _cmd_ledger(args) -> int:
     而被拖住的理由与安全无关。
     """
     import json
+    # --json 时把人类可读输出静音：机读消费者不该在 stdout 里先吃到一堆中文
+    _saved_stdout = sys.stdout
+    if getattr(args, "json", False):
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
     path = Path(args.ledger)
     if not path.is_file():
         print(f"{path}: 台账不存在", file=sys.stderr)
@@ -772,6 +777,31 @@ def _cmd_ledger(args) -> int:
         print(f"   差异类生效：{cid}")
     for issue in class_issues:
         print("   差异类失效：" + issue)
+    if getattr(args, "json", False):
+        # 每个数字都带 definition：标签与定义绑在同一结构里，
+        # 改定义时必须同时改这里，否则 diff 里看得见（而改标签不会）。
+        metrics = {
+            "records": {"value": len(records), "definition": "台账里的记录总条数（含作废与历史）"},
+            "both_empty": {"value": empty, "definition": "双方均无命中的记录数；不构成证据"},
+            "void": {"value": len(void), "definition": "对照侧没跑成（ENV/超时/命令缺失/截断）的记录数"},
+            "valid_rate": {"value": round(valid_rate, 4), "definition": "非作废记录占比"},
+            "unexplained_miss": {"value": len(miss), "definition": "可比规则中 only_ref>0 且未归入差异类的记录数"},
+            "partial_miss": {"value": len(partial_miss), "definition": "部分可比规则中 only_ref>0 的记录数（单列，不计入未解释）"},
+            "streak": {"value": streak, "definition": "自末尾向前连续「已解释」的记录条数（数记录，不是放行次数）"},
+            "evidence_roots": {"value": len(hit_roots), "definition": "至少有一次双方同位置命中的仓数"},
+            "evidence_required": {"value": args.require, "definition": "放行所需的证据仓数"},
+            "replayable": {"value": rep.get("replayable", 0), "definition": "tracked 口径且记了 commit，可原样复算"},
+            "fixable": {"value": rep.get("fixable", 0), "definition": "tracked 但缺 commit，重跑即可补"},
+            "lost": {"value": rep.get("lost", 0), "definition": "walk 口径，依赖当时文件系统快照，原理上不可复现"},
+        }
+        sys.stdout = _saved_stdout
+        print(json.dumps({
+            "verdict": "pass" if ok else "hold",
+            "exit": EXIT_OK if ok else EXIT_INCOMPLETE,
+            "metrics": metrics,
+        }, ensure_ascii=False, indent=2))
+        return EXIT_OK if ok else EXIT_INCOMPLETE
+
     return EXIT_OK if ok else EXIT_INCOMPLETE
 
 
@@ -895,6 +925,8 @@ def main(argv: list[str] | None = None) -> int:
     lg.add_argument("--require", type=int, default=10,
                     help="需要多少个「有实据」的仓（不是多少条记录）")
     lg.add_argument("--show", type=int, default=8)
+    lg.add_argument("--json", action="store_true",
+                    help="机读输出：每个数值自带 definition，避免标签与定义脱节")
     lg.add_argument("--rules", type=Path,
                     help="规则目录：给了就检查证据是否对应当前这版规则")
     lg.add_argument("--cases", default="selftest/cases.yml", type=Path,

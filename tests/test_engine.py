@@ -2295,3 +2295,38 @@ class TestNoReferenceContradiction(unittest.TestCase):
         self.assertIn("参照声明矛盾", out)
         self.assertIn("g03b", out)
         self.assertEqual(rc, 0)          # 矛盾要报出来，但不因此拦住放行
+
+
+class TestLedgerJsonSelfDescribing(unittest.TestCase):
+    """每个数字必须自带 definition：标签与定义同源，改一个就得改另一个。"""
+
+    def _run_json(self):
+        import io as _io
+        import json as _json
+        import sys as _s
+        from contextlib import redirect_stdout
+        from govrule.cli import main
+        root = Path(__file__).resolve().parent.parent
+        old = _s.argv
+        _s.argv = ["govrule", "ledger", "--rules", str(root / "rules"), "--json",
+                   "--ledger", str(root / "evidence" / "shadow-ledger.jsonl")]
+        buf = _io.StringIO()
+        try:
+            with redirect_stdout(buf):
+                main()
+        finally:
+            _s.argv = old
+        return _json.loads(buf.getvalue())
+
+    def test_every_metric_has_definition(self):
+        d = self._run_json()
+        self.assertIn("metrics", d)
+        for name, m in d["metrics"].items():
+            self.assertIn("value", m, name)
+            self.assertIn("definition", m, name)
+            self.assertGreater(len(m["definition"]), 6, f"{name} 的定义太短")
+
+    def test_counts_are_consistent(self):
+        d = self._run_json()["metrics"]
+        self.assertEqual(d["records"]["value"],
+                         d["replayable"]["value"] + d["fixable"]["value"] + d["lost"]["value"])
