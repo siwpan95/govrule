@@ -424,14 +424,25 @@ def _cmd_exposure(args) -> int:
     if dropped:
         print("   未纳入：" + "、".join(f"{n}({why})" for n, why in dropped))
         print("   注意：分子与分母都只覆盖已纳入的仓，结论不适用于整批")
-    print(f"  {'rule':<34}{'仓':>4}{'曝光':>10}{'命中':>6}{'命中率':>9}  复核  转正判据")
+    triage = {}
+    tdir = Path(args.rules).parent / "evidence" / "triage"
+    if tdir.is_dir():
+        from .yamlite import parse_all as _pa
+        for f in tdir.glob("*.yml"):
+            try:
+                d = _pa(f.read_text(encoding="utf-8"))[0].data or {}
+            except Exception:                       # noqa: BLE001
+                continue
+            triage[str(d.get("rule") or "")] = str(d.get("decision") or "")
+    print(f"  {'rule':<34}{'仓':>4}{'曝光':>10}{'命中':>6}{'命中率':>9}  复核  裁决  转正判据")
     for rule, slot in sorted(per_rule.items()):
         rate = (slot["hits"] / slot["examined"]) if slot["examined"] else 0.0
         # 复核标记：命中率不是误报率（本仓无标注），只能作为**抽样复核的触发线**。
         # 参考量级：Google 的实测口径是警告类误报 <10%、阻断类接近 0；Coverity 经验是 >30% 被忽略。
         flagged = "抽样" if rate > 0.10 else "    "
+        decision = triage.get(rule, "")
         line = (f"  {rule:<34}{slot['repos']:>4}{slot['examined']:>10}"
-                f"{slot['hits']:>6}{rate:>8.2%}  {flagged}  ")
+                f"{slot['hits']:>6}{rate:>8.2%}  {flagged}  {decision:<16}")
         if status_of.get(rule) != "experimental":
             print(line + "—")
             continue

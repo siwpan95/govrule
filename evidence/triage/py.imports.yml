@@ -1,0 +1,27 @@
+# 抽样裁决：py.imports（已退役）
+# 结论必须是数据：人能读，机器能数。散文留在 CHANGELOG，表留在这里。
+rule: py.imports
+reviewed_at: 2026-11-28
+decision: retire
+method: 跨 73 个仓跑全量，按命中内容归类（命中形态单一，非随机抽样）
+counts:
+  fp: 4
+  tp: 0
+  unsure: 0
+samples:
+  - repo: an-engine
+    target: numpy
+    outcome: FP
+    why: 第三方包，本机没装
+  - repo: an-engine
+    target: pygame
+    outcome: FP
+    why: 同上
+  - repo: an-engine
+    target: scipy
+    outcome: FP
+    why: 同上
+  - repo: an-engine
+    target: ollama
+    outcome: FP
+    why: 同上

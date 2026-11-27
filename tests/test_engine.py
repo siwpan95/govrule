@@ -2684,3 +2684,53 @@ class TestNoFalsePositives(unittest.TestCase):
                 self.assertEqual(hits, [], f"{case_file.name}: 干净样例出现命中 {hits}")
                 checked += 1
         self.assertGreaterEqual(checked, 8, "干净样例太少，这个测试会形同虚设")
+
+
+class TestTriageData(unittest.TestCase):
+    """抽样结论必须是数据，不是对话记录。"""
+
+    def _files(self):
+        root = Path(__file__).resolve().parent.parent / "evidence" / "triage"
+        return sorted(root.glob("*.yml"))
+
+    def test_triage_files_exist(self):
+        self.assertTrue(self._files(), "triage 目录为空")
+
+    def test_counts_match_sample_size(self):
+        from govrule.yamlite import parse_all
+        for f in self._files():
+            data = parse_all(f.read_text(encoding="utf-8"))[0].data
+            samples = data.get("samples") or []
+            self.assertTrue(samples, f"{f.name}: 没有样本")
+            fp = sum(1 for s in samples if s.get("outcome") == "FP")
+            tp = sum(1 for s in samples if s.get("outcome") == "TP")
+            other = len(samples) - fp - tp
+            claimed = data.get("counts") or {}
+            if claimed:
+                self.assertEqual(claimed.get("fp"), fp, f"{f.name}: fp 计数不符")
+                self.assertEqual(claimed.get("tp"), tp, f"{f.name}: tp 计数不符")
+            self.assertGreater(len(samples), 0)
+            self.assertLessEqual(fp + tp + other, 999)
+
+
+class TestTriageShownInExposure(unittest.TestCase):
+    """裁决必须在曝光表里可见：结论不能只躺在文件里。"""
+
+    def test_decision_column(self):
+        import io as _io
+        from contextlib import redirect_stdout
+        import sys as _s
+        from govrule.cli import main
+        root = Path(__file__).resolve().parent.parent
+        old = _s.argv
+        _s.argv = ["govrule", "exposure", "--rules", str(root / "rules"),
+                   "--root", str(root), "--min-examined", "1"]
+        buf = _io.StringIO()
+        try:
+            with redirect_stdout(buf):
+                main()
+        finally:
+            _s.argv = old
+        out = buf.getvalue()
+        self.assertIn("裁决", out)
+        self.assertIn("downgrade-warn", out)

@@ -1,0 +1,39 @@
+# 抽样裁决：g19.command-targets（降级为 warn）
+# 结论必须是数据：人能读，机器能数。散文留在 CHANGELOG，表留在这里。
+rule: g19.command-targets
+reviewed_at: 2026-11-28
+decision: downgrade-warn
+method: 随机取 8 个仓，每仓最多 3 条命中（种子 7）
+counts:
+  fp: 4
+  tp: 2
+  unsure: 1
+samples:
+  - repo: bloodmusic
+    target: src/index.mjs
+    outcome: FP
+    why: 实际在 host-js/src/index.mjs，README 先 cd host-js
+  - repo: bloodmusic
+    target: src/cli.mjs
+    outcome: FP
+    why: 同上
+  - repo: particlefx
+    target: fireworks.py
+    outcome: FP
+    why: 实际在 examples/fireworks.py
+  - repo: particlefx
+    target: light_field_demo.py
+    outcome: FP
+    why: 同上
+  - repo: musickit
+    target: radio/radio-apk/gradlew
+    outcome: TP
+    why: 仓内确实没有
+  - repo: novel-reader
+    target: game.py
+    outcome: TP
+    why: 仓内确实没有
+  - repo: weiqi_lab
+    target: tournament/reports/ml/import_human.mjs
+    outcome: unsure
+    why: 仅 tools/import_human.mjs 同名，路径不同
