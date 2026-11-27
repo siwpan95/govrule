@@ -1752,3 +1752,19 @@ class TestSingleSource(unittest.TestCase):
                 for perm in itertools.permutations(combo)
             }
             self.assertEqual(len(codes), 1, f"次序影响了结果：{combo} → {codes}")
+
+
+class TestReferenceEnvCode(unittest.TestCase):
+    """参照实现的 3 = EXIT_ENV（环境无法支持判定），必须记作 void。"""
+
+    def test_reference_env_exit_is_void(self):
+        from govrule.shadow import VOID_CODES, compare
+        self.assertEqual(VOID_CODES[3], "env")
+        rec = compare([], 3, set(), Path("."), "d", 0, "r")
+        self.assertFalse(rec.control_ok)
+        self.assertEqual(rec.void_reason, "env")
+
+    def test_ledger_backfill_treats_3_as_void(self):
+        """旧记录没有 control_ok，按退出码反推时也必须认 3。"""
+        from govrule.shadow import VOID_CODES
+        self.assertIn(3, VOID_CODES)          # cli 的归一化直接用这张表

@@ -26,6 +26,16 @@ from pathlib import Path
 from .evaluator import RuleResult
 
 
+#: 参照实现的退出码 → 作废原因。
+#:
+#: 关键：参照（allin-governance 的 gates）把 **3 定义为 EXIT_ENV**——
+#: 「环境无法支持判定」（govlib.py:48）。那是**没跑成**，不是「跑完没问题」。
+#: 早先只认 2/124/125，于是参照的环境失败会被当成一次有效比对（findings=0），
+#: DSL 侧的任何发现都会被记成 only_dsl —— 纯属编造的「分歧」。
+#: 目前台账里还没有 exit 3 的记录，这是提前堵住的洞。
+VOID_CODES = {2: "usage", 3: "env", 124: "timeout", 125: "env"}
+
+
 @dataclass
 class ShadowRecord:
     at: str
@@ -88,8 +98,8 @@ def compare(candidate: list[RuleResult], ref_code: int, ref_lines: set[tuple[str
     # 参照实现跑不起来（ENV / 超时 / 未安装）时，分歧数没有意义
     # 2 = 参照侧用法错误（参数不对/依赖缺失），124/125 = 超时/起不来。
     # 这三种都不代表「参照跑完且没有发现问题」，一律作废。
-    control_ok = ref_code not in (2, 124, 125)
-    void_reason = {2: "usage", 124: "timeout", 125: "env"}.get(ref_code, "")
+    control_ok = ref_code not in VOID_CODES
+    void_reason = VOID_CODES.get(ref_code, "")
     return ShadowRecord(
         at=_dt.datetime.now().astimezone().isoformat(timespec="seconds"),
         root=Path(root).name if root else "",   # 只记仓名：台账要入库，不能带盘符

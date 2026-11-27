@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 
 from . import baseline as bl_mod
+from .shadow import VOID_CODES
 from . import sarif as sarif_mod
 from . import shadow as shadow_mod
 from . import typeck as tc
@@ -350,7 +351,7 @@ def _cmd_ledger(args) -> int:
     for r in records:
         # 以退出码为准，覆盖存下来的 control_ok：早期版本把 exit 2 记成「有效」，
         # 那 70 条全是 findings=0 的假分歧（调研实测）。
-        r["control_ok"] = (r.get("control") or {}).get("exit") not in (2, 124, 125)
+        r["control_ok"] = (r.get("control") or {}).get("exit") not in VOID_CODES
 
     latest: dict[tuple[str, str], dict] = {}
     for r in records:
@@ -426,8 +427,7 @@ def _cmd_ledger(args) -> int:
         # 老记录没有 void_reason 字段，但记了 control.exit——按退出码反推，不算臆测
         if r.get("void_reason"):
             return str(r["void_reason"])
-        return {2: "usage", 124: "timeout", 125: "env"}.get(
-            (r.get("control") or {}).get("exit"), "unknown")
+        return VOID_CODES.get((r.get("control") or {}).get("exit"), "unknown")
 
     for r in void:
         k = _reason(r)
