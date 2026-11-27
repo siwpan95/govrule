@@ -803,11 +803,21 @@ def main(argv: list[str] | None = None) -> int:
         return code
 
     if args.json:
+        counts = {"pass": 0, "fail": 0, "unknown": 0, "skip": 0}
+        for r in results:
+            counts[r.verdict.value] = counts.get(r.verdict.value, 0) + 1
+        # 只在退出码上给一个数字，消费者得反推「为什么」：把原因显式写出来。
+        reason = ("blocking" if any(r.verdict is Verdict.FAIL for r in results)
+                  else "incomplete" if any(r.verdict is Verdict.UNKNOWN for r in results)
+                  else "ok" if any(r.verdict is Verdict.PASS for r in results)
+                  else "incomplete")
         print(json.dumps({
             "root": str(args.root),
             "platform": args.platform,
             "verdict": verdict.value,
             "exit": code,
+            "exit_reason": reason,
+            "counts": counts,
             "rules": [
                 {
                     "rule": r.rule_id,

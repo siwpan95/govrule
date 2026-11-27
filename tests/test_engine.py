@@ -1606,3 +1606,37 @@ class TestOneComposer(unittest.TestCase):
         # 同一结果交给旧的一元映射会是 3——这正是要消灭的分歧
         from govrule.values import exit_code, combine_all
         self.assertEqual(exit_code(combine_all([r.verdict for r in res])), 3)
+
+
+class TestMachineReadableReason(unittest.TestCase):
+    """退出码要带原因，且 SARIF 的 executionSuccessful 不能被 FAIL 打成 false。"""
+
+    def _results(self, *verdicts):
+        from govrule.evaluator import RuleResult
+        return [RuleResult(f"r{i}", v, 1) for i, v in enumerate(verdicts)]
+
+    def test_sarif_execution_successful_when_failing_with_findings(self):
+        from govrule.sarif import build
+        from govrule.values import Verdict as V
+        d = build(self._results(V.FAIL), Path("."))
+        inv = d["runs"][0]["invocations"][0]
+        self.assertTrue(inv["executionSuccessful"])   # 跑成了，只是发现了问题
+        self.assertEqual(inv["exitCode"], 1)
+        self.assertEqual(inv["exitCodeDescription"], "blocking")
+
+    def test_sarif_unknown_is_not_successful(self):
+        from govrule.sarif import build
+        from govrule.values import Verdict as V
+        d = build(self._results(V.UNKNOWN), Path("."))
+        inv = d["runs"][0]["invocations"][0]
+        self.assertFalse(inv["executionSuccessful"])
+        self.assertEqual(inv["exitCode"], 3)
+        self.assertEqual(inv["exitCodeDescription"], "incomplete")
+
+    def test_reason_precedence(self):
+        from govrule.sarif import _exit_reason
+        from govrule.values import Verdict as V
+        self.assertEqual(_exit_reason(self._results(V.PASS, V.SKIP)), "ok")
+        self.assertEqual(_exit_reason(self._results(V.PASS, V.UNKNOWN)), "incomplete")
+        self.assertEqual(_exit_reason(self._results(V.FAIL, V.UNKNOWN)), "blocking")
+        self.assertEqual(_exit_reason([]), "incomplete")

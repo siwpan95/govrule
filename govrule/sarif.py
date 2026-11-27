@@ -33,6 +33,31 @@ def _rules_meta(used_codes: set[str]) -> list[dict]:
     return out
 
 
+def _counts(results: list[RuleResult]) -> dict[str, int]:
+    out = {"pass": 0, "fail": 0, "unknown": 0, "skip": 0}
+    for r in results:
+        out[r.verdict.value] = out.get(r.verdict.value, 0) + 1
+    return out
+
+
+def _exit_reason(results: list[RuleResult]) -> str:
+    """退出码的**原因**，机器可读。与 cli.aggregate 的优先级保持一致。"""
+    vs = [r.verdict.value for r in results]
+    if not vs:
+        return "incomplete"
+    if "fail" in vs:
+        return "blocking"
+    if "unknown" in vs:
+        return "incomplete"
+    if "pass" in vs:
+        return "ok"
+    return "incomplete"
+
+
+def _exit_code(results: list[RuleResult]) -> int:
+    return {"ok": 0, "blocking": 1, "incomplete": 3}[_exit_reason(results)]
+
+
 def build(results: list[RuleResult], root: Path) -> dict:
     used = {f.code for r in results for f in (*r.findings, *r.warned)}
     findings = [f for r in results for f in r.findings]
@@ -63,9 +88,19 @@ def build(results: list[RuleResult], root: Path) -> dict:
             "originalUriBaseIds": {"SRCROOT": {"uri": Path(root).resolve().as_uri() + "/"}},
             "results": results_out,
             "invocations": [{
-                "executionSuccessful": all(r.verdict.value in {"pass", "skip"} for r in results),
-                "properties": {r.rule_id: {"scanned": r.scanned, "verdict": r.verdict.value,
-                                           "matched": r.matched} for r in results},
+                # executionSuccessful 说的是「工具跑成了没有」，不是「有没有发现问题」。
+                # 原先写成 all(pass|skip)：一旦有 FAIL 就 false，消费方会当成工具崩了，
+                # 反而把 results 里真实的违规丢掉。判不了（UNKNOWN）才是没跑成。
+                "executionSuccessful": all(r.verdict.value != "unknown" for r in results),
+                "exitCode": _exit_code(results),
+                "exitCodeDescription": _exit_reason(results),
+                "properties": {
+                    "exitReason": _exit_reason(results),
+                    "counts": _counts(results),
+                    "rules": {r.rule_id: {"scanned": r.scanned, "verdict": r.verdict.value,
+                                          "matched": r.matched, "examined": r.extracted}
+                              for r in results},
+                },
             }],
         }],
     }

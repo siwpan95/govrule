@@ -1,5 +1,27 @@
 # CHANGELOG
 
+## 0.32.0 —— 2026-11-27
+
+### SARIF 的 executionSuccessful 被用反了
+原实现：`executionSuccessful = all(verdict in {pass, skip})`。一旦有 FAIL 就变 false。
+
+但 SARIF 里这个字段说的是**工具跑成了没有**，不是**有没有发现问题**。
+按原写法，有违规的仓会被消费方当成「工具崩了」——恰好把 `results` 里真实的违规丢掉。
+正确判据是：只有判不了（UNKNOWN）才算没跑成。
+
+同时补 `exitCode` / `exitCodeDescription` / `properties.counts`。
+
+### `--json` 也带上原因
+```json
+{"verdict": "pass", "exit": 0, "exit_reason": "ok",
+ "counts": {"pass": 9, "fail": 0, "unknown": 0, "skip": 0}}
+```
+
+`exit_reason` 取值 `ok|blocking|incomplete`，优先级与 `aggregate()` 一致（三处必须同源，
+否则又会出现 run 与 sarif 各说各话）。
+
+145 测试（新增 3 个：FAIL 仍算执行成功、UNKNOWN 不算、原因优先级）。
+
 ## 0.31.0 —— 2026-11-27
 
 ### 上一轮的修复只覆盖了一半
