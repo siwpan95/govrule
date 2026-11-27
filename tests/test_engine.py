@@ -2710,7 +2710,14 @@ class TestTriageData(unittest.TestCase):
                 self.assertEqual(claimed.get("fp"), fp, f"{f.name}: fp 计数不符")
                 self.assertEqual(claimed.get("tp"), tp, f"{f.name}: tp 计数不符")
             self.assertGreater(len(samples), 0)
-            self.assertLessEqual(fp + tp + other, 999)
+            # 区间字段必须与 stats 实算一致：n/k 对得上，且 k/n 落在区间内
+            st = data.get("stats") or {}
+            if st:
+                from govrule.stats import cp_interval
+                self.assertEqual(st.get("n"), len(samples), f"{f.name}: n 与样本数不符")
+                lo, hi = cp_interval(int(st["k"]), int(st["n"]))
+                self.assertAlmostEqual(st["ci_lower"], round(lo, 3), places=3, msg=f.name)
+                self.assertAlmostEqual(st["ci_upper"], round(hi, 3), places=3, msg=f.name)
 
 
 class TestTriageShownInExposure(unittest.TestCase):
@@ -2734,3 +2741,19 @@ class TestTriageShownInExposure(unittest.TestCase):
         out = buf.getvalue()
         self.assertIn("裁决", out)
         self.assertIn("downgrade-warn", out)
+
+
+class TestClopperPearson(unittest.TestCase):
+    """区间必须与调研给的已知值一致；两侧端点要能说清「哪边没信息」。"""
+
+    def test_known_values(self):
+        from govrule.stats import cp_interval
+        self.assertAlmostEqual(cp_interval(0, 7)[1], 0.348, places=3)    # 0/7 上界
+        self.assertAlmostEqual(cp_interval(7, 7)[0], 0.652, places=3)    # 7/7 下界
+        self.assertAlmostEqual(cp_interval(0, 29)[1], 0.098, places=3)   # 0/29 → <10%
+        self.assertAlmostEqual(cp_interval(29, 29)[0], 0.902, places=3)  # 29/29 → >90%
+
+    def test_endpoints_carry_no_information(self):
+        from govrule.stats import cp_interval
+        self.assertEqual(cp_interval(0, 7)[0], 0.0)    # 全无 → 下界恒 0
+        self.assertEqual(cp_interval(7, 7)[1], 1.0)    # 全有 → 上界恒 1

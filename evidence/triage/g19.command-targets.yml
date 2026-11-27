@@ -8,6 +8,16 @@ counts:
   fp: 4
   tp: 2
   unsure: 1
+# 区间：Clopper-Pearson **单侧** 95%，k=4 / n=7
+# 下界 22.5% 已远超 10%，上界 87.1% 又无法排除高误报 —— 结论只能是「不够，不能阻断」
+# 想证明「误报率 <10%」需要 29 条样本且 0 条误报（0/29 上界 9.8%）
+stats:
+  n: 7
+  k: 4
+  method: clopper-pearson-one-sided-95
+  ci_lower: 0.225
+  ci_upper: 0.871
+  next_n: 29
 samples:
   - repo: bloodmusic
     target: src/index.mjs

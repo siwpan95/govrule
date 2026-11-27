@@ -8,6 +8,15 @@ counts:
   fp: 4
   tp: 0
   unsure: 0
+# 4/4 全误报：单侧 95% 下界 47.3%（上界恒为 1，无信息）。
+# 注意：这里的 4 条不是随机抽样，而是「形态归类」——所以区间只作参考，不用于推断全量。
+stats:
+  n: 4
+  k: 4
+  method: clopper-pearson-one-sided-95
+  ci_lower: 0.473
+  ci_upper: 1.0
+  next_n: 0
 samples:
   - repo: an-engine
     target: numpy
