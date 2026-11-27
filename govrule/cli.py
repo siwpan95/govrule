@@ -666,7 +666,7 @@ def _cmd_ledger(args) -> int:
                   f" 条历史比对不计入证据")
             continue
         print(f"  {rule:<22} {tag:<6} 对上 {len(slot['roots']):>3} 仓"
-              f"  两边都空 {len(slot.get('clean', ())):>3} 仓"
+              f"  我方零命中 {len(slot.get('clean', ())):>3} 仓"
               f"  漏报 {slot['ref']:>2}")
     by_reason: dict[str, int] = {}
     def _reason(r) -> str:
@@ -704,12 +704,13 @@ def _cmd_ledger(args) -> int:
             print(f"   判定域混用（敏感规则 {rule}）："
                   + "、".join(f"{k} {v} 条" for k, v in sorted(per.items()))
                   + "（0.46.0 起为 tracked，两代数字不可比）")
-    print(f"== ledger | {len(records)} 条（空跑 {empty} / 作废 {len(void)}"
+    print(f"== ledger | {len(records)} 条（双方零命中 {empty} / 作废 {len(void)}"
           f"{'：' + '、'.join(f'{k}={v}' for k, v in sorted(by_reason.items())) if by_reason else ''}）"
           f" | 有效率 {valid_rate:.0%}"
           f" | 未解释漏报 {len(miss)}（部分可比另 {len(partial_miss)}）"
-          f" | 连续可放行 {streak} | 有实据的仓 {len(hit_roots)}/{args.require}"
+          f" | 连续无未解释漏报 {streak} 条 | 有实据的仓 {len(hit_roots)}/{args.require}"
           f"（差异类 {len(classes)}）")
+    print("  明细：对齐=双方同位置命中｜漏=参照有我方无（我方漏报）｜多=我方有参照无（我方多报）")
     for r in records[-args.show:]:
         mark = "ok  " if explained(r) else "MISS"
         print(f"  {mark} {r.get('at','')[:19]} {str(r.get('rule') or 'g01.dead-root'):<20} {r.get('root',''):<24} "
@@ -902,7 +903,7 @@ def main(argv: list[str] | None = None) -> int:
     lg.add_argument("--min-valid-rate", dest="min_valid_rate", type=float, default=0.8,
                     help="作废记录占比上限（有效率下限）")
     lg.add_argument("--require-per-rule", type=int, default=1,
-                    help="每条可比规则至少要有的「对齐仓」数量；无对齐时按「两边都空」的 10 倍计")
+                    help="每条可比规则至少要有的「对齐仓」数量；无对齐时按「我方零命中」的 10 倍计")
 
     st = sub.add_parser("selftest", allow_abbrev=False, help="证明每条判据在坏输入下真的会红")
     st.add_argument("--cases", required=True, type=Path, help="用例文件（YAML）")
@@ -990,7 +991,7 @@ def main(argv: list[str] | None = None) -> int:
                 rec.void_reason = "truncated"
                 rec.only_dsl = rec.only_ref = rec.agree = 0
                 rec.diverged = False
-                rec.note = "参照输出被截断（默认只列 20 条）：加 --list-all 重跑"
+                rec.note = "参照输出被截断（渲染上限 20 行，--list-all 无效）：只能作废"
             if getattr(args, "note", ""):
                 rec.note = args.note
             shadow_mod.append(args.ledger, rec)
