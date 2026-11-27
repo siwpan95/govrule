@@ -78,6 +78,8 @@ class ShadowRecord:
     #: 加一条新规则会让所有历史证据同时「过期」——那样没法用。
     #: 旧记录没有这个字段，视为「新鲜度未知」，不当作过期。
     rule_digest: str = ""
+    #: 摘要算法版本；与当前不同的记录记「旧算法」，不当作规则改过
+    digest_version: int = 0
     #: 记录标识：没有它就只能靠行号指认，而整份重建会让行号全部失效。
     #: 有了 id，「哪条被冲销/替换」才说得清（uuid4 前 16 位足够）。
     rid: str = ""
@@ -96,6 +98,11 @@ class ShadowRecord:
 
     def to_json(self) -> str:
         return json.dumps(self.__dict__, ensure_ascii=False, sort_keys=True)
+
+
+#: 摘要算法版本。改算法必须升这个数——否则「全部证据突然过期」看起来像规则改坏了，
+#: 而不是「算法变过」。实测 0.76 改语义摘要时，588 条记录同时变“过期”，没有任何提示。
+RULE_DIGEST_VERSION = 2
 
 
 def _semantic_text(text: str) -> str:

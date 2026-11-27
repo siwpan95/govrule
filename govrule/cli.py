@@ -745,7 +745,10 @@ def _cmd_ledger(args) -> int:
         # 那 70 条全是 findings=0 的假分歧（调研实测）。
         r["control_ok"] = (r.get("control") or {}).get("exit") not in VOID_CODES
 
-    stale = unknown = 0
+    stale = unknown = legacy = 0
+    def _rd_version() -> int:
+        from .shadow import RULE_DIGEST_VERSION
+        return RULE_DIGEST_VERSION
     if getattr(args, "rules", None):
         from .shadow import rule_digest as _rd
         # 某条规则已经有「带摘要」的记录，说明它进入过摘要时代；
@@ -753,7 +756,13 @@ def _cmd_ledger(args) -> int:
         # 这条规则永远无法被"改坏"（实测：新记录过期后，10 条老记录继续撑着放行）。
         rules_with_digest = {str(r.get("rule") or "") for r in records
                              if r.get("rule_digest")}
+        cur_ver = _rd_version()
         for r in records:
+            # 0 = 该字段存在之前写的记录，同属旧算法；不当作「规则改过」
+            if int(r.get("digest_version") or 0) != cur_ver:
+                legacy += 1
+                r["_stale"] = True      # 旧算法的摘要无从比较，按过期处理，但计数单列
+                continue
             rd = str(r.get("rule_digest") or "")
             if not rd:
                 if str(r.get("rule") or "") in rules_with_digest:
@@ -767,8 +776,8 @@ def _cmd_ledger(args) -> int:
                 stale += 1
                 r["_stale"] = True
         fresh = sum(1 for r in records if r.get("rule_digest") and not r.get("_stale"))
-        if stale or unknown:
-            print(f"   证据新鲜度：新鲜 {fresh} 条 / 过期 {stale} 条 / 未知 {unknown} 条"
+        if stale or unknown or legacy:
+            print(f"   证据新鲜度：新鲜 {fresh} 条 / 过期 {stale} 条 / 旧算法 {legacy} 条 / 未知 {unknown} 条"
                   f"（过期=规则改过，旧证据不再作为放行依据）")
 
     latest: dict[tuple[str, str], dict] = {}
@@ -1302,6 +1311,7 @@ def main(argv: list[str] | None = None) -> int:
             # 单规则摘要：用于判断「这条证据是否还对应当前这版规则」
             if args.rule:
                 rec.rule_digest = shadow_mod.rule_digest(args.rules, rule_arg)
+                rec.digest_version = shadow_mod.RULE_DIGEST_VERSION
             if parse_mismatch:
                 rec.control_ok = False
                 rec.void_reason = "parse_mismatch"

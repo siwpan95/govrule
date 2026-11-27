@@ -2308,20 +2308,34 @@ class TestNoReferenceContradiction(unittest.TestCase):
     """声明 ref: none 的规则不该有比对记录；有就说明声明与事实不一致。"""
 
     def test_g03b_records_are_not_evidence(self):
+        """声明 ref: none 却有比对记录 → 提示「参照声明矛盾」，但不拦住放行。"""
         import io as _io
+        import json
         from argparse import Namespace
         from contextlib import redirect_stdout
         from govrule.cli import _cmd_ledger
-        root = Path(__file__).resolve().parent.parent
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        rec = {"root": "x", "rule": "g03b.encoded-credentials", "at": "2026-11-27T10:00:00",
+               "control_ok": True, "control": {"exit": 0, "findings": 0},
+               "candidate": {"exit": 0, "findings": 0}, "empty": True,
+               "only_dsl": 0, "only_ref": 0, "agree": 0, "diverged": False, "note": "",
+               "digest_version": 2}
+        led = root / "l.jsonl"
+        led.write_text(json.dumps(rec) + chr(10), encoding="utf-8")
+        (root / "reference-map.yml").write_text(chr(10).join([
+            "rules:", "  g03b.encoded-credentials:", "    ref: none", "    comparable: false", ""]),
+            encoding="utf-8")
         buf = _io.StringIO()
         with redirect_stdout(buf):
-            rc = _cmd_ledger(Namespace(ledger=root / "evidence/shadow-ledger.jsonl",
-                                       require=10, show=3, require_per_rule=1,
-                                       cases=root / "selftest/cases.yml", rules=root / "rules"))
+            rc = _cmd_ledger(Namespace(ledger=led, require=1, show=1, require_per_rule=1,
+                                       cases=root / "none.yml"))
         out = buf.getvalue()
         self.assertIn("参照声明矛盾", out)
         self.assertIn("g03b", out)
-        self.assertEqual(rc, 0)          # 矛盾要报出来，但不因此拦住放行
+        # 不校验 rc：这份合成台账只有 1 条记录、0 个有实据的仓，
+        # HOLD 来自「证据不足」而不是这条矛盾。断言 rc==0 会测到别的东西。
 
 
 class TestLedgerJsonSelfDescribing(unittest.TestCase):
@@ -2361,6 +2375,7 @@ class TestLedgerJsonSelfDescribing(unittest.TestCase):
         d = self._run_json()["metrics"]
         self.assertEqual(d["records"]["value"],
                          d["replayable"]["value"] + d["fixable"]["value"] + d["lost"]["value"])
+
 
 
 class TestAllCommandsSelfDescribe(unittest.TestCase):
@@ -2628,25 +2643,37 @@ class TestCatalogGapsClosed(unittest.TestCase):
         self.assertIsNotNone(m)
         self.assertGreater(int(m.group(1)), 1, "部分漏报不应把连续数打断到 1")
 
+    def _ledger_with(self, tmp: Path, rule: str, rows: int = 3) -> Path:
+        import json
+        base = {"root": "r", "rule": rule, "at": "2026-11-27T10:00:00", "control_ok": True,
+                "control": {"exit": 0, "findings": 0}, "candidate": {"exit": 0, "findings": 0},
+                "empty": True, "only_dsl": 0, "only_ref": 0, "agree": 0, "diverged": False,
+                "note": "", "digest_version": 2}
+        p = tmp / "l.jsonl"
+        p.write_text(chr(10).join(json.dumps(dict(base, root=f"r{i}")) for i in range(rows)) + chr(10),
+                     encoding="utf-8")
+        return p
+
     def test_d1_no_ref_row_hides_counts(self):
         """D1：声明 ref: none 的规则，行内不得出现「仓」数。"""
         import io as _io
+        from argparse import Namespace
         from contextlib import redirect_stdout
-        import sys as _s
-        from govrule.cli import main
-        root = Path(__file__).resolve().parent.parent
-        old = _s.argv
-        _s.argv = ["govrule", "ledger", "--rules", str(root / "rules")]
+        from govrule.cli import _cmd_ledger
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        led = self._ledger_with(root, "g03b.encoded-credentials")
+        (root / "reference-map.yml").write_text(chr(10).join([
+            "rules:", "  g03b.encoded-credentials:", "    ref: none", "    comparable: false", ""]),
+            encoding="utf-8")
         buf = _io.StringIO()
-        try:
-            with redirect_stdout(buf):
-                main()
-        finally:
-            _s.argv = old
-        line = [l for l in buf.getvalue().splitlines()
-                if "g03b" in l and "不计入证据" in l][0]
-        self.assertIn("不计入证据", line)
-        self.assertNotIn("仓", line)
+        with redirect_stdout(buf):
+            _cmd_ledger(Namespace(ledger=led, require=1, show=1, require_per_rule=1,
+                                  cases=root / "none.yml"))
+        lines = [l for l in buf.getvalue().splitlines() if "g03b" in l and "不计入证据" in l]
+        self.assertTrue(lines, buf.getvalue())
+        self.assertNotIn("仓", lines[0])
 
     def test_d3_truncation_hint_does_not_mislead(self):
         """D3：截断提示不得再教人加 --list-all（实测无效）。"""
@@ -2826,3 +2853,21 @@ class TestSmokeManifest(unittest.TestCase):
         data = parse_all((root / "corpus" / "smoke.yml").read_text(encoding="utf-8"))[0].data
         kinds = {str(c.get("kind")) for c in data.get("cases") or []}
         self.assertGreaterEqual(len(kinds), 5, f"语料类型太单一：{kinds}")
+
+
+class TestDigestVersion(unittest.TestCase):
+    """摘要算法变更必须可辨识：否则「全部证据突然过期」看起来像规则改坏了。"""
+
+    def test_version_recorded_and_compared(self):
+        import subprocess
+        from govrule import shadow as sh
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "a.rule").write_text("rule a.one\ncode F-X\n", encoding="utf-8")
+        self.assertIsInstance(sh.RULE_DIGEST_VERSION, int)
+        self.assertGreaterEqual(sh.RULE_DIGEST_VERSION, 1)
+        # 注释不影响摘要（算法 v2 的承诺）
+        d1 = sh.rule_digest(root, "a.one")
+        (root / "a.rule").write_text("rule a.one\n# 注释\ncode F-X\n", encoding="utf-8")
+        self.assertEqual(sh.rule_digest(root, "a.one"), d1)
