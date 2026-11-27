@@ -2334,3 +2334,44 @@ class TestLedgerJsonSelfDescribing(unittest.TestCase):
         d = self._run_json()["metrics"]
         self.assertEqual(d["records"]["value"],
                          d["replayable"]["value"] + d["fixable"]["value"] + d["lost"]["value"])
+
+
+class TestAllCommandsSelfDescribe(unittest.TestCase):
+    """三个命令的机读输出必须同构：definition_version + metrics[*].{label,value,definition}。"""
+
+    def _json_of(self, argv: list[str]) -> dict:
+        import io as _io
+        import json as _json
+        import sys as _s
+        from contextlib import redirect_stdout
+        from govrule.cli import main
+        old = _s.argv
+        _s.argv = ["govrule"] + argv
+        buf = _io.StringIO()
+        try:
+            with redirect_stdout(buf):
+                main()
+        finally:
+            _s.argv = old
+        return _json.loads(buf.getvalue())
+
+    def _check(self, d: dict) -> None:
+        self.assertEqual(d["definition_version"], 1)
+        for name, m in d["metrics"].items():
+            self.assertEqual(set(m) >= {"label", "value", "definition"}, True, name)
+            self.assertNotEqual(m["label"], m["definition"], name)
+
+    def test_selftest_json(self):
+        root = Path(__file__).resolve().parent.parent
+        d = self._json_of(["selftest", "--cases", str(root / "selftest/cases.yml"),
+                           "--rules-root", str(root), "--json"])
+        self._check(d)
+        self.assertEqual(d["metrics"]["cases"]["value"],
+                         d["metrics"]["invalid"]["value"] + d["metrics"]["valid"]["value"])
+
+    def test_conformance_json(self):
+        root = Path(__file__).resolve().parent.parent
+        d = self._json_of(["conformance", "--suite", str(root / "conformance"),
+                           "--rules", str(root / "rules"), "--json"])
+        self._check(d)
+        self.assertEqual(d["metrics"]["failures"]["value"], 0)

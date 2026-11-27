@@ -237,7 +237,10 @@ def _cmd_conformance(args) -> int:
         rows.append((case_id, rule, ok, code, reason, got, want, ref_exit, ref_note, ref_expect))
 
     ref_used = any(r[7] != "-" for r in rows)
+    quiet = getattr(args, "json", False)
     for case_id, rule, ok, code, reason, got, want, ref_exit, ref_note, ref_expect in rows:
+        if quiet:
+            break
         mark = "ok  " if ok else "FAIL"
         tail = ""
         if ref_used:
@@ -253,6 +256,26 @@ def _cmd_conformance(args) -> int:
         if ref_note and ref_note != "ok":
             print(f"     ref: {ref_note}")
     bad = sum(1 for r in rows if not r[2])
+    if getattr(args, "json", False):
+        import json as _json
+        agreed = sum(1 for r in rows if r[9] == "agree")
+        differed = sum(1 for r in rows if r[9] == "differ")
+        print(_json.dumps({
+            "definition_version": 1,
+            "verdict": "pass" if not bad else "fail",
+            "metrics": {
+                "cases": {"label": "用例数", "value": len(rows),
+                          "definition": "套件里的用例文件数"},
+                "failures": {"label": "失败", "value": bad,
+                             "definition": "与用例里手写期望不符的用例数"},
+                "expect_agree": {"label": "声明应一致", "value": agreed,
+                                 "definition": "ref_expect=agree 的用例数：跨实现必须给出同一结论"},
+                "expect_differ": {"label": "声明有差异", "value": differed,
+                                  "definition": "ref_expect=differ 的用例数：差异是设计如此，一致反而算失败"},
+            },
+        }, ensure_ascii=False, indent=2))
+        return EXIT_OK if not bad else EXIT_BLOCKING
+
     print(f"== conformance | {len(rows)} 例 | 失败 {bad}"
           + ("（含参照列）" if ref_used else ""))
     return EXIT_OK if not bad else EXIT_BLOCKING
@@ -835,17 +858,43 @@ def _cmd_selftest(args) -> int:
     rules_root = Path(args.rules_root)
     dirs = {d: rules_root / d for d in sorted({c.rules_dir for c in manifest.cases})}
     gaps = coverage_gap(manifest, dirs) if args.require_all else []
+    quiet = getattr(args, "json", False)
     for g in gaps:
-        print(f"GAP  {g:<52} 没有用例，也未在 skip_rules 里说明理由")
+        if not quiet:
+            print(f"GAP  {g:<52} 没有用例，也未在 skip_rules 里说明理由")
 
     results = [run_case(c, rules_root) for c in manifest.cases]
     for r in results:
+        if quiet:
+            break
         flag = "ok  " if r.ok else "FAIL"
         cat = r.category if not r.ok else ""
         print(f"{flag} {r.case.case_id:<28} {r.case.rule:<26} {cat:<15} {r.detail}")
     bad = [r for r in results if not r.ok]
     valid = sum(1 for c in manifest.cases if c.is_valid_case)
     known = [c for c in manifest.cases if c.known_gap]
+    if getattr(args, "json", False):
+        import json as _json
+        print(_json.dumps({
+            "definition_version": 1,
+            "verdict": "pass" if (not bad and not gaps) else "fail",
+            "metrics": {
+                "cases": {"label": "用例总数", "value": len(results),
+                          "definition": "自测清单里的用例条数（含 invalid 与 valid）"},
+                "invalid": {"label": "应报错用例", "value": len(results) - valid,
+                            "definition": "期望判据报出问题的用例数"},
+                "valid": {"label": "应通过用例", "value": valid,
+                          "definition": "期望判据放过的用例数"},
+                "gaps": {"label": "覆盖缺口", "value": len(gaps),
+                         "definition": "有规则但既无用例、也未在 skip_rules 写明理由的规则数"},
+                "known_bounds": {"label": "已知边界", "value": len(known),
+                                 "definition": "清单里标注 known_gap 的用例数：已知判不了，不算失败"},
+                "failures": {"label": "失败", "value": len(bad),
+                             "definition": "实际结果与期望不符的用例数"},
+            },
+        }, ensure_ascii=False, indent=2))
+        return EXIT_OK if not bad and not gaps else EXIT_TOOL_ERROR
+
     print(f"== selftest | {len(results)} 例（invalid {len(results) - valid} / valid {valid}）"
           f" | 覆盖缺口 {len(gaps)} | 已知边界 {len(known)} | 失败 {len(bad)}")
     # 自测失败是 harness 的配置问题，不是被检仓的违规 → 2，与 run 的 1 区分
@@ -927,6 +976,8 @@ def main(argv: list[str] | None = None) -> int:
     cf.add_argument("--platform", default="nt", choices=["nt", "posix"])
     cf.add_argument("--ref-cmd", default="",
                     help="参照命令模板，用 {gate} 占位（gate 取自 reference-map.yml 的 ref 字段）")
+    cf.add_argument("--json", action="store_true",
+                    help="机读输出：每个数值自带 label 与 definition")
     cf.add_argument("--ref-timeout", dest="ref_timeout", type=int, default=60)
     cf.add_argument("--ref-map", dest="ref_map", type=Path,
                     default=Path("evidence/reference-map.yml"))
@@ -953,6 +1004,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="每条可比规则至少要有的「对齐仓」数量；无对齐时按「我方零命中」的 10 倍计")
 
     st = sub.add_parser("selftest", allow_abbrev=False, help="证明每条判据在坏输入下真的会红")
+    st.add_argument("--json", action="store_true",
+                    help="机读输出：每个数值自带 label 与 definition")
     st.add_argument("--cases", required=True, type=Path, help="用例文件（YAML）")
     st.add_argument("--rules-root", default=".", type=Path, help="规则目录的基准路径")
     st.add_argument("--require-all", action="store_true", default=True,
