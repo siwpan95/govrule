@@ -2375,3 +2375,47 @@ class TestAllCommandsSelfDescribe(unittest.TestCase):
                            "--rules", str(root / "rules"), "--json"])
         self._check(d)
         self.assertEqual(d["metrics"]["failures"]["value"], 0)
+
+
+class TestMetricIdentities(unittest.TestCase):
+    """定义里写死的恒等式必须被机器验证，而不只是写进测试里。"""
+
+    def test_violation_detected(self):
+        from govrule.metrics import identity_violations
+        metrics = {"a": {"value": 4, "sum_of": ["b", "c"]},
+                   "b": {"value": 2}, "c": {"value": 1}}
+        self.assertTrue(identity_violations(metrics))
+
+    def test_missing_member_detected(self):
+        from govrule.metrics import identity_violations
+        self.assertTrue(identity_violations({"a": {"value": 1, "sum_of": ["zzz"]}}))
+
+    def test_ok(self):
+        from govrule.metrics import identity_violations
+        self.assertEqual(identity_violations(
+            {"a": {"value": 3, "sum_of": ["b", "c"]}, "b": {"value": 2}, "c": {"value": 1}}), [])
+
+    def test_all_commands_are_self_consistent(self):
+        """端到端：三个命令输出的 metrics 都不得有 sum_of 冲突。"""
+        import io as _io
+        import json as _json
+        import sys as _s
+        from contextlib import redirect_stdout
+        from govrule.cli import main
+        from govrule.metrics import identity_violations
+        root = Path(__file__).resolve().parent.parent
+        for argv in (["ledger", "--rules", str(root / "rules"), "--json"],
+                     ["selftest", "--cases", str(root / "selftest/cases.yml"),
+                      "--rules-root", str(root), "--json"],
+                     ["conformance", "--suite", str(root / "conformance"),
+                      "--rules", str(root / "rules"), "--json"]):
+            old = _s.argv
+            _s.argv = ["govrule"] + argv
+            buf = _io.StringIO()
+            try:
+                with redirect_stdout(buf):
+                    main()
+            finally:
+                _s.argv = old
+            d = _json.loads(buf.getvalue())
+            self.assertEqual(identity_violations(d["metrics"]), [], argv[0])

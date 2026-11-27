@@ -807,7 +807,8 @@ def _cmd_ledger(args) -> int:
         # definition 是身份的一部分；definition_version 变了就是新指标（OTel schema 的做法）。
         metrics = {
             "records": {"label": "记录总数", "value": len(records),
-                        "definition": "台账里的记录总条数（含作废与历史记录）"},
+                        "sum_of": ["replayable", "fixable", "lost"],
+                        "definition": "台账里的记录总条数（含作废与历史记录）；必等于后三项之和"},
             "both_empty": {"label": "双方零命中", "value": empty,
                            "definition": "对照两侧都没有命中的记录数；不构成证据"},
             "void": {"label": "作废", "value": len(void),
@@ -832,6 +833,9 @@ def _cmd_ledger(args) -> int:
                      "definition": "walk 口径，依赖当时文件系统快照，原理上不可复现"},
         }
         sys.stdout = _saved_stdout
+        from .metrics import identity_violations as _iv
+        for bad_id in _iv(metrics):
+            print(f"METRIC-CONFLICT {bad_id}", file=sys.stderr)
         print(json.dumps({
             "definition_version": 1,
             "verdict": "pass" if ok else "hold",
@@ -880,7 +884,8 @@ def _cmd_selftest(args) -> int:
             "verdict": "pass" if (not bad and not gaps) else "fail",
             "metrics": {
                 "cases": {"label": "用例总数", "value": len(results),
-                          "definition": "自测清单里的用例条数（含 invalid 与 valid）"},
+                          "sum_of": ["invalid", "valid"],
+                          "definition": "自测清单里的用例条数；必等于 invalid + valid"},
                 "invalid": {"label": "应报错用例", "value": len(results) - valid,
                             "definition": "期望判据报出问题的用例数"},
                 "valid": {"label": "应通过用例", "value": valid,
