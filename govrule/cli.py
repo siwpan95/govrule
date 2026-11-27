@@ -162,12 +162,48 @@ def _cmd_ledger(args) -> int:
         from .yamlite import parse_all as _pa
         declared_map = (_pa(mpath.read_text(encoding="utf-8"))[0].data or {}).get("rules") or {}
 
-    classes = set()
+    # 差异类不是免死金牌：必须带理由、最少抽样数、到期日。
+    # 缺任一项 → 该类视为无效，挂在它名下的漏报重新变回「未解释」。
+    import datetime as _dt
+    classes: set[str] = set()
+    class_issues: list[str] = []
+    unused: list[str] = []
+    _referenced = set()
+    for _r in records:
+        _n = str(_r.get("note") or "")
+        if _n.startswith("class:"):
+            _referenced.add(_n[6:].strip())
+    for _v in (declared_map or {}).values():
+        if isinstance(_v, dict):
+            _referenced.update(_v.get("known_miss_classes") or [])
     cpath = path.parent / "shadow-classes.yml"
     if cpath.is_file():
         from .yamlite import parse_all
         doc = parse_all(cpath.read_text(encoding="utf-8"))[0].data or {}
-        classes = {str(c.get("id")) for c in (doc.get("classes") or []) if isinstance(c, dict)}
+        today = _dt.date.today().isoformat()
+        for c in doc.get("classes") or []:
+            if not isinstance(c, dict) or not c.get("id"):
+                continue
+            cid = str(c["id"])
+            why = []
+            if not str(c.get("reason") or "").strip():
+                why.append("缺理由")
+            need = int(c.get("min_samples") or 0)
+            have = len(c.get("samples") or [])
+            if have < need:
+                why.append(f"抽样 {have}/{need}")
+            exp = str(c.get("expires") or "")
+            if not exp:
+                why.append("缺到期日")
+            elif exp < today:
+                why.append(f"已过期({exp})")
+            used = cid in _referenced
+            if why and used:
+                class_issues.append(f"{cid}: " + "、".join(why))
+            elif why:
+                unused.append(cid)
+            else:
+                classes.add(cid)
 
     def explained(r) -> bool:
         if r.get("only_ref", 0) == 0:
@@ -284,6 +320,8 @@ def _cmd_ledger(args) -> int:
                if isinstance(v, dict) and v.get("comparable") == "partial"]
     if partial:
         print("   部分可比（不计入硬要求）：" + "、".join(partial))
+    for issue in class_issues:
+        print("   差异类失效：" + issue)
     return EXIT_OK if ok else EXIT_INCOMPLETE
     ok = streak >= args.require
     print(f"--> {'放行' if ok else 'HOLD'}（要求连续 {args.require} 次无漏报）")

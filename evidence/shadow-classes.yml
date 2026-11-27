@@ -3,7 +3,9 @@
 # 这不是免责声明：每一类都必须写清「为什么这个方向的差异可接受」。
 classes:
   - id: LIVE_MACHINE_PATH
-    sampled:
+    min_samples: 3
+    expires: 2027-06-30
+    samples:
       - dev-toolkit/pomodmer/tools/check-xlsx-lo.mjs:95    指向本机已安装的 LibreOffice，父目录存在
       - dwarf-scrolls/allin_engine/trpg/character.py:3     指向本机存在的 D20 项目目录
       - game-prototypes 多处                                 指向本机已装的 Python 3.14
@@ -12,24 +14,12 @@ classes:
       实测按参照口径会在 allin 产生 145 条命中——这类判据会被直接关掉，
       属于「误报一次即废」的典型。故本仓保持窄口径，差异登记在此。
       覆盖该方向的判据是 g20（机器事实），不是 g01。
-  - id: REF_COUNTS_MARKDOWN
-    reason: >-
-      参照实现对 docs/ 下的散文按 report-only 计数，本仓把文档类命中降级为 warn
-      并不计入 blocking；差异只影响计数口径，不影响阻断结论。
-
-  - id: REF_COMMAND_TARGET
-    reason: >-
-      参照 g19 除了 Markdown 链接，还会把 README 里代码段的**命令目标**当引用解析
-      （实测 bloodmusic：`node src/index.mjs` → 文件不存在即判红，一次 20 条）。
-      本仓 g19 只解析链接，属窄口径。要覆盖命令目标需要「解析代码段 + 抽 shell 参数」，
-      是独立能力，不在当前规则里。
-
-  - id: REF_SCANS_MACHINE
-    reason: >-
-      参照 g03 还会扫本机 git config 与本机明文目录，本仓只看被跟踪内容。
-      差异方向是参照更宽，不影响「我们没漏掉仓内凭据」这一结论。
-
   - id: REF_SELF_TEST_FIXTURES
+    min_samples: 2
+    expires: 2027-06-30
+    samples:
+      - allin-governance/src/allin_governance/_gatesuite/gates/g03_credentials.py:484-506（12 条）
+      - pluginplayer/tests/cli_check.py:452（1 条）
     reason: >-
       参照 g03 会把它**自己源码里的夹具字符串**判成凭据（实测 allin-governance：
       g03_credentials.py:484-506 共 12 条，形如 `"const fixture = 'glpat-...'"`），

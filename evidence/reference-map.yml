@@ -19,7 +19,7 @@ rules:
   g03.credentials:
     ref: g03_credentials
     comparable: true
-    known_miss_classes: [REF_SELF_TEST_FIXTURES, REF_SCANS_MACHINE]
+    known_miss_classes: [REF_SELF_TEST_FIXTURES]
     note: 参照还会扫 git config 与本机明文，范围更宽；本仓只看被跟踪内容。
 
   g05.big-file:
