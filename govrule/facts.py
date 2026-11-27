@@ -74,19 +74,44 @@ class Repo:
         return sorted(out)
 
     def _all_files(self) -> list[str]:
+        """判定域 = **被跟踪文件**（git ls-files），不是整个文件系统。
+
+        这条改动的由来：`os.walk` 会把 `.venv/` 里 79 个 5 MiB 以上的 dll 当成
+        「大文件入库」，而参照只数 index 里的 blob——同一仓实测我方 79 条、参照 1 条，
+        而且多条规则的文案（「本仓只看被跟踪内容」）早就这么写了：错的是实现，不是文档。
+
+        非 git 目录（如 conformance 的 fixture）退回文件系统遍历，否则判据无从下手。
+        """
         if self._files is None:
-            acc: list[str] = []
-            for dirpath, dirnames, filenames in os.walk(self.root):
-                dirnames[:] = [d for d in dirnames if d != ".git"]
-                for fn in filenames:
-                    full = Path(dirpath) / fn
-                    try:
-                        rel = full.relative_to(self.root).as_posix()
-                    except ValueError:
-                        continue
-                    acc.append(rel)
-            self._files = acc
+            self._files = self._tracked_files() or self._walk_files()
         return self._files
+
+    def _tracked_files(self) -> list[str]:
+        if not (self.root / ".git").exists():
+            return []
+        try:
+            out = __import__("subprocess").run(
+                ["git", "ls-files", "-z"], cwd=str(self.root),
+                capture_output=True, timeout=60)
+        except (OSError, __import__("subprocess").TimeoutExpired):
+            return []
+        if out.returncode != 0:
+            return []
+        raw = out.stdout.decode("utf-8", "replace")
+        return [rel for rel in raw.split("\x00") if rel]
+
+    def _walk_files(self) -> list[str]:
+        acc: list[str] = []
+        for dirpath, dirnames, filenames in os.walk(self.root):
+            dirnames[:] = [d for d in dirnames if d != ".git"]
+            for fn in filenames:
+                full = Path(dirpath) / fn
+                try:
+                    rel = full.relative_to(self.root).as_posix()
+                except ValueError:
+                    continue
+                acc.append(rel)
+        return acc
 
     def read(self, rel: str) -> str | None:
         full = self.root / rel

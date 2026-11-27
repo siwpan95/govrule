@@ -592,7 +592,10 @@ def _cmd_ledger(args) -> int:
         slot0 = by_rule.setdefault(rule, {"roots": set(), "clean": set(), "ref": 0, "empty": 0})
         if r.get("agree", 0) > 0:
             slot0["roots"].add(str(r.get("root") or ""))
-        elif not r.get("only_ref") and not r.get("only_dsl"):
+        elif not r.get("only_dsl") and not (r.get("candidate") or {}).get("findings"):
+            # 「干净」的判据是**我方没误报**（candidate findings 为 0）。
+            # 原先要求两边都空——但参照多覆盖几类判据时它永远不空，
+            # 于是 fixture 型证据的规则永远凑不齐干净仓（g05 实测卡在这里）。
             slot0["clean"].add(str(r.get("root") or ""))
     for (root, rule), r in latest.items():
         slot = by_rule.setdefault(rule, {"roots": set(), "ref": 0, "empty": 0})

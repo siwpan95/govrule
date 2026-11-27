@@ -20,6 +20,17 @@ classes:
       实测按参照口径会在 allin 产生 145 条命中——这类判据会被直接关掉，
       属于「误报一次即废」的典型。故本仓保持窄口径，差异登记在此。
       覆盖该方向的判据是 g20（机器事实），不是 g01。
+  - id: REF_G05_OTHER_CLASSES
+    min_samples: 5
+    expires: 2027-02-23
+    samples:
+      - .gitignore:1   参照 g05 的 gitignore 类判据（.env/*.pem/*.key 未被覆盖），本仓不做
+    reason: >-
+      参照 g05 是六类卫生检查（root-files / gitignore / artifact / big-blob / archive / boundary），
+      本仓只实现 big-blob（同一阈值 5 MiB）。所以参照侧多出的命中来自另外五类，
+      方向已知：我们窄、它宽。已写进 reference-map 的 covers/missing
+      （covers: [big-blob]，missing 其余五类）。
+      注意 compare() 按 (路径,行号) 去重：同一文件上的三条 gitignore 命中会折叠成 1 条。
   - id: REF_SELF_TEST_FIXTURES
     min_samples: 5
     expires: 2027-02-23

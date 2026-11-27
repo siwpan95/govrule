@@ -37,6 +37,13 @@ rules:
   g05.big-file:
     ref: g05_hygiene
     comparable: true
+    # 语料上几乎不会同时出现 >5MiB 的被跟踪文件，所以对齐证据靠样例（同 g03）
+    evidence: fixture
+    # 参照侧多出的命中来自另外五类判据，整体归入该类（逐条标注会被重跑覆盖）
+    known_miss_classes: [REF_G05_OTHER_CLASSES]
+    ref_classes: [big-blob, root-files, gitignore, artifact, archive, boundary]
+    covers: [big-blob]
+    missing: [root-files, gitignore, artifact, archive, boundary]
     note: >-
       参照 g05 是六类卫生检查（root-files / gitignore / artifact / **big-blob** /
       archive / boundary），其中 big-blob 就是本规则的同一判据、同一阈值：
