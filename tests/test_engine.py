@@ -1850,3 +1850,41 @@ class TestConformanceWithReference(unittest.TestCase):
         # 没有映射表 → 无参照门禁，返回 "-"
         self.assertEqual(code, "-")
         self.assertIn("无参照", note)
+
+
+class TestFixturePreflight(unittest.TestCase):
+    """fixture 必须是「它自己」的 git 仓根，否则参照会判到父仓。"""
+
+    def test_not_a_repo(self):
+        from govrule.cli import _preflight_fixture
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "a.txt").write_text("x", encoding="utf-8")
+        ok, note = _preflight_fixture(root)
+        self.assertFalse(ok)
+        self.assertIn("不是 git 仓", note)
+
+    def test_init_without_tracked_files(self):
+        import subprocess
+        from govrule.cli import _preflight_fixture
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "a.txt").write_text("x", encoding="utf-8")
+        subprocess.run(["git", "init", "-q"], cwd=str(root), capture_output=True)
+        ok, note = _preflight_fixture(root)
+        self.assertFalse(ok)
+        self.assertIn("没有跟踪文件", note)
+
+    def test_ready_after_add(self):
+        import subprocess
+        from govrule.cli import _preflight_fixture
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "a.txt").write_text("x", encoding="utf-8")
+        subprocess.run(["git", "init", "-q"], cwd=str(root), capture_output=True)
+        subprocess.run(["git", "add", "-A"], cwd=str(root), capture_output=True)
+        ok, note = _preflight_fixture(root)
+        self.assertTrue(ok, note)

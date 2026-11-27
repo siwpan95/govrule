@@ -139,6 +139,28 @@ def _run_reference_for_case(args, rule: str, root: Path) -> tuple[str, str]:
     return str(code), "ok"
 
 
+def _preflight_fixture(root: Path) -> tuple[bool, str]:
+    """fixture 目录能否被公平判定：git 必须认**它自己**是仓库根。
+
+    git 查仓库是从 cwd 逐级向上找 `.git` 的——fixture 若落在别的仓的子树里，
+    父仓会把它吞掉，参照实现就会拿父仓当判定域（扫了别的仓，还给出「结果」）。
+    这类污染最隐蔽：输出正常，结论无效。
+    """
+    import subprocess as sp
+
+    top = sp.run(["git", "rev-parse", "--show-toplevel"], cwd=str(root),
+                 capture_output=True, text=True)
+    if top.returncode != 0:
+        return False, "不是 git 仓：参照会 EXIT_ENV"
+    toplevel = Path(top.stdout.strip()).resolve()
+    if toplevel != root.resolve():
+        return False, f"被父仓捕获：git 认定根是 {toplevel}，不是 fixture 自己"
+    tracked = sp.run(["git", "ls-files"], cwd=str(root), capture_output=True, text=True)
+    if not tracked.stdout.strip():
+        return False, "没有跟踪文件：参照会拒绝判定空语料"
+    return True, ""
+
+
 def _cmd_conformance(args) -> int:
     """把一致性用例当作数据跑：同一批 fixture 分别喂给 DSL 与（可选）参照实现。
 
@@ -194,6 +216,9 @@ def _cmd_conformance(args) -> int:
             got = sorted((f.path, f.line) for r in results for f in r.findings)
             want = sorted((str(f["path"]), int(f.get("line") or 0)) for f in want_findings)
             ref_exit, ref_note = _run_reference_for_case(args, rule, root)
+            pre_ok, pre_note = _preflight_fixture(root)
+            if not pre_ok and ref_exit != "-":
+                ref_exit, ref_note = "-", pre_note
 
         ok = (code == want_exit and reason == want_reason and got == want)
         rows.append((case_id, rule, ok, code, reason, got, want, ref_exit, ref_note))
