@@ -2,6 +2,9 @@
 # 只允许这里登记过的类别出现在台账 note 里；未登记的漏报一律打断连续计数。
 # 这不是免责声明：每一类都必须写清「为什么这个方向的差异可接受」。
 classes:
+  #: 参照的判据是 parent_missing ∪ machine_bound（绑定具体机器：非 C 盘，
+  #: 或 C 盘下的具体用户目录）。本仓不判 machine_bound，只判父目录不存在。
+  #: 精确表述很重要：写成「任何绝对路径」会与实现不符。
   - id: LIVE_MACHINE_PATH
     min_samples: 5
     expires: 2027-02-23

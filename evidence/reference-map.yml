@@ -13,8 +13,11 @@ rules:
     comparable: true
     known_miss_classes: [LIVE_MACHINE_PATH]
     note: >-
-      参照判「任何机器绝对路径」，本仓只判死根（父目录不存在）。
-      差异类 LIVE_MACHINE_PATH；方向由 g20 负责。
+      参照的判据是 parent_missing ∪ machine_bound（读 g01_paths.py 当前快照得出）：
+      父目录不存在，**或**路径绑定到具体机器（非 C 盘，或 C 盘下的具体用户目录；
+      系统前缀不算）。本仓只判父目录不存在。
+      所以「路径存在但绑定他机」参照报、我们不报——差异类 LIVE_MACHINE_PATH。
+      不要简化成「任何绝对路径」，那与实现不符（旧 note 正是这么写错的）。
 
   g03b.encoded-credentials:
     ref: none
@@ -73,10 +76,11 @@ rules:
     covers: [links, command-target]
     missing: [path-ref]
     note: >-
-      参照 g19 有三类判据：链接、命令目标、以及**裸路径引用**（正文里提到的
-      `scripts/x.py` 也算）。实测 3dworld：19 条漏报全部是 path-ref，且多在 CHANGELOG
-      里指历史文件——那类判据噪声极高，本仓不做。故只声明覆盖前两类，
-      漏报里属于 path-ref 的部分不计入「未解释」。
+      参照 g19 的三类判据是 command-target / npm-script / path-ref——**没有链接解析**
+      （读 g19_docs_refs.py 头部声明与实现确认）。旧 note 写成「链接、命令目标、
+      裸路径引用」是错的：把我们的判据记到了参照头上。
+      实测 3dworld：19 条漏报全部是 path-ref，且多在 CHANGELOG 里指历史文件——
+      那类判据噪声极高，本仓不做。故只声明覆盖前两类，漏报里属于 path-ref 的部分不计入未解释。
 
   g19.command-targets:
     ref: g19_docs_refs

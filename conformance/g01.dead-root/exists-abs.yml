@@ -8,6 +8,7 @@ expect_reason: ok
 # 参照把「任何机器绝对路径」都算违规（LIVE_MACHINE_PATH），
 # 我们只判死根：路径存在即通过。这是已登记的差异类，不是缺陷。
 ref_expect: differ
+cause: OUT_OF_SCOPE
 expect_findings: []
 files:
   data/x.txt: |
