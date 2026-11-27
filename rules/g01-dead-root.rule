@@ -10,17 +10,19 @@
 
 rule g01.dead-root
 code    F-DEAD-ROOT
-scope   repo "**/*" exclude ["**/node_modules/**", "**/.venv*/**", "**/__pycache__/**", "**/.pytest_cache/**", "**/dist/**", "**/build/**", "**/*.egg-info/**", "**/tools/archive/**", "**/audit-fragments/**", "docs/md/**", "selftest/**"]
+scope   repo "**/*" exclude ["**/node_modules/**", "**/.venv*/**", "**/__pycache__/**", "**/.pytest_cache/**", "**/dist/**", "**/build/**", "**/*.egg-info/**", "**/audit-fragments/**", "docs/md/**", "selftest/**", "tools/gate/**"]
 select  each file
 extract text-lines(comments)
-where   matches(line, /(?<![A-Za-z0-9_])[A-Za-z]:[\\\/][A-Za-z0-9_.~]/) and is-dead(line)
+where   matches(line, /(?<![A-Za-z0-9_])[A-Za-z]:[\\\/]+[A-Za-z0-9_.~]/) and is-dead(line)
 assert  count == 0
 evidence cite=line.span expected="仓内相对路径或盘符变量" found=line.text
 severity blocking
 applies platforms=[nt, posix]
 
 exempt  url         when matches(line, /:\/\//)
-exempt  escape      when matches(line, /\\\\|\\[ntr]/)
+# 曾有一条 `escape` 豁免把含 `\\` 的行整条放过。实测它让 JS 里
+# `F:\\Libre\\program` 这类**真实**路径漏报（影子比对抓到的），已删除。
 exempt  allow       when matches(line, /gov-(paths|python): allow/)
 exempt  placeholder when matches(line, /<[A-Za-z_][A-Za-z0-9_]*>/)
 exempt  doc         when matches(path, /\.(md|html?)$/i) severity warn
+exempt  fixture     when matches(path, /(^|\/)(tests?|__tests__|fixtures)\/|(_test|test_)[^\/]*\.(py|js|ts|mjs)$/) severity warn

@@ -1,0 +1,18 @@
+# 影子比对的「已解释差异类」。
+# 只允许这里登记过的类别出现在台账 note 里；未登记的漏报一律打断连续计数。
+# 这不是免责声明：每一类都必须写清「为什么这个方向的差异可接受」。
+classes:
+  - id: LIVE_MACHINE_PATH
+    sampled:
+      - dev-toolkit/pomodmer/tools/check-xlsx-lo.mjs:95    F:\Libre\program 存在 → 存活路径
+      - dwarf-scrolls/allin_engine/trpg/character.py:3     G:\local\D20 父目录存在
+      - game-prototypes/...                                 G:/Python314/python.exe 存在
+    reason: >-
+      参照 g01 把「任何机器绝对路径」都判红；本仓 g01 只判**死根**（父目录不存在）。
+      实测按参照口径会在 allin 产生 145 条命中——这类判据会被直接关掉，
+      属于「误报一次即废」的典型。故本仓保持窄口径，差异登记在此。
+      覆盖该方向的判据是 g20（机器事实），不是 g01。
+  - id: REF_COUNTS_MARKDOWN
+    reason: >-
+      参照实现对 docs/ 下的散文按 report-only 计数，本仓把文档类命中降级为 warn
+      并不计入 blocking；差异只影响计数口径，不影响阻断结论。

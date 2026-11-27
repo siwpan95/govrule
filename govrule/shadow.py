@@ -38,6 +38,11 @@ class ShadowRecord:
     agree: int
     diverged: bool
     note: str = ""
+    #: 参照侧是否真的跑起来了。跑不起来时这**一格是 void，不进分母**——
+    #: 把 ENV 故障记成「零分歧」，正是这套机制最容易自欺的地方。
+    control_ok: bool = True
+    #: 两边都没命中 = 空单元（EMPTY），只记录、不计入证据。
+    empty: bool = False
 
     def to_json(self) -> str:
         return json.dumps(self.__dict__, ensure_ascii=False, sort_keys=True)
@@ -63,24 +68,28 @@ def run_reference(cmd: str, root: Path, timeout: int = 300) -> tuple[int, str]:
 
 
 def compare(candidate: list[RuleResult], ref_code: int, ref_lines: set[tuple[str, int]],
-            root: Path | None = None, digest: str = "") -> ShadowRecord:
+            root: Path | None = None, digest: str = "", candidate_code: int = 0) -> ShadowRecord:
     # 只比 (path, line)：参照侧没有稳定 code（g01 的 74 个 kind 是自由字面量），
     # 比 code 会把「同一问题换了个词」当成新问题。
     cur = {(f.path, f.line) for r in candidate for f in r.findings}
     ref = ref_lines
     only_dsl = cur - ref
     only_ref = ref - cur
+    # 参照实现跑不起来（ENV / 超时 / 未安装）时，分歧数没有意义
+    control_ok = ref_code not in (124, 125)
     return ShadowRecord(
         at=_dt.datetime.now().astimezone().isoformat(timespec="seconds"),
         root=Path(root).name if root else "",   # 只记仓名：台账要入库，不能带盘符
         rules_digest=digest,
-        candidate={"exit": 0, "findings": len(cur)},
+        candidate={"exit": candidate_code, "findings": len(cur)},
         control={"exit": ref_code, "findings": len(ref)},
         only_dsl=len(only_dsl),
         only_ref=len(only_ref),
         agree=len(cur & ref),
-        diverged=bool(only_dsl or only_ref),
+        diverged=bool(only_dsl or only_ref) or (control_ok and candidate_code != ref_code),
         note="",
+        control_ok=control_ok,
+        empty=(not cur and not ref),
     )
 
 

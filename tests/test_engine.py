@@ -284,9 +284,17 @@ class TestShadow(unittest.TestCase):
         from govrule.values import Verdict
         f = Diagnostic("F-DEAD-ROOT", "a.py", 1, 1, "x")
         res = [RuleResult("r", Verdict.FAIL, 1, findings=[f])]
-        rec = shadow.compare(res, 1, {("a.py", 1)}, Path("."), "dig")
+        rec = shadow.compare(res, 1, {("a.py", 1)}, Path("."), "dig", candidate_code=1)
         self.assertEqual((rec.agree, rec.only_dsl, rec.only_ref), (1, 0, 0))
         self.assertFalse(rec.diverged)
+
+        # 退出码也算分歧：判据命中数相同但退出码不同，说明控制流不一致
+        same = shadow.compare(res, 1, {("a.py", 1)}, Path("."), "dig", candidate_code=0)
+        self.assertTrue(same.diverged)
+
+        # 参照侧跑不起来 → 这一格作废，不能当成一致
+        broken = shadow.compare([], 125, set(), Path("."), "dig", candidate_code=0)
+        self.assertFalse(broken.control_ok)
 
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "l.jsonl"

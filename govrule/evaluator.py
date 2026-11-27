@@ -136,7 +136,8 @@ def _finding(rule: Rule, item: Item, severity: str | None = None) -> Diagnostic:
     )
 
 
-_DRIVE_PATH = re.compile(r"[A-Za-z]:[\\/][^\s\"'`)\]|,;]*")
+_DRIVE_PATH = __import__("re").compile(
+    r"(?<![A-Za-z0-9_])[A-Za-z]:[\\/]+[A-Za-z0-9_.~\-/\\]*")
 
 
 def _is_dead(text: str) -> bool:
@@ -149,7 +150,10 @@ def _is_dead(text: str) -> bool:
     if not m:
         return False
     raw = m.group(0)
-    parent = raw.replace("\\", "/").rsplit("/", 1)[0] or raw
+    # 双反斜杠（`G:\\repos`）与多余分隔符先归一化，否则父目录会被算错：
+    # `G://local` 不是合法路径，isdir 会返回 False，把活路径误判成死根。
+    norm = __import__("re").sub(r"[\\/]+", "/", raw)
+    parent = norm.rsplit("/", 1)[0] or norm
     return not os.path.isdir(parent)
 
 

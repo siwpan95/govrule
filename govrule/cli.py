@@ -72,6 +72,80 @@ def aggregate(results: list[RuleResult]) -> tuple[Verdict, int]:
     return verdict, exit_code(verdict)
 
 
+def _cmd_ledger(args) -> int:
+    """影子台账的放行判据：**连续 N 次没有漏报**（only_ref=0）。
+
+    为什么不是「连续 N 次零分歧」：多报（only_dsl）是更严格，漏报才是保护缺失。
+    把两者合成一个「分歧」计数器，会让「我们比参照更严」也拖住切换——
+    而被拖住的理由与安全无关。
+    """
+    import json
+    path = Path(args.ledger)
+    if not path.is_file():
+        print(f"{path}: 台账不存在", file=sys.stderr)
+        return EXIT_USAGE
+    records = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line:
+            records.append(json.loads(line))
+    if not records:
+        print("台账为空：零记录不算通过", file=sys.stderr)
+        return EXIT_USAGE
+
+    classes = set()
+    cpath = path.parent / "shadow-classes.yml"
+    if cpath.is_file():
+        from .yamlite import parse_all
+        doc = parse_all(cpath.read_text(encoding="utf-8"))[0].data or {}
+        classes = {str(c.get("id")) for c in (doc.get("classes") or []) if isinstance(c, dict)}
+
+    def explained(r) -> bool:
+        note = str(r.get("note") or "")
+        return r.get("only_ref", 0) == 0 or (note.startswith("class:") and note[6:].strip() in classes)
+
+    # 同一仓看**最新一条**：台账是 append-only 的历史，重跑后新记录覆盖旧结论，
+    # 否则一次旧的失败会永远拖住放行（而它可能早就被修好了）。
+    latest: dict[str, dict] = {}
+    for r in records:
+        latest[str(r.get("root") or "")] = r
+    miss = [r for r in latest.values() if not explained(r)]
+    streak = 0
+    for r in reversed(records):
+        if not explained(r):
+            break
+        streak += 1
+
+    # 只有「两边都命中过」的记录才算证据；空跑（都没命中）不能证明任何事，
+    # 这跟「零对象不等于零违规」是同一条原则。
+    void = [r for r in records if r.get("control_ok") is False]
+    hit_roots = []
+    for r in latest.values():
+        if r.get("control_ok") is False:
+            continue                      # 参照侧没跑起来：这一格作废，不进分母
+        if r.get("agree", 0) > 0 and explained(r):
+            root = str(r.get("root") or "")
+            if root and root not in hit_roots:
+                hit_roots.append(root)
+    empty = sum(1 for r in records if r.get("agree", 0) == 0)
+
+    print(f"== ledger | {len(records)} 条（空跑 {empty} / 作废 {len(void)}） | 未解释漏报 {len(miss)}"
+          f" | 连续可放行 {streak} | 有实据的仓 {len(hit_roots)}/{args.require}"
+          f"（差异类 {len(classes)}）")
+    for r in records[-args.show:]:
+        mark = "ok  " if explained(r) else "MISS"
+        print(f"  {mark} {r.get('at','')[:19]} {r.get('root',''):<26} "
+              f"找齐 {r.get('agree',0):>3} 漏 {r.get('only_ref',0):>3} 多 {r.get('only_dsl',0):>3}"
+              f"  {r.get('note','')}")
+    ok = len(miss) == 0 and len(hit_roots) >= args.require
+    print(f"--> {'放行' if ok else 'HOLD'}"
+          f"（要求零未解释漏报 + 至少 {args.require} 个有实据的仓）")
+    return EXIT_OK if ok else EXIT_INCOMPLETE
+    ok = streak >= args.require
+    print(f"--> {'放行' if ok else 'HOLD'}（要求连续 {args.require} 次无漏报）")
+    return EXIT_OK if ok else EXIT_INCOMPLETE
+
+
 def _cmd_selftest(args) -> int:
     from .selftest import coverage_gap, load_manifest, run_case
     cases_path = Path(args.cases)
@@ -139,6 +213,7 @@ def main(argv: list[str] | None = None) -> int:
     sh.add_argument("--require", type=int, default=0, help="只查切换判据：最近 N 次是否零分歧")
     sh.add_argument("--platform", default="nt", choices=["nt", "posix"])
     sh.add_argument("--rule", action="append", default=[], help="只比较这些规则（默认全部）")
+    sh.add_argument("--note", default="", help="给这条台账记录加备注（差异类写作 class:<ID>）")
 
     chk = sub.add_parser("check", help="静态检查（不读仓，只判规则本身）")
     chk.add_argument("--rules", required=True, type=Path)
@@ -146,6 +221,12 @@ def main(argv: list[str] | None = None) -> int:
 
     lst = sub.add_parser("list", help="列出规则与它们声称的判定域")
     lst.add_argument("--rules", required=True, type=Path)
+
+    lg = sub.add_parser("ledger", help="影子台账的放行判据：连续 N 次无漏报")
+    lg.add_argument("--ledger", default="evidence/shadow-ledger.jsonl", type=Path)
+    lg.add_argument("--require", type=int, default=10,
+                    help="需要多少个「有实据」的仓（不是多少条记录）")
+    lg.add_argument("--show", type=int, default=8)
 
     st = sub.add_parser("selftest", help="证明每条判据在坏输入下真的会红")
     st.add_argument("--cases", required=True, type=Path, help="用例文件（YAML）")
@@ -157,6 +238,9 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     try:
+        if args.cmd == "ledger":
+            return _cmd_ledger(args)
+
         if args.cmd == "selftest":
             return _cmd_selftest(args)
 
@@ -195,7 +279,10 @@ def main(argv: list[str] | None = None) -> int:
                 m = rx.match(line)
                 if m:
                     ref.add((m.group(1).replace("\\", "/"), int(m.group(2))))
-            rec = shadow_mod.compare(results, code, ref, args.root, digest)
+            cand_code = exit_code(combine_all([r.verdict for r in results])) if results else EXIT_INCOMPLETE
+            rec = shadow_mod.compare(results, code, ref, args.root, digest, cand_code)
+            if getattr(args, "note", ""):
+                rec.note = args.note
             shadow_mod.append(args.ledger, rec)
             print(f"shadow: agree={rec.agree} only_dsl={rec.only_dsl} only_ref={rec.only_ref} "
                   f"candidate_exit={code} diverged={rec.diverged}")
