@@ -201,13 +201,17 @@ def _all_resolve(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
     items = items_from(a.args[0], repo, scope_files)
     if not scope_files:
         return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0, note="scope 命中 0 个文件")
-    exists = set(repo.files("**/*"))
+    # 「目标是否存在」问**文件系统**，不是「被跟踪清单」：
+    # 刚写好还没 git add 的文档是真文件，不是断链（实测：新笔记未 add 时报 F-LINK-MISSING）。
+    # 枚举（扫哪些文件）用 tracked，存在性用 stat——两者是不同的语义。
+    def _exists(rel: str) -> bool:
+        return (repo.root / rel).exists()
     # 诊断码以规则声明为准：同一条断言（all_resolve）服务两条规则，
     # 码写死会让「规则说自己是 F-CMD-TARGET、输出却是 F-LINK-MISSING」。
     code = getattr(rule, "code", "") or "F-LINK-MISSING"
     findings = [Diagnostic(code, i.path, i.line, i.col,
                            "目标不存在", expected="仓内存在该文件", found=i.text)
-                for i in items if i.text not in exists]
+                for i in items if not _exists(i.text)]
     verdict = Verdict.FAIL if findings else Verdict.PASS
     return RuleResult(rule.rule_id, verdict, len(scope_files), findings=findings,
                       matched=len(items), extracted=len(items))

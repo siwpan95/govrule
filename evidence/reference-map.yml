@@ -39,6 +39,8 @@ rules:
     comparable: true
     # 语料上几乎不会同时出现 >5MiB 的被跟踪文件，所以对齐证据靠样例（同 g03）
     evidence: fixture
+    # 判定域敏感：os.walk 会扫进 .venv 的 dll，数字完全不可比（实测 79 vs 0）
+    universe_sensitive: true
     # 参照侧多出的命中来自另外五类判据，整体归入该类（逐条标注会被重跑覆盖）
     known_miss_classes: [REF_G05_OTHER_CLASSES]
     ref_classes: [big-blob, root-files, gitignore, artifact, archive, boundary]
@@ -57,6 +59,8 @@ rules:
   g13.docs-ext:
     ref: g13_docs_only
     comparable: true
+    # 判定域敏感：白名单判据看的是「扫到哪些文件」，遍历口径会把 .venv 里的资源也算进来
+    universe_sensitive: true
     missing: [executable-mode]
     note: >-
       白名单是**双向**差异，不是「参照更宽」：

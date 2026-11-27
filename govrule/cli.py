@@ -629,9 +629,21 @@ def _cmd_ledger(args) -> int:
     valid_rate = (len(records) - len(void)) / len(records) if records else 0.0
     from collections import Counter as _Counter
     uni = _Counter(str(r.get("universe") or "walk") for r in records)
-    if len(uni) > 1:
-        print("   判定域混用：" + "、".join(f"{k} {v} 条" for k, v in sorted(uni.items()))
-              + "（0.46.0 起为 tracked）")
+    # 只对**判定域敏感**的规则报混用：其余规则的 scope 已排除未跟踪路径，
+    # 天天报一条不痛的提示，等于训练读者忽略它（前面 `g15` 的 warn 就是这么变噪音的）。
+    sensitive = {rid for rid, e in declared_map.items()
+                 if isinstance(e, dict) and e.get("universe_sensitive") is True}
+    mixed_sensitive = {}
+    for rule in sensitive:
+        per = _Counter(str(r.get("universe") or "walk") for r in records
+                       if str(r.get("rule") or "") == rule)
+        if len(per) > 1:
+            mixed_sensitive[rule] = dict(per)
+    if mixed_sensitive:
+        for rule, per in sorted(mixed_sensitive.items()):
+            print(f"   判定域混用（敏感规则 {rule}）："
+                  + "、".join(f"{k} {v} 条" for k, v in sorted(per.items()))
+                  + "（0.46.0 起为 tracked，两代数字不可比）")
     print(f"== ledger | {len(records)} 条（空跑 {empty} / 作废 {len(void)}"
           f"{'：' + '、'.join(f'{k}={v}' for k, v in sorted(by_reason.items())) if by_reason else ''}）"
           f" | 有效率 {valid_rate:.0%}"
