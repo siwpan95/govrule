@@ -1,0 +1,18 @@
+# g16：治理段三份副本必须逐行一致（源 → bundle → 归档）
+# 比对口径：按 GOVERNANCE 标记截取 → 去缩进 → 逐行比（缩进重排不算差异，写在 CHANGELOG）
+
+rule g16.bundle-parity
+code    F-BLOCK-MISMATCH
+scope   repo "preset/allin/allin.patch.yml"
+select  each file
+assert  same_block("preset/allin/allin.patch.yml", "preset/allin/bundle/cordis.patch.yml")
+severity blocking
+applies platforms=[nt, posix]
+
+rule g16.archive-parity
+code    F-BLOCK-MISMATCH
+scope   repo "preset/allin/allin.patch.yml"
+select  each file
+assert  same_block("preset/allin/allin.patch.yml", "preset/allin/agent.cordis.yml")
+severity blocking
+applies platforms=[nt, posix]

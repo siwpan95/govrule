@@ -163,7 +163,8 @@ def check(rule: Rule) -> list[Diagnostic]:
                           "python_ok", "imports_resolve",
                           "yaml_ok", "expiry_ok",
                           "yaml_fields", "yaml_expiry",
-                          "yaml_expect", "covers"}:
+                          "yaml_expect", "covers",
+                          "same_block", "path_exists"}:
             out.append(_err("E-TYPE-ASSERT", rule.line, f"未知的结构化断言 {a.name}", "bijection", a.name))
         if a.name == "paired_shape":
             return out
@@ -171,6 +172,16 @@ def check(rule: Rule) -> list[Diagnostic]:
             if a.args:
                 out.append(_err("E-TYPE-ASSERT", rule.line, f"{a.name} 不接受参数",
                                 "无参数", str(len(a.args))))
+            return out
+        if a.name == "same_block":
+            if len(a.args) not in (2, 3) or not all(isinstance(x, Str) for x in a.args):
+                out.append(_err("E-TYPE-ASSERT", rule.line, "same_block 需要 (源, 副本[, 标记名])",
+                                'same_block("a.yml", "b.yml")', str(len(a.args))))
+            return out
+        if a.name == "path_exists":
+            if len(a.args) != 1 or not isinstance(a.args[0], Str):
+                out.append(_err("E-TYPE-ASSERT", rule.line, "path_exists 需要一个字符串",
+                                'path_exists("<绝对路径>")', str(len(a.args))))
             return out
         if a.name == "covers":
             if len(a.args) < 2:

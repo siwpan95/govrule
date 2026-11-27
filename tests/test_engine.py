@@ -866,3 +866,80 @@ class TestQueryGrammar(unittest.TestCase):
     def test_chinese_name_allowed(self):
         from govrule.query import select
         self.assertEqual(select({"名字": {"值": 1}}, "名字.值"), [1])
+
+
+class TestSameBlock(unittest.TestCase):
+    def _repo(self, files):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        for rel, text in files.items():
+            p = root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text, encoding="utf-8")
+        return root
+
+    def _run(self, root, a="a.yml", b="b.yml", marker=None):
+        extra = f', "{marker}"' if marker else ""
+        rule = parse("\n".join([
+            "rule t", "code F-BLOCK-MISMATCH", f'scope repo "{a}"', "select each file",
+            f'assert same_block("{a}", "{b}"{extra})', "severity blocking", "applies platforms=[nt]", "",
+        ]), "t")[0]
+        return evaluate(rule, Repo(root))
+
+    def test_indent_difference_is_not_a_mismatch(self):
+        root = self._repo({
+            "a.yml": "# GOVERNANCE:BEGIN\n核心规则一\n  - 子项\n# GOVERNANCE:END\n",
+            "b.yml": "        # GOVERNANCE:BEGIN\n        核心规则一\n          - 子项\n        # GOVERNANCE:END\n",
+        })
+        self.assertIs(self._run(root).verdict, Verdict.PASS)
+
+    def test_content_difference_flagged(self):
+        root = self._repo({
+            "a.yml": "# GOVERNANCE:BEGIN\n规则一\n# GOVERNANCE:END\n",
+            "b.yml": "# GOVERNANCE:BEGIN\n规则二\n# GOVERNANCE:END\n",
+        })
+        r = self._run(root)
+        self.assertIs(r.verdict, Verdict.FAIL)
+        self.assertEqual(r.findings[0].code, "F-BLOCK-MISMATCH")
+
+    def test_missing_marker_is_its_own_code(self):
+        root = self._repo({"a.yml": "# GOVERNANCE:BEGIN\nx\n# GOVERNANCE:END\n", "b.yml": "没有标记\n"})
+        r = self._run(root)
+        self.assertEqual(r.findings[0].code, "F-BLOCK-MARKER")
+
+    def test_duplicate_marker_rejected(self):
+        root = self._repo({
+            "a.yml": "# GOVERNANCE:BEGIN\nx\n# GOVERNANCE:END\n",
+            "b.yml": "# GOVERNANCE:BEGIN\nx\n# GOVERNANCE:END\n# GOVERNANCE:BEGIN\ny\n# GOVERNANCE:END\n",
+        })
+        self.assertEqual(self._run(root).findings[0].code, "F-BLOCK-MARKER")
+
+    def test_marker_on_shared_line(self):
+        """标记与正文同行（allin 的真实写法）。"""
+        root = self._repo({
+            "a.yml": "# GOVERNANCE:BEGIN 第一行\n第二行\n# GOVERNANCE:END\n",
+            "b.yml": "# GOVERNANCE:BEGIN 第一行\n第二行\n# GOVERNANCE:END\n",
+        })
+        self.assertIs(self._run(root).verdict, Verdict.PASS)
+
+
+class TestPathExists(unittest.TestCase):
+    def _rule(self, p):
+        return parse("\n".join([
+            "rule t", "code F-PATH-MISSING", 'scope repo "x"', "select each file",
+            f'assert path_exists("{p}")', "severity blocking", "applies platforms=[nt]", "",
+        ]), "t")[0]
+
+    def test_existing_path_passes(self):
+        here = str(Path(".").resolve()).replace("\\", "/")
+        self.assertIs(evaluate(self._rule(here), Repo(Path("."))).verdict, Verdict.PASS)
+
+    def test_missing_path_fails(self):
+        gone = str(Path(".").resolve() / "definitely-not-here-xyz").replace("\\", "/")
+        r = evaluate(self._rule(gone), Repo(Path(".")))
+        self.assertIs(r.verdict, Verdict.FAIL)
+        self.assertEqual(r.findings[0].code, "F-PATH-MISSING")
+
+    def test_relative_path_is_unknown(self):
+        self.assertIs(evaluate(self._rule("docs"), Repo(Path("."))).verdict, Verdict.UNKNOWN)

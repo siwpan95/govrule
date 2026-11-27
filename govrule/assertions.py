@@ -26,7 +26,7 @@ SUPPORTED = {"bijection", "paired_shape", "all_resolve", "all_match",
              "command_ok", "command_fails",
              "python_ok", "imports_resolve",
              "yaml_ok", "expiry_ok",
-             "yaml_fields", "yaml_expiry", "yaml_expect", "covers"}
+             "yaml_fields", "yaml_expiry", "yaml_expect", "covers", "same_block", "path_exists"}
 EXTRACTOR_ARITY = {"files": 1, "md-links": 0}
 
 
@@ -76,6 +76,10 @@ def evaluate(rule: Rule, repo: Repo, scope_files: list[str], allow_exec: bool = 
         return _yaml_expect(rule, repo)
     if a.name == "covers":
         return _covers(rule, repo, scope_files)
+    if a.name == "same_block":
+        return _same_block(rule, repo)
+    if a.name == "path_exists":
+        return _path_exists(rule, repo)
     if a.name in {"yaml_fields", "yaml_expiry"}:
         return _ledger(rule, repo)
     if a.name in {"command_ok", "command_fails"}:
@@ -516,3 +520,66 @@ def _covers(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
                 for i in missing]
     verdict = Verdict.FAIL if findings else Verdict.PASS
     return RuleResult(rule.rule_id, verdict, len(required), findings=findings, matched=len(required))
+
+
+def _same_block(rule: Rule, repo: Repo) -> RuleResult:
+    """两份受管文本块必须逐行一致（去缩进后）。
+
+    标记异常（缺失/重复/嵌套）判 FAIL —— 受管区界定不清时，「内容一致」无从谈起。
+    """
+    from .textblock import MarkerError, extract, first_diff, normalize
+    a = rule.assertion
+    assert isinstance(a, StructuredAssert)
+    if len(a.args) not in (2, 3) or not all(isinstance(x, Str) for x in a.args):
+        raise DiagnosticError(Diagnostic("E-TYPE-ASSERT", "<rule>", rule.line, 1,
+                                         "same_block 需要 (源, 副本[, 标记名])",
+                                         'same_block("a.yml", "b.yml")', str(len(a.args))))
+    src, dst = a.args[0].value, a.args[1].value
+    marker = a.args[2].value if len(a.args) == 3 else "GOVERNANCE"
+    texts = {}
+    for rel in (src, dst):
+        t = repo.read(rel)
+        if t is None:
+            return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0, note=f"读不到 {rel}")
+        texts[rel] = t
+    try:
+        left = normalize(extract(texts[src], marker))
+        right = normalize(extract(texts[dst], marker))
+    except MarkerError as e:
+        return RuleResult(rule.rule_id, Verdict.FAIL, 1,
+                          findings=[Diagnostic("F-BLOCK-MARKER", dst, 1, 1,
+                                               f"标记异常：{e}", expected="唯一且闭合的 BEGIN/END",
+                                               found=str(e))])
+    idx, want, got = first_diff(left, right)
+    if idx < 0:
+        return RuleResult(rule.rule_id, Verdict.PASS, 2, matched=len(left))
+    return RuleResult(rule.rule_id, Verdict.FAIL, 2,
+                      findings=[Diagnostic("F-BLOCK-MISMATCH", dst, idx + 1, 1,
+                                           f"受管块第 {idx + 1} 行与 {src} 不一致",
+                                           expected=want[:120], found=got[:120])],
+                      matched=len(left))
+
+
+def _path_exists(rule: Rule, repo: Repo) -> RuleResult:
+    """机器事实：给定绝对路径必须在本机存在。
+
+    与 g01 方向相反：g01 判「源码里出现写死路径」，这里判「声明的机器事实是否真的成立」。
+    只接受绝对路径——相对路径属于仓内事实，交给 `files()`。
+    """
+    from pathlib import Path as _P
+    a = rule.assertion
+    assert isinstance(a, StructuredAssert)
+    if len(a.args) != 1 or not isinstance(a.args[0], Str):
+        raise DiagnosticError(Diagnostic("E-TYPE-ASSERT", "<rule>", rule.line, 1,
+                                         "path_exists 需要一个绝对路径字符串",
+                                         'path_exists("<绝对路径>")', ""))
+    raw = a.args[0].value
+    p = _P(raw)
+    if not p.is_absolute():
+        return RuleResult(rule.rule_id, Verdict.UNKNOWN, 0,
+                          note=f"{raw} 不是绝对路径；仓内事实请用 files()")
+    if p.exists():
+        return RuleResult(rule.rule_id, Verdict.PASS, 1, matched=1)
+    return RuleResult(rule.rule_id, Verdict.FAIL, 1,
+                      findings=[Diagnostic("F-PATH-MISSING", raw, 1, 1,
+                                           "声明的机器路径不存在", expected="目录或文件存在", found=raw)])

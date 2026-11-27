@@ -128,6 +128,24 @@ kind = "finding"
 severity = "error"
 since = "0.2.0"
 
+[codes.F-BLOCK-MISMATCH]
+title = "受管文本块与源副本不一致"
+kind = "finding"
+severity = "error"
+since = "0.10.0"
+
+[codes.F-BLOCK-MARKER]
+title = "受管块的 BEGIN/END 标记缺失、重复或嵌套"
+kind = "finding"
+severity = "error"
+since = "0.10.0"
+
+[codes.F-PATH-MISSING]
+title = "机器事实要求的路径在本机不存在"
+kind = "finding"
+severity = "error"
+since = "0.10.0"
+
 [codes.F-NOT-COVERED]
 title = "存在未被台账覆盖的实对象（目录/文件没登记）"
 kind = "finding"

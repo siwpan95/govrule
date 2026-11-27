@@ -1,8 +1,8 @@
 # govrule
 
-治理规则 DSL 的最小实现：把「判据」写成可读的规则文件，跑出**四值**结论、**可读证据**与**基线棘轮**。
+治理规则 DSL：把「判据」写成可读的规则文件，跑出**四值**结论、**可读证据**与**基线棘轮**。
 
-> 定位：它不是编译器框架，也不是通用策略引擎。它只解决一件事——
+> 定位：不是编译器框架，也不是通用策略引擎。只解决一件事——
 > **让「没跑」「跳过」「判不了」不再长得像「通过」。**
 
 ## 为什么需要它
@@ -11,7 +11,7 @@
 管道（枚举、读取、基线、报告、夹具沙箱）占了 79%，每写一条新判据都要重付一次。
 把管道固化进语言，判据就只剩「选什么、抽什么、断言什么、为什么红」。
 
-## 三个设计决定
+## 四个不变量
 
 **1. 四值，不是布尔**
 
@@ -21,34 +21,47 @@ combine(a, b) 取最坏（Fail > Unknown > Skip > Pass）
 空集 → Skip；全 Skip → exit 3；Unknown → exit 3
 ```
 
-`bool(Verdict.UNKNOWN)` 会直接抛异常——不允许 `if verdict:` 把它当假。
+`bool(Verdict.UNKNOWN)` 直接抛异常——不允许 `if verdict:` 把它当假。
 
 **2. 判定集合与显示截断分离**
 
 `--max-findings` 只影响打印。任何为了输出好看而做的截断，一旦进了判据，
 就会把「截断」读成「漏报」——这是实测踩过的坑。
 
-**3. 基线只能显式扩张**
+**3. 零运行期依赖**
 
-`baseline-write` 遇「纯增长」（一条没修、只是账单变长）拒绝写入；
-基线里有、当下不再命中的键是「过期账单」，默认判红。
+标准库之外一律不引。YAML 自己写子集解析器（`yamlite`），JSONPath 自己写子集（`query`）。
+每破例一次，后面每个「顺手用一下」都会跟着破例。
+
+**4. 读不懂就报错，不降级**
+
+读错一份台账会给出**确定但错误**的结论，比判 UNKNOWN 危险。
+所以锚点、别名、合并键、tab 缩进、递归下降查询一律显式拒绝。
 
 ## 快速开始
 
 ```bash
-govrule check --rules rules                    # 静态检查：规则本身写对了吗
-govrule run --rules rules --root G:/repos/allin-governance
-govrule run --rules rules --root . --format sarif   # 给编辑器/扫描平台
-govrule shadow --rules rules --root . \        # 影子运行：只观察不掌权
-        --reference-cmd "python gates/g01_paths.py --root ."         --ledger shadow.jsonl --require 20
-python -m govrule list --rules rules
-python -m govrule baseline-write --rules rules --root . --out baseline.txt --reason "冻结存量"
-python -m govrule run --rules rules --root . --baseline baseline.txt
+govrule check --rules rules                          # 静态检查：规则本身写对了吗
+govrule run   --rules rules --root .                 # 四值判定
+govrule run   --rules rules --root . --format sarif  # 给编辑器/扫描平台
+
+# 影子运行：只观察不掌权，台账满 N 次零分歧才谈切换
+govrule shadow --rules rules --root . \
+  --reference-cmd "python gates/g01_paths.py --root ." \
+  --ledger evidence/shadow.jsonl --require 20
+
+# 需要执行命令的规则单独一层，默认不执行
+govrule run --rules rules-exec --root . --allow-exec
+
+govrule baseline-write --rules rules --root . --out baseline.txt --reason "冻结存量"
+govrule run --rules rules --root . --baseline baseline.txt
 ```
 
 退出码：`0` 干净 · `1` 有违规 · `2` 用法错 · `3` 不完整（Unknown / 全 Skip）。
 
 ## 规则长什么样
+
+文本判据（g01 死根路径）：
 
 ```
 rule g01.dead-root
@@ -61,47 +74,93 @@ assert  count == 0
 evidence cite=line.span expected="仓内相对路径或盘符变量" found=line.text
 severity blocking
 applies platforms=[nt, posix]
+```
 
-exempt  url     when matches(line, /:\/\//)
-exempt  doc     when matches(path, /\.(md|html?)$/i) severity warn
+结构化判据（文档索引契约）：
+
+```
+rule g15.index-bijection
+code    F-BIJ-LEFT-ONLY
+scope   repo "docs/INDEX.md"
+select  each file
+assert  bijection(md-links(), files("docs/**/*.md", "docs/INDEX.md"))
+severity blocking
+applies platforms=[nt, posix]
 ```
 
 子句只有九个：`scope` / `select` / `extract` / `where` / `assert` / `evidence` /
 `severity` / `applies` / `exempt`。没有循环、没有递归、没有函数定义——
-**少不是未完成，是判据**：非图灵完备换来的是「规则不可能挂死」「判据可穷举」「解释器可零依赖」。
+**少不是未完成，是判据**：非图灵完备换来「规则不会挂死」「判据可穷举」「解释器零依赖」。
 
 ## 内建
 
+**抽取器**
+
 | 名称 | 语义 |
 |---|---|
-| `text-lines(comments, fences)` | 逐行抽取；可选剔除注释行 / 围栏块 |
-| `filename()` | 按文件名抽取 |
-| `file-meta()` | 按文件元数据抽取（`line.size`） |
-| `matches(x, /re/)` | 正则匹配；`/.../i` 大小写不敏感 |
-| `is-dead(text)` | 行内盘符路径的**父目录不存在** → true |
-| `and` / `or` / `not` | 布尔组合 |
+| `text-lines(comments, fences)` | 逐行抽取；可剔除注释行 / 围栏块 |
+| `filename()` / `file-meta()` | 文件名 / 文件元数据（`line.size`） |
+| `md-links()` | Markdown 链接，归一化为仓内相对路径 |
+| `files(模式, *排除)` | 文件清单 |
+| `yaml-query(模式, 查询[, basename])` | 按路径查询取值 |
+| `siblings()` | 发布区里的 git 工作树（唯一越出仓根的读取） |
 
-绑定：`line`（当前行文本）、`path`（相对路径）、`line.span`、`line.size`、`line.name`。
+**断言**
+
+| 名称 | 语义 |
+|---|---|
+| `count == N` | 计数 |
+| `bijection(左, 右)` | 单射 + 双向差集，三向诊断 |
+| `paired_shape(后缀[, "numbering"])` | 双语文档结构形状 |
+| `all_resolve(md-links())` | 每个链接目标存在 |
+| `all_match(抽取, /re/)` | 每个对象命中模式 |
+| `yaml_ok()` / `yaml_fields(...)` / `yaml_expiry(...)` | 台账可解析 / 字段完备 / 未过期 |
+| `yaml_expect(路径, 查询, /re/)` | 深层取值必须匹配 |
+| `same_block(源, 副本[, 标记])` | 受管文本块逐行一致（去缩进） |
+| `covers(全集..., 必含)` | 单方向覆盖 |
+| `python_ok()` / `imports_resolve()` | 语法与导入可解析 |
+| `command_ok(...)` / `command_fails(...)` | 命令退出码（需 `--allow-exec`） |
+| `path_exists(绝对路径)` | 机器事实 |
 
 ## 三道闸门
 
 | 阶段 | 命令 | 作用 |
 |---|---|---|
-| 写规则时 | `govrule check` | 类型/契约错误在提交前暴露（域、名、型、码） |
-| 跑规则时 | `govrule run` | 四值判定 + 证据 + 退出码（0/1/2/3） |
-| 换实现时 | `govrule shadow` | 与参照实现比 `(path,line)` 与退出码，台账满 N 次零分歧才允许切换 |
+| 写规则时 | `check` | 域 / 名 / 型 / 码四类错误在提交前暴露 |
+| 跑规则时 | `run` | 四值判定 + 证据 + 退出码 |
+| 换实现时 | `shadow` | 与参照实现比 `(path,line)` 与退出码，台账满 N 次零分歧才允许切换 |
 
-`shadow` 的判据是 **同一份规则摘要 + 最近 N 次零分歧**：改了规则，旧账不算数——
-否则可以靠不断放宽规则把分歧清零。
+`shadow` 的判据是 **同一份规则摘要 + 最近 N 次零分歧 + 参照侧可执行**。
+改了规则，旧账不算数——否则可以靠不断放宽规则把分歧清零。
 
-## 边界（不要误用）
+## 实测（不是自评）
 
-- **不是通用策略引擎**：没有 Datalog、没有 join、没有跨文档聚合。
-- **不做语义分析**：`text-lines` 是文本层，不建 AST。
-- **`is-dead` 是本机视角**：在 A 机上判「死」的路径，在 B 机上可能存在。
-- **还没有 CST / join / 结构化断言**：`same_shape`、`bijection` 只有设计位，未实现。
-- **SARIF 只覆盖 finding**，不覆盖「规则本身有类型错误」（那走 `check --json`）。
-- **未声明 scope = 不可判定**，不是「全部」。
+| 项 | 数字 | 方法 |
+|---|---|---|
+| YAML 子集覆盖 | 278 份真实台账 | 三仓全扫；与 PyYAML 差分：264 取值一致，6 份仅 1.1 `on:` 语义差异，8 份 PyYAML 拒收 |
+| 文档索引双射 | 自身仓 15 份文档 | 规则先抓出 10 条未登记，补登记后转绿 |
+| 注册表覆盖 | 78 个 git 工作树 | 与公共核 g17 报出的「78 已登记」一致 |
+| 治理段副本 | 68 行 × 3 份 | 源 ⇄ bundle ⇄ 归档逐行一致 |
+
+## 覆盖率：17/20
+
+可表达：g01 g03 g05 g10 g12 g13 g15 g16 g17 g18 g19（✅）；
+g00 g04 g06 g07 g09 g14（◐，需 `--allow-exec` / 网络 / 无双语料 / 仅结构面）。
+
+**明确不做**：
+
+- **g20 机器事实**：需要把**行内正则捕获的路径**拿去查文件系统，而 `matches` 只返回布尔，
+  没有捕获绑定。这是语言特性（let-binding），不是加断言能补的。
+- **g08 删除留证**：「什么算留证」没有客观定义，容易做成误报机器。
+- **g11 未定义名字**：需要跨文件作用域分析；误报一次的门禁会被关掉。
+
+## 已知缺口
+
+- `is-dead` 是本机视角：A 机判「死」的路径，B 机可能存在。
+- `same_block` **不比较缩进**：同一段文本嵌在不同 YAML 层级里会被重排，比缩进就是误报。
+- `siblings()` 只列发布区一层，不递归。
+- SARIF 只覆盖 finding，不覆盖规则自身的类型错误（那走 `check --json`）。
+- 未声明 scope = 不可判定，不是「全部」。
 
 ## 许可
 
