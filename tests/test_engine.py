@@ -567,17 +567,31 @@ class TestPythonAst(unittest.TestCase):
         rep = scan("from . import x\nfrom .y import z\n", "x.py")
         self.assertEqual(rep.imports, [])
 
-    def test_rule_reports_undefined_import(self):
+    def test_undefined_import_is_unknown_not_fail(self):
+        """判不了的导入记 UNKNOWN，不是 FAIL。
+
+        `import rquests` 既可能是「拼错了本地模块」，也可能是「第三方包本机没装」——
+        在语法层不可区分。旧行为判 FAIL，实测在 73 个仓上产生 10034 条误报（命中率 32%）。
+        判据已退役（见 rules/RETIRED-py-imports.md），断言保留以防将来误用。
+        """
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
         (root / "govrule").mkdir()
-        (root / "govrule" / "a.py").write_text("import rquests\n", encoding="utf-8")
-        rule = parse('rule py.i\ncode F-PY-IMPORT\nscope repo "govrule/**/*.py"\n'
-                     'assert imports_resolve()\nseverity blocking\napplies platforms=[nt]\n', "t")[0]
+        (root / "govrule" / "a.py").write_text("import rquests" + chr(10), encoding="utf-8")
+        src = chr(10).join([
+            "rule py.i",
+            "code F-PY-IMPORT",
+            'scope repo "govrule/**/*.py"',
+            "assert imports_resolve()",
+            "severity blocking",
+            "applies platforms=[nt]",
+            "",
+        ])
+        rule = parse(src, "t")[0]
         r = evaluate(rule, Repo(root))
-        self.assertIs(r.verdict, Verdict.FAIL)
-        self.assertEqual(r.findings[0].code, "F-PY-IMPORT")
+        self.assertIs(r.verdict, Verdict.UNKNOWN)
+        self.assertIn("第三方", r.note)
 
 
 class TestPythonEncoding(unittest.TestCase):
@@ -2627,3 +2641,46 @@ class TestCatalogGapsClosed(unittest.TestCase):
         src = (Path(__file__).resolve().parent.parent / "govrule" / "shadow.py").read_text(encoding="utf-8")
         self.assertNotIn("加 --list-all 重跑", src)
         self.assertIn("list-all", src)  # 应说明它无效，而不是消失
+
+
+class TestNoFalsePositives(unittest.TestCase):
+    """反向验证：不该报的不能报。
+
+    今天补的测试全是「该报的报了」。假阳性比漏报更容易让工具被关掉
+    （shadow-classes.yml 里写过「误报一次即废」），但一直没有对应断言。
+    """
+
+    def test_self_repo_has_no_blocking(self):
+        """本仓自身是最大的干净语料：所有判据都必须 0 阻断。"""
+        from govrule.cli import run_rules
+        root = Path(__file__).resolve().parent.parent
+        res = run_rules(root / "rules", root, "nt", False, False)
+        blocking = [(r.rule_id, f.path, f.message) for r in res for f in r.findings]
+        self.assertEqual(blocking, [], f"本仓出现阻断命中：{blocking[:3]}")
+
+    def test_clean_fixtures_stay_clean(self):
+        """conformance 里声明 expect_reason=ok 的用例：一条发现都不许有。"""
+        from govrule.cli import run_rules
+        from govrule.yamlite import parse_all
+        root = Path(__file__).resolve().parent.parent
+        suite = root / "conformance"
+        checked = 0
+        for case_file in sorted(suite.rglob("*.yml")):
+            data = parse_all(case_file.read_text(encoding="utf-8"))[0].data
+            if str(data.get("expect_reason")) != "ok":
+                continue
+            with tempfile.TemporaryDirectory() as td:
+                repo = Path(td)
+                for rel, content in (data.get("files") or {}).items():
+                    t = repo / str(rel)
+                    t.parent.mkdir(parents=True, exist_ok=True)
+                    t.write_text(str(content).replace("${DRIVE}", "Z")
+                                 .replace("${TMPROOT}", str(repo).replace("\\", "/")),
+                                 encoding="utf-8")
+                res = run_rules(root / "rules", repo, "nt", False, False)
+                rule = str(data.get("rule") or "")
+                res = [r for r in res if r.rule_id == rule]
+                hits = [(f.path, f.line) for r in res for f in r.findings]
+                self.assertEqual(hits, [], f"{case_file.name}: 干净样例出现命中 {hits}")
+                checked += 1
+        self.assertGreaterEqual(checked, 8, "干净样例太少，这个测试会形同虚设")

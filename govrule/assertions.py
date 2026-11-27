@@ -300,6 +300,7 @@ def _python(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
     # 否则会出现「命中率 263%」这种自相矛盾的数字（按文件算分母时实测如此）。
     examined = 0
     skipped_binary = 0
+    unjudged = 0
     for rel in files:
         raw = repo.read_bytes(rel)          # 必须是 bytes：编码声明只有交给 ast 才生效
         if raw is None:
@@ -322,20 +323,29 @@ def _python(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
                                            severity="warning"))
         else:
             for line, mod in rep.imports:
-                if not resolvable(mod, repo.root):
+                state = resolvable(mod, repo.root)
+                if state is False:
                     findings.append(Diagnostic("F-PY-IMPORT", rel, line, 1,
-                                               "导入无法解析", expected="标准库/已装包/仓内模块", found=mod))
+                                               "导入无法解析", expected="标准库或仓内模块", found=mod))
+                elif state is None:
+                    unjudged += 1
 
     blocking = [f for f in findings if f.severity == "error"]
     warned = [f for f in findings if f.severity != "error"]
     if blocking:
         verdict = Verdict.FAIL
-    elif skipped_binary and not findings:
-        # 全部（或剩余的）文件都判不了：这是 unknown，不是 pass
+    elif (skipped_binary or unjudged) and not findings:
+        # 有文件/导入判不了，又没有别的发现：这是 unknown，不是 pass。
+        # 只跳过不表态，等于把「判不了」写成「没问题」——本仓最常见的空真形态。
         verdict = Verdict.UNKNOWN
     else:
         verdict = Verdict.PASS
-    note = f"{skipped_binary} 个文件因二进制内容跳过判定" if skipped_binary else ""
+    note_parts = []
+    if skipped_binary:
+        note_parts.append(f"{skipped_binary} 个文件因二进制内容跳过判定")
+    if unjudged:
+        note_parts.append(f"{unjudged} 个第三方导入无法判断（不在本机环境）")
+    note = "；".join(note_parts)
     return RuleResult(rule.rule_id, verdict, len(files), findings=blocking,
                       warned=warned, matched=len(findings),
                       extracted=examined or len(files), note=note)

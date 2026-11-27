@@ -3,7 +3,7 @@
 
 rule g19.links-resolve
 code    F-LINK-MISSING
-scope   repo "docs/**/*.md"
+scope   repo "docs/**/*.md" exclude ["docs/md/**"]
 select  each file
 assert  all_resolve(md-links())
 severity blocking

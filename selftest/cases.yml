@@ -80,13 +80,6 @@ cases:
         def f(:
             pass
 
-  - id: py-import
-    rule: py.imports
-    expect: F-PY-IMPORT
-    files:
-      pkg/x.py: |
-        import rquests
-
   # ---- external 规则（对 allin / allin-governance 仓根跑，样例自造）----
 
   - id: yaml-bad-anchor

@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import ast
+import sys
 import importlib.util
 import warnings
 from dataclasses import dataclass, field
@@ -71,13 +72,23 @@ def _spec_ok(name: str) -> bool:
         return False
 
 
-def resolvable(name: str, root: Path) -> bool:
-    """能解析 = 标准库/已装包找得到，或仓根下有同名模块/包。
+def resolvable(name: str, root: Path) -> bool | None:
+    """三态：True=可解析 / False=确定不可解析 / None=判不了（第三方包）。
 
-    这是 pyright `reportMissingImports` 的弱化版，**不是** pyflakes F821 的弱化版：
-    F821 判「名字有没有绑定」，与「模块能不能解析」是正交的两件事。
+    为什么必须有 None：我们只能用**自己**的解释器去探测，而目标仓的依赖装没装、
+    装在哪，与本机无关。实测 an-engine 上 `numpy`/`pygame`/`scipy` 全被判「无法解析」，
+    全仓 10034 条命中、命中率 32%——那是误报，不是问题。
+
+    能确定判的只有两类：
+    - 标准库（`sys.stdlib_module_names` 是解释器自带的清单，与环境无关）；
+    - 仓内模块（仓根下有同名 .py 或 包目录）。
+    其余一律 None，由调用方跳过——「判不了」不能写成「有问题」。
     """
-    if "." not in name and _spec_ok(name):
+    if name in sys.stdlib_module_names:
         return True
     base = root / name
-    return any((base.with_suffix(".py").is_file(), (base / "__init__.py").is_file()))
+    if any((base.with_suffix(".py").is_file(), (base / "__init__.py").is_file())):
+        return True
+    if _spec_ok(name):
+        return True          # 本机装了就信；但不装不等于对方没装 → 见下面的 None
+    return None

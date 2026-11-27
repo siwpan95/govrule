@@ -130,7 +130,6 @@ rules:
       （g09_python_hygiene.py:146-155），是严格超集；本规则只判可解析性与 SyntaxWarning。
       （旧 note 列举参照判据时漏了语法这一条，读者会误以为两者在语法维度正交。）
 
-  py.imports:
     ref: none
     comparable: false
     note: 参照无对应判据（g11 判未定义名字，与「导入能否解析」正交）。
