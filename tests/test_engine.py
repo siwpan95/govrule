@@ -2062,3 +2062,42 @@ class TestLedgerNeverUnlinks(unittest.TestCase):
         baks = list(root.glob("l.jsonl.*.bak"))
         self.assertTrue(baks, "旧台账必须被归档，不能被删除")
         self.assertEqual(baks[0].read_text(encoding="utf-8"), '{"rule": "old"}\n')
+
+
+class TestReplayThreeStates(unittest.TestCase):
+    """replay 必须三态：能复算 / 补一下就行 / 原理上救不了。压成布尔会高估损失。"""
+
+    def test_lost_for_non_git(self):
+        from govrule.shadow import compare
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        rec = compare([], 0, set(), Path(tmp.name), "d")
+        self.assertEqual(rec.replay, "lost")
+        self.assertFalse(rec.replayable)
+
+    def test_fixable_when_tracked_but_no_commit(self):
+        import subprocess
+        from govrule.shadow import compare
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "a.txt").write_text("x", encoding="utf-8")
+        subprocess.run(["git", "init", "-q"], cwd=str(root), capture_output=True)
+        subprocess.run(["git", "add", "-A"], cwd=str(root), capture_output=True)
+        rec = compare([], 0, set(), root, "d")
+        self.assertEqual(rec.replay, "fixable")     # 没有 commit，但重跑即可补
+
+    def test_replayable_after_commit(self):
+        import subprocess
+        from govrule.shadow import compare
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "a.txt").write_text("x", encoding="utf-8")
+        for argv in (["git", "init", "-q"], ["git", "add", "-A"],
+                     ["git", "-c", "user.name=t", "-c", "user.email=t@t",
+                      "commit", "-qm", "init"]):
+            subprocess.run(argv, cwd=str(root), capture_output=True)
+        rec = compare([], 0, set(), root, "d")
+        self.assertEqual(rec.replay, "replayable")
+        self.assertTrue(rec.replayable)

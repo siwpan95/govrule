@@ -78,6 +78,12 @@ class ShadowRecord:
     #: 这条记录能否**被复算**。
     #: tracked 由 commit 唯一确定 → 能；walk 依赖当时的文件系统快照，没存清单就无法复现。
     #: 不标这一位，将来有人想验证「这个数字对不对」会发现做不到，而记录本身不会告诉他。
+    #: 三态（不是布尔）：
+    #:   replayable — tracked 且记了 commit，能原样复算；
+    #:   fixable    — tracked 但缺 commit，重跑一次就能补上；
+    #:   lost       — walk 口径，依赖当时的文件系统快照，**原理上**不可复现。
+    #: 压成一个 false 会让人误判「这些都救不了」，而 fixable 那类其实一跑就好。
+    replay: str = "lost"
     replayable: bool = False
     #: tracked 口径下的 commit；缺它就是不可重放。
     commit: str = ""
@@ -103,6 +109,12 @@ def run_reference(cmd: str, root: Path, timeout: int = 300) -> tuple[int, str]:
         return 124, "TIMEOUT"
     except OSError as e:  # 参照实现跑不起来 ≠ 通过
         return 125, f"ENV: {e}"
+
+
+def _replay_state(root: Path | None) -> str:
+    if root is None or not (Path(root) / ".git").exists():
+        return "lost"
+    return "replayable" if _head(Path(root)) else "fixable"
 
 
 def _head(root: Path) -> str:
@@ -162,7 +174,8 @@ def compare(candidate: list[RuleResult], ref_code: int, ref_lines: set[tuple[str
         universe=("tracked" if root is not None and (Path(root) / ".git").exists() else "walk"),
         rid=__import__("uuid").uuid4().hex[:16],
         commit=_head(root) if root is not None else "",
-        replayable=bool(root is not None and (Path(root) / ".git").exists() and _head(root)),
+        replay=_replay_state(root),
+        replayable=(_replay_state(root) == "replayable"),
     )
 
 
