@@ -2101,3 +2101,81 @@ class TestReplayThreeStates(unittest.TestCase):
         rec = compare([], 0, set(), root, "d")
         self.assertEqual(rec.replay, "replayable")
         self.assertTrue(rec.replayable)
+
+
+class TestLatestSelection(unittest.TestCase):
+    """放行建立在「同仓同规则取最新一条」上：这条假设必须被测试钉住。
+
+    实现是按**文件顺序**取最后一条，不看 `at`——因为没有单调序号时，
+    时间戳同秒或缺失都不可靠，而 append-only 的文件顺序本身是可依赖的。
+    """
+
+    def _ledger(self, tmp: Path, rows: list[dict]) -> Path:
+        import json
+        p = tmp / "l.jsonl"
+        p.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n",
+                     encoding="utf-8")
+        return p
+
+    def _row(self, at: str, only_ref: int, **kw) -> dict:
+        base = {"root": "r", "rule": "g01.dead-root", "at": at, "control_ok": True,
+                "only_ref": only_ref, "only_dsl": 0, "agree": 1, "diverged": False,
+                "note": "", "candidate": {"exit": 0, "findings": 1},
+                "control": {"exit": 0, "findings": 1}, "empty": False}
+        base.update(kw)
+        return base
+
+    def test_file_order_wins_not_timestamp(self):
+        from argparse import Namespace
+        from govrule.cli import _cmd_ledger
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        # 后面的记录时间戳更早：仍按文件顺序取它
+        led = self._ledger(root, [self._row("2026-11-27T10:00:00", 0),
+                                  self._row("2026-01-01T00:00:00", 3)])
+        rc = _cmd_ledger(Namespace(ledger=led, require=1, show=1, require_per_rule=1,
+                                   cases=root / "none.yml"))
+        self.assertNotEqual(rc, 0)          # 有 3 条漏报 → 不放过
+
+    def test_void_record_does_not_override(self):
+        from argparse import Namespace
+        from govrule.cli import _cmd_ledger
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        # 作废必须以**退出码**为事实源（3 = 参照 ENV 跑不了）；只写 control_ok=False
+        # 而 exit=0 的记录会被归一化成有效——这是 0.18 定下的规则，见下一个用例
+        # 9 条有效 + 1 条作废：作废率 10% 不触发有效率门槛，才能单独验证「不覆盖」
+        rows = [self._row("2026-11-27T10:00:%02d" % i, 0) for i in range(9)]
+        rows.append(self._row("2026-11-27T11:00:00", 5,
+                              control={"exit": 3, "findings": 5}))
+        led = self._ledger(root, rows)
+        rc = _cmd_ledger(Namespace(ledger=led, require=1, show=1, require_per_rule=1,
+                                   cases=root / "none.yml"))
+        self.assertEqual(rc, 0)             # 作废记录不覆盖有结论的那条
+
+    def test_exit_code_beats_stored_control_ok(self):
+        """control_ok=False 但 exit=0：按事实源归一化为有效（不能被旧字段骗住）。"""
+        from argparse import Namespace
+        from govrule.cli import _cmd_ledger
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        led = self._ledger(root, [self._row("2026-11-27T11:00:00", 5, control_ok=False)])
+        rc = _cmd_ledger(Namespace(ledger=led, require=1, show=1, require_per_rule=1,
+                                   cases=root / "none.yml"))
+        self.assertNotEqual(rc, 0)      # exit=0 → 有效记录 → 5 条漏报 → 不放行
+
+    def test_missing_at_is_tolerated(self):
+        from argparse import Namespace
+        from govrule.cli import _cmd_ledger
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        row = self._row("", 0)
+        del row["at"]
+        led = self._ledger(root, [row])
+        rc = _cmd_ledger(Namespace(ledger=led, require=1, show=1, require_per_rule=1,
+                                   cases=root / "none.yml"))
+        self.assertEqual(rc, 0)
