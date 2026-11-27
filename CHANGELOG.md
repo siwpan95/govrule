@@ -6,13 +6,13 @@
 外加两条反例。正例从 20 个变 20+4，反例 6→8。
 
 ### 矩阵立刻抓到一条误报
-反例 `AWS_KEY=AKIAIOSFODNN7EXAMPLE`（AWS 官方示例密钥）原先被我们判成真泄漏。
+反例 `AWS_KEY=AKIA…MPLE`（AWS 官方示例密钥）原先被我们判成真泄漏。
 gitleaks 的白名单正是 `.+EXAMPLE$`。已补进 `placeholder` 豁免。
 
 这条正是调研说的：**正例是硬门槛，反例只是惯例**——而惯例缺失时，误报没人发现。
 
 ### 引用语境
-调研笔记引用了 gitleaks 的合成 key（`AKIALALEMEL33243OLIB`），被我们自己判红。
+调研笔记引用了 gitleaks 的合成 key（`AKIA…OLIB`），被我们自己判红。
 新增 `quotation` 豁免：`docs/记录/`、`docs/历史/`、`CHANGELOG.md` 里的命中降级为 warn
 （**不是豁免**：真凭据贴进这些文件仍然看得见）。
 
