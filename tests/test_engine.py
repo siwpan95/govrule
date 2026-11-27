@@ -2009,3 +2009,32 @@ class TestUniverseProvenance(unittest.TestCase):
         self.assertEqual(compare([], 0, set(), root, "d").universe, "walk")
         subprocess.run(["git", "init", "-q"], cwd=str(root), capture_output=True)
         self.assertEqual(compare([], 0, set(), root, "d").universe, "tracked")
+
+
+class TestReplayable(unittest.TestCase):
+    """能否复算必须写进记录：walk 依赖当时的文件系统，tracked 由 commit 唯一确定。"""
+
+    def test_tracked_records_commit_and_is_replayable(self):
+        import subprocess
+        from govrule.shadow import compare
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "a.txt").write_text("x", encoding="utf-8")
+        for argv in (["git", "init", "-q"], ["git", "add", "-A"],
+                     ["git", "-c", "user.name=t", "-c", "user.email=t@t",
+                      "commit", "-qm", "init"]):
+            subprocess.run(argv, cwd=str(root), capture_output=True)
+        rec = compare([], 0, set(), root, "d")
+        self.assertEqual(rec.universe, "tracked")
+        self.assertTrue(rec.replayable)
+        self.assertEqual(len(rec.commit), 40)
+
+    def test_walk_record_is_not_replayable(self):
+        from govrule.shadow import compare
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        rec = compare([], 0, set(), Path(tmp.name), "d")
+        self.assertEqual(rec.universe, "walk")
+        self.assertFalse(rec.replayable)
+        self.assertEqual(rec.commit, "")

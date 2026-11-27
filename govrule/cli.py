@@ -639,6 +639,11 @@ def _cmd_ledger(args) -> int:
                        if str(r.get("rule") or "") == rule)
         if len(per) > 1:
             mixed_sensitive[rule] = dict(per)
+    replayable = sum(1 for r in records if r.get("replayable"))
+    if replayable < len(records):
+        # 明说「这部分数字无法复算」，而不是让人以为整份台账都可复核
+        print(f"   可重放 {replayable}/{len(records)} 条"
+              f"（其余为 walk 口径：依赖当时的文件系统快照，未存清单则无法复现）")
     if mixed_sensitive:
         for rule, per in sorted(mixed_sensitive.items()):
             print(f"   判定域混用（敏感规则 {rule}）："

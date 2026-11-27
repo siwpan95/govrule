@@ -72,6 +72,12 @@ class ShadowRecord:
     #: 2026-11-27 起默认 tracked，历史记录是 walk——同一仓同一规则，两种口径数字不可比，
     #: 所以口径必须随记录落库，否则「这个数字是什么时候的」无从判断。
     universe: str = ""
+    #: 这条记录能否**被复算**。
+    #: tracked 由 commit 唯一确定 → 能；walk 依赖当时的文件系统快照，没存清单就无法复现。
+    #: 不标这一位，将来有人想验证「这个数字对不对」会发现做不到，而记录本身不会告诉他。
+    replayable: bool = False
+    #: tracked 口径下的 commit；缺它就是不可重放。
+    commit: str = ""
 
     def to_json(self) -> str:
         return json.dumps(self.__dict__, ensure_ascii=False, sort_keys=True)
@@ -94,6 +100,17 @@ def run_reference(cmd: str, root: Path, timeout: int = 300) -> tuple[int, str]:
         return 124, "TIMEOUT"
     except OSError as e:  # 参照实现跑不起来 ≠ 通过
         return 125, f"ENV: {e}"
+
+
+def _head(root: Path) -> str:
+    """当前 commit。取不到就返回空串——空串即「不可重放」，不要用假值兜底。"""
+    try:
+        out = __import__("subprocess").run(
+            ["git", "rev-parse", "HEAD"], cwd=str(root), capture_output=True, text=True,
+            timeout=15)
+    except (OSError, __import__("subprocess").TimeoutExpired):
+        return ""
+    return out.stdout.strip() if out.returncode == 0 else ""
 
 
 def compare(candidate: list[RuleResult], ref_code: int, ref_lines: set[tuple[str, int]],
@@ -140,6 +157,8 @@ def compare(candidate: list[RuleResult], ref_code: int, ref_lines: set[tuple[str
         control_ok=control_ok,
         empty=(not cur and not ref),
         universe=("tracked" if root is not None and (Path(root) / ".git").exists() else "walk"),
+        commit=_head(root) if root is not None else "",
+        replayable=bool(root is not None and (Path(root) / ".git").exists() and _head(root)),
     )
 
 
