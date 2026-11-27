@@ -303,7 +303,21 @@ def _cmd_ledger(args) -> int:
         print(f"  {rule:<22} {tag:<6} 对上 {len(slot['roots']):>3} 仓"
               f"  两边都空 {len(slot.get('clean', ())):>3} 仓"
               f"  漏报 {slot['ref']:>2}")
-    print(f"== ledger | {len(records)} 条（空跑 {empty} / 作废 {len(void)}）"
+    by_reason: dict[str, int] = {}
+    def _reason(r) -> str:
+        # 老记录没有 void_reason 字段，但记了 control.exit——按退出码反推，不算臆测
+        if r.get("void_reason"):
+            return str(r["void_reason"])
+        return {2: "usage", 124: "timeout", 125: "env"}.get(
+            (r.get("control") or {}).get("exit"), "unknown")
+
+    for r in void:
+        k = _reason(r)
+        by_reason[k] = by_reason.get(k, 0) + 1
+    valid_rate = (len(records) - len(void)) / len(records) if records else 0.0
+    print(f"== ledger | {len(records)} 条（空跑 {empty} / 作废 {len(void)}"
+          f"{'：' + '、'.join(f'{k}={v}' for k, v in sorted(by_reason.items())) if by_reason else ''}）"
+          f" | 有效率 {valid_rate:.0%}"
           f" | 未解释漏报 {len(miss)}（部分可比另 {len(partial_miss)}）"
           f" | 连续可放行 {streak} | 有实据的仓 {len(hit_roots)}/{args.require}"
           f"（差异类 {len(classes)}）")
@@ -328,7 +342,17 @@ def _cmd_ledger(args) -> int:
             #   「两边都空」= 该仓两边都没报（无假阳性证据；只有配合自测「能红」才有意义）
             if hit == 0 and clean < args.require_per_rule * 10:
                 starving.append(f"{rule}(对上{hit}/空{clean})")
-    ok = len(miss) == 0 and len(hit_roots) >= args.require and not starving
+    # 作废太多 = 证据基础被掏空。「配置错误」类尤其要盯：那是我们自己搞错的，
+    # 不是环境问题，不能混在「作废」里悄悄消失。
+    too_many_void = valid_rate < getattr(args, "min_valid_rate", 0.8)
+    # 历史里的配置错误可以只提示（那时确实错了，也已经改了）；
+    # 但**最近**的记录里还出现配置错误，说明现在这套 harness 是坏的，必须拦。
+    recent = records[-getattr(args, "recent", 20):]
+    recent_usage = sum(1 for r in recent
+                       if r.get("control_ok") is False and _reason(r) == "usage")
+    bad_usage = recent_usage
+    ok = (len(miss) == 0 and len(hit_roots) >= args.require and not starving
+          and not too_many_void and not bad_usage)
     print(f"--> {'放行' if ok else 'HOLD'}"
           f"（要求零未解释漏报 + 合计 ≥{args.require} 个有实据的仓"
           f" + 每条可比规则 ≥{args.require_per_rule} 个）")
@@ -339,6 +363,13 @@ def _cmd_ledger(args) -> int:
                if isinstance(v, dict) and v.get("comparable") == "partial"]
     if partial:
         print("   部分可比（不计入硬要求）：" + "、".join(partial))
+    if too_many_void:
+        print(f"   有效率过低：{valid_rate:.0%} < {getattr(args, "min_valid_rate", 0.8):.0%}（作废 {len(void)} 条）")
+    if bad_usage:
+        print(f"   最近 {len(recent)} 条里有 {bad_usage} 条是「配置错误」类作废"
+              f"（参照命令写错）——这是 harness 坏了，不是环境故障")
+    elif by_reason.get("usage"):
+        print(f"   历史上有 {by_reason['usage']} 条配置错误类作废（已修，不计入当前判定）")
     for cid in sorted(classes):
         print(f"   差异类生效：{cid}")
     for issue in class_issues:
@@ -434,6 +465,9 @@ def main(argv: list[str] | None = None) -> int:
     lg.add_argument("--require", type=int, default=10,
                     help="需要多少个「有实据」的仓（不是多少条记录）")
     lg.add_argument("--show", type=int, default=8)
+    lg.add_argument("--recent", type=int, default=20, help="「最近」窗口大小")
+    lg.add_argument("--min-valid-rate", dest="min_valid_rate", type=float, default=0.8,
+                    help="作废记录占比上限（有效率下限）")
     lg.add_argument("--require-per-rule", type=int, default=1,
                     help="每条可比规则至少要有的「对齐仓」数量；无对齐时按「两边都空」的 10 倍计")
 

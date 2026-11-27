@@ -1128,3 +1128,19 @@ class TestClassGovernance(unittest.TestCase):
         ok = self._rec(root="r2", only_ref=0, agree=1, diverged=False)
         rc = self._run(self._classes(), [ok, self._rec(note="class:CLS")], blanket=False)
         self.assertEqual(rc, 0)
+
+
+class TestVoidAccounting(unittest.TestCase):
+    def test_void_reason_from_exit_code(self):
+        from govrule.shadow import compare
+        for code, want in ((2, "usage"), (124, "timeout"), (125, "env")):
+            rec = compare([], code, set(), Path("."), "d", 0, "r")
+            self.assertFalse(rec.control_ok)
+            self.assertEqual(rec.void_reason, want)
+
+    def test_referenceless_ok_is_not_void(self):
+        from govrule.shadow import compare
+        rec = compare([], 0, set(), Path("."), "d", 0, "r")
+        self.assertTrue(rec.control_ok)
+        self.assertEqual(rec.void_reason, "")
+        self.assertTrue(rec.empty)

@@ -43,6 +43,9 @@ class ShadowRecord:
     #: 这一格属于哪条规则。多判据并行验证时，台账必须能分规则记账——
     #: 否则「g01 有 26 个仓有实据」会被误读成「引擎整体验证过 26 次」。
     rule: str = ""
+    #: 失败原因：usage（配置错，如路径写错）/ timeout / env（依赖缺失）。
+    #: 「没跑起来」和「跑完没发现问题」是两件事，不能都叫「没分歧」。
+    void_reason: str = ""
     control_ok: bool = True
     #: 两边都没命中 = 空单元（EMPTY），只记录、不计入证据。
     empty: bool = False
@@ -86,6 +89,7 @@ def compare(candidate: list[RuleResult], ref_code: int, ref_lines: set[tuple[str
     # 2 = 参照侧用法错误（参数不对/依赖缺失），124/125 = 超时/起不来。
     # 这三种都不代表「参照跑完且没有发现问题」，一律作废。
     control_ok = ref_code not in (2, 124, 125)
+    void_reason = {2: "usage", 124: "timeout", 125: "env"}.get(ref_code, "")
     return ShadowRecord(
         at=_dt.datetime.now().astimezone().isoformat(timespec="seconds"),
         root=Path(root).name if root else "",   # 只记仓名：台账要入库，不能带盘符
@@ -98,6 +102,7 @@ def compare(candidate: list[RuleResult], ref_code: int, ref_lines: set[tuple[str
         diverged=bool(only_dsl or only_ref) or (control_ok and candidate_code != ref_code),
         note="",
         rule=rule,
+        void_reason=void_reason,
         control_ok=control_ok,
         empty=(not cur and not ref),
     )
