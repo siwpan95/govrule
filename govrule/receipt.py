@@ -245,10 +245,11 @@ def main(argv: list[str] | None = None) -> int:
                              trust=args.trust, token=args.token,
                              cafile=args.cafile)
         for st in res.get("steps", []):
-            print(f"{'OK  ' if st['ok'] else 'FAIL'} {st['step']:<9} {st['detail']}")
-        if not res.get("ok"):
-            print(res.get("reason") or "consume-verify 失败", file=__import__("sys").stderr)
-        return 0 if res.get("ok") else 1
+            mark = {"pass": "OK  ", "fail": "FAIL", "skipped": "SKIP"}.get(st["status"], "?   ")
+            print(f"{mark} {st['step']:<9} {st['detail']}")
+        overall = res.get("status") or ("pass" if res.get("ok") else "fail")
+        print(f"== consume-verify: {overall}")
+        return 1 if overall == "fail" else (2 if overall == "incomplete" else 0)
 
     data = json.loads(args.receipt.read_text(encoding="utf-8"))
     dirs = args.artifacts_dir or [args.receipt.parent, Path("dist")]
@@ -363,6 +364,11 @@ def consume_verify(receipt_path: Path, *, python: str | None = None,
                                              at=(data.get("signature") or {}).get("signed_at"))
         steps.append({"step": "signature", "ok": sig_ok, "detail": sig_reason})
         sig_note = sig_reason
+    elif data.get("signature"):
+        steps.append({"step": "signature", "status": "skipped",
+                      "detail": "回执有签名但未给 --trust：未验证，不等于通过"})
+    else:
+        steps.append({"step": "signature", "status": "skipped", "detail": "回执未签名"})
     if token is not None:
         from . import timestamp as _ts
         if cafile is None:
@@ -373,11 +379,20 @@ def consume_verify(receipt_path: Path, *, python: str | None = None,
             steps.append({"step": "timestamp", "ok": bool(tsv.get("ok")),
                           "detail": {"attested_time": tsv.get("attested_time"),
                                      "chain_verified": tsv.get("chain_verified")}})
+    else:
+        steps.append({"step": "timestamp", "status": "skipped",
+                      "detail": "未给 --token：未验时间证明"})
 
-    ok = all(s["ok"] for s in steps)
+    # 三态：skipped 不算通过。缺证据 ≠ 证据无效，但都不能报「验过了」
+    for s in steps:
+        s.setdefault("status", "pass" if s.get("ok") else "fail")
+    statuses = [s["status"] for s in steps]
+    overall = "fail" if "fail" in statuses else ("incomplete" if "skipped" in statuses else "pass")
+    ok = overall == "pass"
     entry = {"phase": "consume", "verifier": "self", "target": f"{pkg}=={ver}",
              "cmd": "pip download + --require-hashes + -m --version",
-             "observed": f"steps={len(steps)}", "ok": ok, "detail": steps}
+             "observed": f"steps={len(steps)}", "status": overall, "ok": ok,
+             "detail": steps}
     # 旁路文件：回执可能已签名，追加内容会直接破坏签名（这个 bug 犯过三次）
     sidecar = Path(receipt_path).with_suffix(".consume.json")
     sidecar.write_text(json.dumps({
@@ -386,4 +401,4 @@ def consume_verify(receipt_path: Path, *, python: str | None = None,
         "verified_at": _now(),
         "verification": entry,
     }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return {"ok": ok, "steps": steps, "sidecar": str(sidecar)}
+    return {"ok": ok, "status": overall, "steps": steps, "sidecar": str(sidecar)}

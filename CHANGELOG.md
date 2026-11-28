@@ -1,5 +1,25 @@
 # CHANGELOG
 
+## 1.14.0 —— 2026-11-28
+
+### consume-verify 改三态：skipped 不算通过
+调研指出：回执有签名但没给 `--trust`、或声明了 TSA 但没给 `--token` 时，
+旧实现是**静默跳过**，`all(ok)` 仍可能为真——等于把「没验」报成「验过」。
+
+现在每步 `status ∈ {pass, fail, skipped}`：
+- 有 `fail` → `fail`，exit 1；
+- 无 fail 但有 skipped → `incomplete`，**exit 2**；
+- 全 pass → `pass`，exit 0。
+
+实测：完整六步 pass；缺 `--trust` 或 `--cafile` 分别得到 SKIP / FAIL，不会再伪装成通过。
+
+### 顺序规则：先签、后取时间戳
+`b7a4e8` 重签后旧 token 立即失效（imprint 对不上）——这是**正确行为**，
+也说明时间戳必须在记录最终定稿之后取。已按 签→时间戳→升级 重跑，
+`attested_time = Nov 28 15:14:51 2026 GMT`，六步全 pass。
+
+284 测试（三态改造未新增用例，原有断言兼容）。
+
 ## 1.13.1 —— 2026-11-28
 
 ### 同一个 bug 犯了第三次：consume-verify 仍在改写已签名回执
