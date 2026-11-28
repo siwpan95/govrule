@@ -33,7 +33,8 @@ def fingerprint(pub: bytes) -> str:
     return hashlib.sha256(pub).hexdigest()[:16]
 
 
-def init(base: Path | None = None, name: str = "") -> dict:
+def init(base: Path | None = None, name: str = "",
+         purpose: str = "record-signing") -> dict:
     d = _dir(base)
     d.mkdir(parents=True, exist_ok=True)
     key_path = d / "ed25519.key"
@@ -50,7 +51,9 @@ def init(base: Path | None = None, name: str = "") -> dict:
                                          serialization.PublicFormat.Raw)
     doc = {"schema": SCHEMA, "alg": "ed25519", "name": name,
            "public_key": base64.b64encode(pub).decode(),
-           "fingerprint": fingerprint(pub)}
+           "fingerprint": fingerprint(pub),
+           # 用途锚点：init 时就写死，轮换只能继承不能改
+           "purpose": purpose}
     (d / "public.json").write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n",
                                    encoding="utf-8")
     return doc
@@ -224,6 +227,7 @@ def verify_rotation_chain(trust_dir: Path, start_fp: str,
     prev_effective = ""
     prev_name: str | None = None
     prev_purpose: str | None = None
+    anchor_purpose: str | None = None
     hops = 0
 
     while True:
@@ -233,6 +237,12 @@ def verify_rotation_chain(trust_dir: Path, start_fp: str,
         entry, err = _load_entry(trust_dir, fp)
         if entry is None:
             return False, f"{err}（路径 {' -> '.join(path)}）"
+
+        if anchor_purpose is None:
+            anchor_purpose = entry.get("purpose")
+        elif entry.get("purpose") and anchor_purpose and entry.get("purpose") != anchor_purpose:
+            return False, (f"E_PURPOSE_CHANGED：终点条目用途 {entry.get('purpose')!r} "
+                           f"与锚点 {anchor_purpose!r} 不符")
 
         status = (entry.get("status") or "active").lower()
         if status == "revoked":
@@ -256,6 +266,9 @@ def verify_rotation_chain(trust_dir: Path, start_fp: str,
             return False, f"第 {hops + 1} 跳 effective_at 非递增：{prev_effective} -> {eff}"
         if prev_name is not None and rot.get("name") != prev_name:
             return False, f"第 {hops + 1} 跳改了 name：{prev_name!r} -> {rot.get('name')!r}"
+        if anchor_purpose and rot.get("purpose") and rot.get("purpose") != anchor_purpose:
+            return False, (f"E_PURPOSE_CHANGED：第 {hops + 1} 跳用途 {rot.get('purpose')!r} "
+                           f"与锚点 {anchor_purpose!r} 不符")
         if prev_purpose is not None and rot.get("purpose") != prev_purpose:
             return False, (f"第 {hops + 1} 跳改了 purpose：{prev_purpose!r} -> "
                            f"{rot.get('purpose')!r}（用途不可随轮换变更）")
@@ -427,6 +440,15 @@ def rotate(base: Path | None, trust_dir: Path | None = None,
     old_pub_raw = old_priv.public_key().public_bytes(serialization.Encoding.Raw,
                                                      serialization.PublicFormat.Raw)
     old_fp = fingerprint(old_pub_raw)
+    old_purpose = None
+    pub_path = d / "public.json"
+    if pub_path.is_file():
+        try:
+            old_purpose = json.loads(pub_path.read_text(encoding="utf-8")).get("purpose")
+        except Exception:                               # noqa: BLE001
+            old_purpose = None
+    # 当前钥没有用途锚点（旧版本 init）时，以本次轮换声明为锚，并写进旧条目
+    anchor_purpose = old_purpose or purpose
 
     new_priv = Ed25519PrivateKey.generate()
     new_pub_raw = new_priv.public_key().public_bytes(serialization.Encoding.Raw,
@@ -503,7 +525,7 @@ def rotate(base: Path | None, trust_dir: Path | None = None,
     pub_doc = {"schema": SCHEMA, "alg": "ed25519", "name": body["name"],
                "public_key": base64.b64encode(new_pub_raw).decode(),
                "fingerprint": new_fp, "valid_from": body["effective_at"],
-               "rotated_from": old_fp}
+               "rotated_from": old_fp, "purpose": purpose}
     (d / "public.json").write_text(json.dumps(pub_doc, ensure_ascii=False, indent=2) + chr(10),
                                    encoding="utf-8")
 
@@ -529,6 +551,7 @@ def rotate(base: Path | None, trust_dir: Path | None = None,
             old_entry.write_text(json.dumps({
                 "schema": SCHEMA, "alg": "ed25519", "name": body["name"],
                 "public_key": body["old_public_key"], "fingerprint": old_fp,
+                "purpose": anchor_purpose,
             }, ensure_ascii=False, indent=2) + chr(10), encoding="utf-8")
         entry = json.loads(old_entry.read_text(encoding="utf-8"))
         entry["status"] = "superseded"
@@ -562,6 +585,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("action", choices=["init", "show", "verify", "promote", "rotate"])
     ap.add_argument("--dir", type=Path, default=None)
     ap.add_argument("--name", default="")
+    ap.add_argument("--init-purpose", default="record-signing")
     ap.add_argument("--record", type=Path, default=None, help="verify 的 run record 文件")
     ap.add_argument("--trust", type=Path, default=None,
                     help="验证者持有的公钥登记表（不传则用签名者目录，仅限自测）")
@@ -579,7 +603,8 @@ def main(argv: list[str] | None = None) -> int:
     d = _dir(args.dir)
 
     if args.action == "init":
-        print(json.dumps(init(args.dir, args.name), ensure_ascii=False, indent=2))
+        print(json.dumps(init(args.dir, args.name, purpose=args.init_purpose),
+                         ensure_ascii=False, indent=2))
         return 0
     if args.action == "show":
         p = d / "public.json"

@@ -1281,6 +1281,7 @@ def main(argv: list[str] | None = None) -> int:
     idp.add_argument("action", choices=["init", "show", "verify", "promote", "rotate"])
     idp.add_argument("--dir", type=Path, default=None)
     idp.add_argument("--name", default="")
+    idp.add_argument("--init-purpose", default="record-signing")
     idp.add_argument("--record", type=Path, default=None)
     idp.add_argument("--token", type=Path, default=None)
     idp.add_argument("--cafile", type=Path, default=None)
@@ -1722,6 +1723,7 @@ def main(argv: list[str] | None = None) -> int:
             return _identity.main([args.action,
                                    *(["--dir", str(args.dir)] if args.dir else []),
                                    *(["--name", args.name] if args.name else []),
+                                   *(["--init-purpose", args.init_purpose] if getattr(args, "init_purpose", None) else []),
                                    *(["--record", str(args.record)] if args.record else []),
                                    *(["--token", str(args.token)] if getattr(args, "token", None) else []),
                                    *(["--cafile", str(args.cafile)] if getattr(args, "cafile", None) else []),

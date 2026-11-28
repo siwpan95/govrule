@@ -4563,3 +4563,31 @@ class TestRotationPurpose(unittest.TestCase):
         assert json.loads(rot.read_text(encoding="utf-8"))["purpose"] == "receipt-signing"
         ok, reason = identity.verify(rec, trust=root / "trust", check_chain=True)
         assert not ok and "改了 purpose" in reason
+
+
+class TestPurposeAnchor(unittest.TestCase):
+    """用途锚点：init 写死，链首跳与终点都不得改。"""
+
+    def test_init_purpose_recorded(self):
+        import json
+        import tempfile
+        from govrule import identity
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        identity.init(root / "id", "t", purpose="receipt-signing")
+        doc = json.loads((root / "id" / "public.json").read_text(encoding="utf-8"))
+        assert doc["purpose"] == "receipt-signing"
+
+    def test_first_hop_purpose_mismatch_rejected(self):
+        import tempfile
+        from govrule import identity
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        identity.init(root / "id", "t", purpose="record-signing")
+        rec = identity.sign({"run_id": "R"}, root / "id")
+        # 轮换时把用途改成 receipt-signing：锚点是 record-signing，首跳就该拒
+        identity.rotate(root / "id", root / "trust", purpose="receipt-signing")
+        ok, reason = identity.verify(rec, trust=root / "trust", check_chain=True)
+        assert not ok and "E_PURPOSE_CHANGED" in reason
