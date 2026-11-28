@@ -1,0 +1,81 @@
+{
+  "schema": "govrule/receipt/v2",
+  "receipt_id": "20261128T152311Z-8e3860",
+  "at": "2026-11-28T15:23:11+00:00",
+  "subject": {
+    "package": "govrule",
+    "version": "1.14.0",
+    "artifacts": [
+      {
+        "file": "govrule-1.14.0-py3-none-any.whl",
+        "bytes": 177633,
+        "sha256": "646556aaa8605da3a1c59bd3aad93f2664d02bfa68813e5ae87f2b0e1b1909f7"
+      },
+      {
+        "file": "govrule-1.14.0.tar.gz",
+        "bytes": 207293,
+        "sha256": "d9bd2fdf167d6f6087c9e241b3d7c5cdd906cea8117e69f44d763f4e539c85e3"
+      }
+    ]
+  },
+  "links": {
+    "order_id": "20261128-152310-7094",
+    "run_id": "",
+    "verdict": ""
+  },
+  "delivery": {
+    "index": "pypi",
+    "url": "https://pypi.org/project/govrule/1.14.0/",
+    "observed": {
+      "fetched_at": "2026-11-28T15:23:11+00:00",
+      "files": [
+        {
+          "filename": "govrule-1.14.0-py3-none-any.whl",
+          "sha256": "646556aaa8605da3a1c59bd3aad93f2664d02bfa68813e5ae87f2b0e1b1909f7",
+          "uploaded": "2026-11-28T15:15:24.533849Z"
+        },
+        {
+          "filename": "govrule-1.14.0.tar.gz",
+          "sha256": "d9bd2fdf167d6f6087c9e241b3d7c5cdd906cea8117e69f44d763f4e539c85e3",
+          "uploaded": "2026-11-28T15:15:26.069119Z"
+        }
+      ]
+    }
+  },
+  "verification": [
+    {
+      "phase": "publish",
+      "verifier": "local",
+      "target": "installed-cli",
+      "cmd": "<python> -m govrule --version",
+      "observed": "govrule 1.14.0",
+      "ok": true,
+      "exit": 0
+    },
+    {
+      "phase": "publish",
+      "verifier": "index",
+      "target": "pypi-json",
+      "cmd": "GET /pypi/govrule/1.14.0/json",
+      "observed": "files=2",
+      "ok": true,
+      "detail": {
+        "digest_mismatch": [],
+        "not_on_index": []
+      }
+    }
+  ],
+  "actor": {
+    "id": "华生@DESKTOP-8RSV60V",
+    "identity_kind": "local-ed25519",
+    "verified": true,
+    "key_fingerprint": "847a57879b89df74"
+  },
+  "signature": {
+    "alg": "ed25519",
+    "key_fingerprint": "847a57879b89df74",
+    "signed_at": "2026-11-28T15:23:11+00:00",
+    "time_assurance": "self_reported",
+    "sig": "AZdDoXe+xrnNuHnWrDVdxlgqq4EVAbyyyhL/YWYHy+EORDMLeQlFuy+5Q+weTZ7npqhcIJlM0C09NU5b9w1QCA=="
+  }
+}

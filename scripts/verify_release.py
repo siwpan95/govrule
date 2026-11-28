@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
@@ -40,26 +41,82 @@ def find_receipt(version: str) -> Path | None:
     return best
 
 
+def pick_token(receipt: Path, token_arg: str | None) -> Path | None:
+    """给回执挑配对的时间戳 token——「目录里最新那个」是错的（会 imprint 不符）。
+
+    命名有两代：
+      <receipt_id>-<UTC时间>.tsr   （早期）
+      <回执文件sha256>.tsr         （内容寻址）
+    做法：按两种命名收候选，再逐个用 imprint 验证，取第一个真正对得上的。
+    """
+    if token_arg and token_arg != "auto":
+        return Path(token_arg)
+    d = ROOT / "evidence" / "timestamps"
+    if not d.is_dir():
+        return None
+    rid = json.loads(receipt.read_text(encoding="utf-8")).get("receipt_id", "")
+    sha = hashlib.sha256(receipt.read_bytes()).hexdigest()
+    cands = sorted(d.glob(f"{sha}.tsr")) + sorted(d.glob(f"{rid}-*.tsr"))
+    for cand in cands:
+        r = subprocess.run([sys.executable, "-m", "govrule", "timestamp", "verify",
+                            "--file", str(receipt), "--token", str(cand)],
+                           capture_output=True, text=True, encoding="utf-8",
+                           errors="replace")
+        if r.returncode == 0:
+            return cand
+    return None
+
+
+def latest_version() -> str | None:
+    """定时任务用：按回执时间取最近发布版本，而不是拿分支名当版本。"""
+    d = ROOT / "evidence" / "receipts"
+    best, best_at = None, ""
+    for p in sorted(d.glob("*.json")):
+        if p.name.endswith(".consume.json"):
+            continue
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:                               # noqa: BLE001
+            continue
+        at = data.get("at", "")
+        if at >= best_at:
+            best, best_at = (data.get("subject") or {}).get("version"), at
+    return best
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--version", required=True)
+    ap.add_argument("--version", default=None)
+    ap.add_argument("--latest", action="store_true", help="用最近一张回执的版本（定时任务）")
     ap.add_argument("--trust", required=True, type=Path)
-    ap.add_argument("--token", type=Path, default=None)
+    ap.add_argument("--token", default=None, help="token 路径或 auto（按 imprint 配对）")
     ap.add_argument("--cafile", type=Path, default=None)
     ap.add_argument("--python", default=None)
     args = ap.parse_args(argv)
 
-    rec = find_receipt(args.version)
+    version = args.version
+    if args.latest:
+        version = latest_version()
+    if not version:
+        print("[SKIP] 无版本可验（缺 --version 且没有回执）", file=sys.stderr)
+        return 2
+
+    rec = find_receipt(version)
     if rec is None:
-        print(f"[SKIP] {args.version} 没有回执——发布后验证缺证据，不算通过", file=sys.stderr)
+        print(f"[SKIP] {version} 没有回执——发布后验证缺证据，不算通过", file=sys.stderr)
+        return 2
+
+    token = pick_token(rec, args.token)
+    if args.token and not token:
+        print("[SKIP] 没找到与回执 imprint 匹配的 token", file=sys.stderr)
         return 2
 
     cmd = [sys.executable, "-m", "govrule", "receipt", "consume-verify",
            "--receipt", str(rec), "--trust", str(args.trust)]
     if args.python:
         cmd += ["--python", args.python]
-    if args.token:
-        cmd += ["--token", str(args.token)]
+    if token:
+        cmd += ["--token", str(token)]
     if args.cafile:
         cmd += ["--cafile", str(args.cafile)]
     print(f"[run] {' '.join(cmd)}")

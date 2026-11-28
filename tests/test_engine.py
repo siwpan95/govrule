@@ -4309,3 +4309,17 @@ class TestReleaseVerifyScript(unittest.TestCase):
         assert mod.find_receipt("1.0.0").name == "b.json", "同版本取最新"
         assert mod.find_receipt("2.0.0").name == "c.json"
         assert mod.find_receipt("9.9.9") is None
+
+
+class TestTokenPairing(unittest.TestCase):
+    """token 必须与回执配对：目录里“最新那个”是错的。"""
+
+    def test_pick_token_by_imprint(self):
+        import importlib.util
+        from pathlib import Path
+        spec = importlib.util.spec_from_file_location(
+            "verify_release", Path("scripts/verify_release.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        # 无 timestamp 目录时返回 None 而不是随便挑一个
+        assert mod.pick_token(Path("nope.json"), "auto") is None

@@ -1,0 +1,16 @@
+{
+  "schema": "govrule/timestamp/v1",
+  "file": "20261128T152311Z-8e3860.json",
+  "record_id": "20261128T152311Z-8e3860",
+  "sha256": "983c1a325818076e38115036815edc3a7bcaf840dfd33f2952445db5675d33d5",
+  "tsa": "http://timestamp.digicert.com",
+  "token": "evidence\\timestamps\\983c1a325818076e38115036815edc3a7bcaf840dfd33f2952445db5675d33d5.tsr",
+  "query": "evidence\\timestamps\\983c1a325818076e38115036815edc3a7bcaf840dfd33f2952445db5675d33d5.tsq",
+  "attested_time": "Nov 28 15:23:26 2026 GMT",
+  "serial": "0xCDA9E010FF2D489A2F5A3C1E670B92EF",
+  "tsa_name": "unspecified",
+  "status": "Granted",
+  "imprint_matches": true,
+  "ok": true,
+  "requested_at": "2026-11-28T15:23:12+00:00"
+}
