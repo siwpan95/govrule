@@ -73,8 +73,8 @@ def request(file: Path, *, tsa: str = DEFAULT_TSA, out_dir: Path | None = None) 
     digest = _sha256(file)
     d = Path(out_dir) if out_dir else Path("evidence/timestamps")
     d.mkdir(parents=True, exist_ok=True)
-    stamp = _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    base = d / f"{file.stem}-{stamp}"
+    # 内容寻址：同名文件永远指向同一批字节；不再用时间戳命名（重取会散落多份）
+    base = d / digest
 
     with tempfile.TemporaryDirectory() as tmp:
         q = Path(tmp) / "q.tsq"
@@ -95,7 +95,8 @@ def request(file: Path, *, tsa: str = DEFAULT_TSA, out_dir: Path | None = None) 
 
     ok = info.get("status") == "Granted" and info.get("imprint") == digest
     meta = {
-        "schema": SCHEMA, "file": str(file), "sha256": digest, "tsa": tsa,
+        "schema": SCHEMA, "file": Path(file).name, "record_id": Path(file).stem,
+        "sha256": digest, "tsa": tsa,
         "token": str(base.with_suffix(".tsr")), "query": str(base.with_suffix(".tsq")),
         "attested_time": info.get("time", ""), "serial": info.get("serial", ""),
         "tsa_name": info.get("tsa", ""), "status": info.get("status", ""),
@@ -107,25 +108,52 @@ def request(file: Path, *, tsa: str = DEFAULT_TSA, out_dir: Path | None = None) 
     return meta
 
 
-def verify(file: Path, token: Path, cafile: Path | None = None) -> dict:
-    """验 token 的 imprint 是否等于文件摘要；给了 cafile 才验证书链。"""
+def _gen_time_epoch(info: dict) -> int | None:
+    """把 openssl 的 'Nov 28 14:47:51 2026 GMT' 转 epoch。"""
+    import calendar
+    raw = info.get("time") or ""
+    try:
+        return calendar.timegm(_dt.datetime.strptime(raw, "%b %d %H:%M:%S %Y %Z").timetuple())
+    except Exception:                                   # noqa: BLE001
+        return None
+
+
+def verify(file: Path, token: Path, cafile: Path | None = None,
+           chain: Path | None = None, attime: str | int | None = "auto") -> dict:
+    """验 token：imprint 必须等于文件摘要；给了 cafile 才验证书链。
+
+    `attime` 默认 "auto" = 用 token 的 genTime 判链——问的是「签名当时 TSA 证书是否有效」，
+    不是「今天是否还有效」。TSA 证书过期后，默认按 now 验会让归档 token 全部失败（实测）。
+    """
     file, token = Path(file), Path(token)
     digest = _sha256(file)
     text = _openssl("ts", "-reply", "-in", str(token), "-text")
     info = parse_reply_text((text.stdout or "") + (text.stderr or ""))
     imprint_ok = info.get("imprint") == digest
+    gen_epoch = _gen_time_epoch(info)
     res = {"ok": imprint_ok, "sha256": digest, "imprint_matches": imprint_ok,
            "attested_time": info.get("time", ""), "tsa": info.get("tsa", ""),
-           "chain_verified": None}
+           "chain_verified": None, "attime": None}
+
     if cafile and Path(cafile).is_file():
-        q = token.with_suffix(".tsq")
-        if not q.is_file():
-            res["chain_verified"] = False
-            res["chain_detail"] = f"缺 query 文件 {q}，无法验链"
-            res["ok"] = False
-            return res
-        r = _openssl("ts", "-verify", "-in", str(token), "-queryfile", str(q),
-                     "-CAfile", str(cafile))
+        # -in <TSR> -data <file>：不依赖同目录 .tsq；实测 -token_in 对本仓保存的
+        # token 格式会报 “Field=type, Type=PKCS7”，改用 TSR 本体
+        cmd = ["ts", "-verify", "-in", str(token), "-data", str(file),
+               "-CAfile", str(cafile), "-partial_chain"]
+        if chain and Path(chain).is_file():
+            cmd += ["-untrusted", str(chain)]
+        if attime == "auto":
+            if gen_epoch is None:
+                res["chain_verified"] = False
+                res["chain_detail"] = "token 缺可解析的 genTime，无法按当时时间验链"
+                res["ok"] = False
+                return res
+            cmd += ["-attime", str(gen_epoch)]
+            res["attime"] = gen_epoch
+        elif attime is not None:
+            cmd += ["-attime", str(attime)]
+            res["attime"] = int(attime)
+        r = _openssl(*cmd)
         res["chain_verified"] = r.returncode == 0
         res["chain_detail"] = ((r.stdout or "") + (r.stderr or "")).strip()[-300:]
         res["ok"] = res["ok"] and res["chain_verified"]
@@ -144,13 +172,18 @@ def main(argv: list[str] | None = None) -> int:
     vf.add_argument("--file", type=Path, required=True)
     vf.add_argument("--token", type=Path, required=True)
     vf.add_argument("--cafile", type=Path, default=None)
+    vf.add_argument("--chain", type=Path, default=None, help="中间证书（-untrusted）")
+    vf.add_argument("--attime", default="auto", help="auto=用 token genTime；或给 epoch 秒")
     args = ap.parse_args(argv)
 
     if args.action == "request":
         res = request(args.file, tsa=args.tsa, out_dir=args.out_dir)
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0 if res.get("ok") else 1
-    res = verify(args.file, args.token, args.cafile)
+    attime = args.attime
+    if attime not in (None, "", "auto"):
+        attime = int(attime)
+    res = verify(args.file, args.token, args.cafile, args.chain, attime)
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0 if res.get("ok") else 1
 

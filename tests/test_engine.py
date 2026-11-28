@@ -4129,3 +4129,14 @@ TSA: DirName:/C=GB/O=Sectigo Limited/CN=Signer
         info = parse_reply_text(self.SAMPLE)
         import hashlib
         assert info["imprint"] != hashlib.sha256(b"other").hexdigest()
+
+
+class TestTimestampAttime(unittest.TestCase):
+    """genTime 解析：归档 token 必须按签名时刻验链，而不是按今天。"""
+
+    def test_gen_time_epoch(self):
+        from govrule.timestamp import _gen_time_epoch
+        info = {"time": "Nov 28 14:47:51 2026 GMT"}
+        epoch = _gen_time_epoch(info)
+        assert epoch == 1795877271
+        assert _gen_time_epoch({"time": ""}) is None

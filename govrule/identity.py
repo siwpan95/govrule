@@ -128,7 +128,11 @@ def _within(window: dict, at: str) -> tuple[bool, str]:
             if assurance not in {"tsa", "transparency_log"}:
                 return False, ("密钥已因泄露吊销，且签名时间无第三方时间证明——"
                                "保守拒绝（旧签名一律不可信）")
-            return False, "密钥泄露吊销：即使有可信时间，本实现也拒绝旧签名（待策略配置）"
+            # 有第三方时间证明（调用方须已验过 token 链与 genTime < revoked_at）：
+            # 签名当时密钥尚未吊销，按「当时有效」放行
+            if revoked_at is not None and t < revoked_at:
+                return True, "ok（有 TSA 时间证明，签名早于吊销）"
+            return False, "签名时间晚于吊销，即使有 TSA 也不放行"
         if revoked_at is not None and t >= revoked_at:
             return False, f"签名时间 {at} 晚于密钥吊销 {window.get('revoked_at')}"
         return True, "ok（吊销为前向语义，旧签名仍有效）"

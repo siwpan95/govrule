@@ -1235,6 +1235,8 @@ def main(argv: list[str] | None = None) -> int:
     _tv.add_argument("--file", type=Path, required=True)
     _tv.add_argument("--token", type=Path, required=True)
     _tv.add_argument("--cafile", type=Path, default=None)
+    _tv.add_argument("--chain", type=Path, default=None)
+    _tv.add_argument("--attime", default="auto")
 
     rs = sub.add_parser("receipt", allow_abbrev=False,
                         help="交付回执：record / list / verify（制品摘要 + 验证输出）")
@@ -1647,9 +1649,11 @@ def main(argv: list[str] | None = None) -> int:
                 if args.out_dir:
                     argv += ["--out-dir", str(args.out_dir)]
             else:
-                argv += ["--token", str(args.token)]
+                argv += ["--token", str(args.token), "--attime", str(args.attime)]
                 if args.cafile:
                     argv += ["--cafile", str(args.cafile)]
+                if getattr(args, "chain", None):
+                    argv += ["--chain", str(args.chain)]
             return _timestamp.main(argv)
 
         if args.cmd == "receipt":

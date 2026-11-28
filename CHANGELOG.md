@@ -1,5 +1,25 @@
 # CHANGELOG
 
+## 1.10.0 —— 2026-11-28
+
+### 时间戳按「签名当时」验，而不是按今天（REC-062 实测）
+调研实测：`openssl ts -verify` 默认用当前时间验 TSA 证书链——证书一过期，归档 token 全部失败。
+四条修正：
+
+1. **`--attime auto`**：默认取 token 的 genTime 判链，问的是「当时 TSA 证书是否有效」；
+2. **`--chain` + `-partial_chain`**：DigiCert 公布的 root 是交叉签名证书，不加就报
+   `unable to get issuer certificate`；
+3. **改用 `-in <TSR> -data <file>`**：`-token_in` 对本仓保存的格式报 `Field=type, Type=PKCS7`；
+4. **内容寻址存储**：`evidence/timestamps/<sha256>.{tsr,tsq,json}`，meta 增加 `record_id`。
+
+实测：1.2.0 回执 + DigiCert root + chain，`--attime genTime` → `Verification: OK`。
+
+### 吊销语义补一条
+登记表标 `time_assurance=tsa` 且 `genTime < revoked_at` 时，`keyCompromise` 的旧签名放行
+（调用方须先验过 token 链）。此前即使 tsa 也一律拒绝，字段升级后行为不变——这是 bug。
+
+276 → 277 测试。
+
 ## 1.9.0 —— 2026-11-28
 
 ### RFC 3161 时间戳：把自报时间升级为第三方见证
