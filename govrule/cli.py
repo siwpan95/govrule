@@ -24,6 +24,7 @@ from . import baseline as bl_mod
 from .shadow import VOID_CODES
 from .selftest import SUBSTITUTIONS
 from . import sarif as sarif_mod
+from . import rollout as rollout_mod
 from . import shadow as shadow_mod
 from . import typeck as tc
 from .diagnostics import Diagnostic, DiagnosticError
@@ -1114,6 +1115,44 @@ def _cmd_selftest(args) -> int:
     return EXIT_OK if not bad and not gaps else EXIT_TOOL_ERROR
 
 
+def _cmd_rollout(args) -> int:
+    """掌权比例状态机：show / advance / guard / reverse。
+
+    guard 触发返回 EXIT_BLOCKING（1）而非 TOOL_ERROR：这是**策略性拦截**，
+    CI 应把它读成「守卫拦下了放量」，不是「命令写错了」。
+    """
+    cfg = args.config
+    action = args.action
+    rule = args.rule
+    if action == "show":
+        states = rollout_mod.load_state(cfg)
+        st = states.get(rule, rollout_mod.RolloutState(rule=rule))
+        print(f"{rule}: percent={st.percent}% direction={st.direction} "
+              f"last_step_at={st.last_step_at or '-'} updated_at={st.updated_at or '-'}")
+        if st.guard_reason:
+            print(f"  guard_reason: {st.guard_reason}")
+        return EXIT_OK
+    if action == "advance":
+        st = rollout_mod.advance(cfg, rule)
+        print(f"{rule}: {st.percent}% (stepped up, direction={st.direction})")
+        return EXIT_OK
+    if action == "reverse":
+        st = rollout_mod.enable_reverse(cfg, rule)
+        pair = rollout_mod.reverse_pair(st)
+        print(f"{rule}: reverse shadow {pair}")
+        return EXIT_OK
+    st, changed = rollout_mod.apply_guard(
+        cfg, rule,
+        new_divergence=args.new_divergence,
+        void_rate=args.void_rate,
+        ref_unavailable=args.ref_unavailable)
+    if changed:
+        print(f"GUARD {rule}: drop-to-0%  reason={st.guard_reason} at={st.updated_at}")
+        return EXIT_BLOCKING
+    print(f"GUARD {rule}: 指标正常，保持 {st.percent}%")
+    return EXIT_OK
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         allow_abbrev=False, prog="govrule", description="治理规则 DSL（M0 子集）")
@@ -1180,12 +1219,23 @@ def main(argv: list[str] | None = None) -> int:
     sh.add_argument("--timeout-category", default="medium",
                     choices=["small", "medium", "large"],
                     help="超时硬上限档位（small=60s / medium=300s / large=900s）")
+    sh.add_argument("--timeout-window-days", type=int, default=0,
+                    help="p95 只看最近 N 天的 PASS 样本（0=全历史，与旧版逐条等价）")
     sh.add_argument("--platform", default="nt", choices=["nt", "posix"])
     sh.add_argument("--rule", action="append", default=[], help="只比较这些规则（默认全部）")
     sh.add_argument("--note", default="", help="给这条台账记录加备注（差异类写作 class:<ID>）")
     sh.add_argument("--hostname", default=None, help="g20 显式 input：当前主机名（缺省取本机）")
     sh.add_argument("--rev", default="HEAD", help="g08 显式 input：判哪个提交")
     sh.add_argument("--range", default=None, help="g08 显式 input：判提交范围 A..B")
+
+    rp = sub.add_parser("rollout", allow_abbrev=False,
+                        help="掌权比例状态与 CI guarded 回滚（rules-exec/rollout.yml）")
+    rp.add_argument("action", choices=["show", "advance", "guard", "reverse"])
+    rp.add_argument("--config", type=Path, default=Path(rollout_mod.DEFAULT_ROLLOUT_CONFIG))
+    rp.add_argument("--rule", required=True, help="被掌权的 rule_id")
+    rp.add_argument("--new-divergence", action="store_true", help="guard: 观察到新分歧")
+    rp.add_argument("--void-rate", type=float, default=0.0, help="guard: 参照侧 void 率")
+    rp.add_argument("--ref-unavailable", action="store_true", help="guard: 参照不可用")
 
     chk = sub.add_parser("check", allow_abbrev=False, help="静态检查（不读仓，只判规则本身）")
     chk.add_argument("--rules", required=True, type=Path)
@@ -1292,6 +1342,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "selftest":
             return _cmd_selftest(args)
 
+        if args.cmd == "rollout":
+            return _cmd_rollout(args)
+
         if args.cmd == "baseline-write":
             if args.ci and args.allow_growth:
                 print("CI 下不允许 --allow-growth（人手开关不能进无人值守）", file=sys.stderr)
@@ -1359,10 +1412,12 @@ def main(argv: list[str] | None = None) -> int:
             if getattr(args, "ref_timeout_s", 0):
                 # 成功样本从台账现取：只用 status=PASS（成功那次），不用失败样本。
                 past = shadow_mod.load(args.ledger)
-                durations = [r.duration_ms for r in past
-                             if r.status == "PASS" and r.duration_ms > 0]
+                ok_rows = [r for r in past if r.status == "PASS" and r.duration_ms > 0]
+                durations = [r.duration_ms for r in ok_rows]
                 timeout_s, basis = shadow_mod.resolve_timeout(
-                    getattr(args, "timeout_category", "medium"), durations)
+                    getattr(args, "timeout_category", "medium"), durations,
+                    window_days=getattr(args, "timeout_window_days", 0),
+                    samples=[(r.at, r.duration_ms) for r in ok_rows])
                 print(f"shadow: timeout={timeout_s}s（{basis}）")
             attempt = 1
             passed_after_retry = False

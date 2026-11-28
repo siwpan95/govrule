@@ -16,11 +16,27 @@
 
 from __future__ import annotations
 
+import datetime as _dt
 import hashlib
+import json
+import os
 from dataclasses import dataclass
+from pathlib import Path
+
+from .yamlite import parse_all
 
 #: 比例阶梯（抄 LaunchDarkly）。顺序即推进顺序，不得跳档。
 ROLLOUT_STEPS = (1, 5, 10, 25, 50, 100)
+
+#: 配置 schema 版本。字段结构变了必须升版本，load 遇到未知版本直接报错——
+#: 静默按旧格式读会把「比例 5%」读成 0%，等于悄悄关掉灰度却无人知晓。
+ROLLOUT_CONFIG_VERSION = 1
+DEFAULT_ROLLOUT_CONFIG = "rules-exec/rollout.yml"
+
+#: 参照侧 void 率熔断线（与 guard_action 的 0.20 同一口径）。
+#: Flagger 一手："if the failed checks threshold is reached, stops the analysis
+#: and rolls back the canary"——阈值必须是显式配置/常量，不能临时口算。
+VOID_GUARD_THRESHOLD = 0.20
 
 
 def _bucket(rule: str, actor: str) -> int:
@@ -59,6 +75,10 @@ class RolloutState:
     percent: int = 0                  # DSL 掌权比例（0=全影子，100=全掌权）
     direction: str = "forward"
     last_step_at: str = ""            # 上次升档时点（每档至少留一个完整扫描周期）
+    #: 审计留痕：为什么回滚、什么时候改的。CI guarded 回滚必须能回答
+    #: 「谁在什么时候把比例打回 0」——只有当前 percent 不足以复盘。
+    guard_reason: str = ""
+    updated_at: str = ""
 
     def __post_init__(self) -> None:
         if self.direction not in ("forward", "reverse"):
@@ -82,7 +102,7 @@ def guard_action(state: RolloutState, *, new_divergence: bool = False,
     任何触发都**先降到 0 再诊断**，禁止「先看看再说」——这正是笔记 §4.1 写死的口径。
     返回值是新的 percent（调用方写回 state.percent）。无触发时保持当前比例。
     """
-    if ref_unavailable or new_divergence or void_rate > 0.20:
+    if ref_unavailable or new_divergence or void_rate > VOID_GUARD_THRESHOLD:
         return 0
     return state.percent
 
@@ -96,3 +116,142 @@ def reverse_pair(state: RolloutState) -> dict[str, str] | None:
     if state.direction != "reverse":
         return None
     return {"control": "dsl", "candidate": "ref", "rule": state.rule}
+
+
+# ---------------------------------------------------------------------------
+# 状态持久化与 CI guarded 回滚（REC-048 §6 第 2 项）
+#
+# 一手依据（Argo Rollouts / Flagger，2026-11-28 取）：
+#   Argo: "The failed analysis causes the Rollout to abort, setting the canary
+#          weight back to zero, and the Rollout would be considered in a `Degraded`."
+#   Flagger: "if the failed checks threshold is reached, stops the analysis and
+#            rolls back the canary."
+# 两者共同点：阈值触发后**立即回 0**并留下状态，不靠人盯着仪表盘决定。
+# ---------------------------------------------------------------------------
+
+
+def _now_iso() -> str:
+    return _dt.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def _yaml_str(value: str) -> str:
+    """写成 YAML 双引号标量（JSON 字符串是 YAML 1.2 的合法子集）。
+
+    审计原因必须压成单行：换行会破坏块映射的缩进结构。用 json.dumps 转义
+    引号与反斜杠，yamlite 的 `_unquote` 能读回来。
+    """
+    return json.dumps(str(value).replace("\n", " "), ensure_ascii=False)
+
+
+def load_state(path: Path) -> dict[str, RolloutState]:
+    """读 `rules-exec/rollout.yml`。文件不存在 = 全员 0%（最保守，默认影子）。
+
+    报错而不是静默降级：配置版本不对、字段类型不对，都比「悄悄当成 0%」安全——
+    后者会让 CI 以为没放量而实际上放了。
+    """
+    if not Path(path).exists():
+        return {}
+    docs = parse_all(Path(path).read_text(encoding="utf-8"))
+    if not docs:
+        return {}
+    data = docs[0].data or {}
+    version = int(data.get("version", 0))
+    if version != ROLLOUT_CONFIG_VERSION:
+        raise ValueError(f"rollout 配置版本 {version} 不受支持（当前 {ROLLOUT_CONFIG_VERSION}）")
+    raw_rules = data.get("rules") or {}
+    out: dict[str, RolloutState] = {}
+    for rule, raw in raw_rules.items():
+        if not isinstance(raw, dict):
+            raise ValueError(f"rollout 配置 {rule!r} 不是映射")
+        out[str(rule)] = RolloutState(
+            rule=str(rule),
+            percent=int(raw.get("percent", 0)),
+            direction=str(raw.get("direction") or "forward"),
+            last_step_at=str(raw.get("last_step_at") or ""),
+            guard_reason=str(raw.get("guard_reason") or ""),
+            updated_at=str(raw.get("updated_at") or ""),
+        )
+    return out
+
+
+def save_state(path: Path, states: dict[str, RolloutState]) -> None:
+    """原子写回（临时文件 + os.replace），按 rule 排序保证 diff 稳定。
+
+    CI 可能在写完一半时被中断；非原子写会留下半份配置，下次 load 直接报错，
+    把「回滚没生效」伪装成「配置坏了」。
+    """
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    lines = [f"version: {ROLLOUT_CONFIG_VERSION}", "rules:"]
+    for rule in sorted(states):
+        st = states[rule]
+        lines.extend([
+            f"  {_yaml_str(rule)}:",
+            f"    percent: {st.percent}",
+            f"    direction: {_yaml_str(st.direction)}",
+            f"    last_step_at: {_yaml_str(st.last_step_at)}",
+            f"    guard_reason: {_yaml_str(st.guard_reason)}",
+            f"    updated_at: {_yaml_str(st.updated_at)}",
+        ])
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    os.replace(tmp, p)
+
+
+def apply_guard(path: Path, rule: str, *, new_divergence: bool = False,
+                void_rate: float = 0.0, ref_unavailable: bool = False,
+                now: str = "") -> tuple[RolloutState, bool]:
+    """CI 指标守卫入口：任一触发 → 落盘 0% + 留审计原因，返回 `(state, changed)`。
+
+    `changed` 只表示**比例**是否变化（供 CI 决定退出码）；即使比例原本就是 0，
+    触发原因也会写进 guard_reason，避免「回滚发生过但账上没痕迹」。
+    不触发时只在规则尚未登记时补一条默认记录，不改动既有比例。
+    """
+    states = load_state(path)
+    st = states.get(rule, RolloutState(rule=rule))
+    reasons: list[str] = []
+    if ref_unavailable:
+        reasons.append("ref_unavailable")
+    if new_divergence:
+        reasons.append("new_divergence")
+    if void_rate > VOID_GUARD_THRESHOLD:
+        reasons.append(f"void_rate={void_rate:.2f}>{VOID_GUARD_THRESHOLD:.2f}")
+    if reasons:
+        before = st.percent
+        st.percent = 0
+        st.guard_reason = ";".join(reasons)
+        st.updated_at = now or _now_iso()
+        states[rule] = st
+        save_state(path, states)
+        # changed 严格表示「比例发生变化」：本来就是 0% 时守卫虽触发，但不改变放量状态，
+        # CI 不该因此整体阻塞（审计原因仍已落盘）。
+        return st, before != st.percent
+    if rule not in states:
+        states[rule] = st
+        save_state(path, states)
+    return st, False
+
+
+def advance(path: Path, rule: str, *, now: str = "") -> RolloutState:
+    """判据 PROMOTE 后升一档（1→5→10→25→50→100，不跳档、到顶封顶）。"""
+    states = load_state(path)
+    st = states.get(rule, RolloutState(rule=rule))
+    st.percent = next_step(st.percent)
+    stamp = now or _now_iso()
+    st.last_step_at = stamp
+    st.updated_at = stamp
+    st.guard_reason = ""
+    states[rule] = st
+    save_state(path, states)
+    return st
+
+
+def enable_reverse(path: Path, rule: str, *, now: str = "") -> RolloutState:
+    """切换完成后进入反向影子：旧实现当 candidate，继续观察一段时间。"""
+    states = load_state(path)
+    st = states.get(rule, RolloutState(rule=rule))
+    st.direction = "reverse"
+    st.updated_at = now or _now_iso()
+    states[rule] = st
+    save_state(path, states)
+    return st

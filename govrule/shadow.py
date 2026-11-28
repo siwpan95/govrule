@@ -262,16 +262,62 @@ def run_reference(cmd: str, root: Path, timeout: int = 300) -> tuple[int, str]:
         return 125, f"ENV: {e}"
 
 
+def _at_timestamp(value: str) -> float | None:
+    """ISO 时点 → Unix 秒；解析失败返回 None（不猜、不静默当「现在」）。"""
+    try:
+        dt = _dt.datetime.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return None
+    if dt.tzinfo is None:
+        dt = dt.astimezone()          # 旧账无时区的时点按本机本地时间解释
+    return dt.timestamp()
+
+
+def _window_durations(samples: list[tuple[str, int]], window_days: int,
+                      now: str = "") -> list[int]:
+    """只保留 `[now-window_days, now]` 内的成功耗时（p95 滑动窗口）。
+
+    一手依据：Prometheus `histogram_quantile` 文档明写
+    "Use the `rate()` function to specify the time window for the quantile
+    calculation"——分位数必须绑定时间窗，不能用全历史把陈旧样本当现状。
+    窗口内 0 观测时文档返回 NaN；这里回落类上限（不猜阈值）。
+    """
+    now_ts = _at_timestamp(now) if now else _dt.datetime.now().astimezone().timestamp()
+    if now_ts is None:
+        now_ts = _dt.datetime.now().astimezone().timestamp()
+    lo = now_ts - window_days * 86400
+    out: list[int] = []
+    for at, ms in samples:
+        ts = _at_timestamp(at)
+        if ts is None or not (lo <= ts <= now_ts):
+            continue
+        if isinstance(ms, int) and ms > 0:
+            out.append(ms)
+    return sorted(out)
+
+
 def resolve_timeout(category: str = "medium",
-                    success_durations_ms: list[int] | None = None) -> tuple[int, str]:
+                    success_durations_ms: list[int] | None = None, *,
+                    window_days: int = 0,
+                    samples: list[tuple[str, int]] | None = None,
+                    now: str = "") -> tuple[int, str]:
     """超时分层：按类别给硬上限，按成功样本 p95 给软阈值（失败记账 §5 建议 5）。
 
     返回 `(timeout_s, basis)`。样本不足 20 条时用类上限（`class_default`），
     绝不拿失败样本算 p95——失败样本可能提前超时/报错，会把阈值拉歪
     （kserve PR #5933："Only successful job durations are used"）。
+
+    滑动窗口（REC-048 §6 第 3 项）：显式传 `window_days>0` 且给 `samples`
+    `[(ISO时点, 耗时ms)]` 时，只取窗口内样本，依据标记为 `p95_window`；
+    **不传则完全走旧全历史口径，依据仍为 `p95`，旧调用逐条等价**。
     """
     cap = TIMEOUT_CLASS_LIMITS_S.get(category, TIMEOUT_CLASS_LIMITS_S["medium"])
-    good = sorted(d for d in (success_durations_ms or []) if d and d > 0)
+    if window_days > 0 and samples is not None:
+        good = _window_durations(samples, window_days, now)
+        basis = "p95_window"
+    else:
+        good = sorted(d for d in (success_durations_ms or []) if d and d > 0)
+        basis = "p95"
     if len(good) < P95_MIN_SAMPLES:
         return cap, "class_default"
     # nearest-rank p95：索引 = ceil(q*n) - 1，不需要第三方统计库。
@@ -279,7 +325,7 @@ def resolve_timeout(category: str = "medium",
     idx = max(0, min(math.ceil(P95_QUANTILE * len(good)) - 1, len(good) - 1))
     p95 = good[idx]
     soft = max(TIMEOUT_FLOOR_S, math.ceil(P95_FACTOR * p95 / 1000))
-    return min(soft, cap), "p95"
+    return min(soft, cap), basis
 
 
 def run_reference_with_retry(cmd: str, root: Path, *, timeout_s: int,

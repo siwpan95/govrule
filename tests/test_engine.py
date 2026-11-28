@@ -3396,3 +3396,137 @@ class TestRepoConfig(unittest.TestCase):
         after = [r for r in run_rules(rules, root, "nt", False, False) if r.rule_id == "g15.index-bijection"]
         self.assertNotEqual(before[0].verdict, after[0].verdict,
                             "配置里的排除未生效（或前后本就相同，测试失去意义）")
+
+
+class TestRolloutPersistence(unittest.TestCase):
+    """rollout 状态持久化 + CI guarded 回滚（REC-048 §6 第 2 项）。"""
+
+    def setUp(self):
+        from govrule import rollout
+        self.rollout = rollout
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cfg = Path(tmp.name) / "rules-exec" / "rollout.yml"
+
+    def test_roundtrip_keeps_audit_fields(self):
+        r = self.rollout
+        st = r.RolloutState("g01.dead-root", percent=5, direction="forward",
+                            last_step_at="2026-11-28T10:00:00+08:00",
+                            guard_reason="new_divergence",
+                            updated_at="2026-11-28T11:00:00+08:00")
+        r.save_state(self.cfg, {"g01.dead-root": st})
+        got = r.load_state(self.cfg)["g01.dead-root"]
+        self.assertEqual(got, st)
+
+    def test_missing_file_is_all_zero(self):
+        self.assertEqual(self.rollout.load_state(self.cfg), {})
+        st = self.rollout.RolloutState("x")
+        self.assertEqual((st.percent, st.direction), (0, "forward"))
+
+    def test_guard_drops_to_zero_and_audits(self):
+        r = self.rollout
+        r.advance(self.cfg, "g01.dead-root", now="2026-11-28T10:00:00+08:00")
+        r.advance(self.cfg, "g01.dead-root", now="2026-11-28T11:00:00+08:00")
+        self.assertEqual(r.load_state(self.cfg)["g01.dead-root"].percent, 5)
+        st, changed = r.apply_guard(self.cfg, "g01.dead-root", new_divergence=True,
+                                    now="2026-11-28T12:00:00+08:00")
+        self.assertTrue(changed)
+        self.assertEqual(st.percent, 0)
+        self.assertIn("new_divergence", st.guard_reason)
+        self.assertEqual(r.load_state(self.cfg)["g01.dead-root"].guard_reason,
+                         "new_divergence")
+
+    def test_guard_no_trigger_keeps_percent(self):
+        r = self.rollout
+        r.advance(self.cfg, "g01.dead-root")
+        st, changed = r.apply_guard(self.cfg, "g01.dead-root", void_rate=0.10)
+        self.assertFalse(changed)
+        self.assertEqual(st.percent, 1)
+        self.assertEqual(st.guard_reason, "")
+
+    def test_guard_at_zero_still_audits(self):
+        r = self.rollout
+        st, changed = r.apply_guard(self.cfg, "g01.dead-root", ref_unavailable=True,
+                                    now="2026-11-28T12:00:00+08:00")
+        self.assertFalse(changed)              # 比例没变
+        self.assertEqual(st.percent, 0)
+        self.assertEqual(r.load_state(self.cfg)["g01.dead-root"].guard_reason,
+                         "ref_unavailable")  # 但痕迹落盘了
+
+    def test_unknown_config_version_rejects(self):
+        self.cfg.parent.mkdir(parents=True, exist_ok=True)
+        self.cfg.write_text("version: 9\nrules: {}\n", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            self.rollout.load_state(self.cfg)
+
+    def test_advance_stairs_and_caps(self):
+        r = self.rollout
+        seen = []
+        for _ in range(8):
+            seen.append(r.advance(self.cfg, "x").percent)
+        self.assertEqual(seen, [1, 5, 10, 25, 50, 100, 100, 100])
+
+    def test_reverse_pair_after_enable(self):
+        r = self.rollout
+        self.assertIsNone(r.reverse_pair(r.RolloutState("x")))
+        st = r.enable_reverse(self.cfg, "x")
+        self.assertEqual(r.reverse_pair(st),
+                         {"control": "dsl", "candidate": "ref", "rule": "x"})
+        self.assertEqual(r.load_state(self.cfg)["x"].direction, "reverse")
+
+    def test_cli_guard_exit_code(self):
+        from govrule.cli import main
+        from govrule.values import EXIT_BLOCKING, EXIT_OK
+        r = self.rollout
+        r.advance(self.cfg, "x")
+        self.assertEqual(main(["rollout", "guard", "--config", str(self.cfg),
+                               "--rule", "x", "--void-rate", "0.5"]), EXIT_BLOCKING)
+        self.assertEqual(main(["rollout", "guard", "--config", str(self.cfg),
+                               "--rule", "x"]), EXIT_OK)
+
+
+class TestP95Window(unittest.TestCase):
+    """p95 滑动窗口（REC-048 §6 第 3 项）：旧调用逐条等价，新窗口靠显式参数。"""
+
+    NOW = "2026-11-28T12:00:00+08:00"
+
+    def setUp(self):
+        from govrule import shadow
+        self.shadow = shadow
+
+    def test_legacy_call_unchanged(self):
+        s = self.shadow
+        durations = [40000] * 20
+        self.assertEqual(s.resolve_timeout("medium", durations), (50, "p95"))
+        self.assertEqual(s.resolve_timeout("medium", [40000] * 19), (300, "class_default"))
+
+    def test_window_filters_stale_samples(self):
+        s = self.shadow
+        near = [(self.NOW, 40000)] * 20
+        old = [("2026-11-01T12:00:00+08:00", 200000)] * 10
+        all_durations = [40000] * 20 + [200000] * 10
+        self.assertEqual(s.resolve_timeout("medium", all_durations), (250, "p95"))
+        self.assertEqual(s.resolve_timeout("medium", all_durations, window_days=7,
+                                           samples=near + old, now=self.NOW),
+                         (50, "p95_window"))
+
+    def test_window_empty_falls_back_to_cap(self):
+        s = self.shadow
+        old = [("2026-01-01T12:00:00+08:00", 800000)] * 30
+        self.assertEqual(s.resolve_timeout("small", [], window_days=7,
+                                           samples=old, now=self.NOW),
+                         (60, "class_default"))
+
+    def test_bad_timestamp_ignored(self):
+        s = self.shadow
+        samples = [("not-a-time", 999999)] * 30 + [(self.NOW, 40000)] * 20
+        self.assertEqual(s.resolve_timeout("medium", [], window_days=7,
+                                           samples=samples, now=self.NOW),
+                         (50, "p95_window"))
+
+    def test_cap_always_wins(self):
+        s = self.shadow
+        huge = [(self.NOW, 900000)] * 20
+        self.assertEqual(s.resolve_timeout("small", [], window_days=7,
+                                           samples=huge, now=self.NOW),
+                         (60, "p95_window"))

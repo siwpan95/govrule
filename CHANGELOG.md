@@ -1,3 +1,28 @@
+## 0.91.0 —— 2026-11-28
+
+### 灰度状态持久化与 p95 滑动窗口（REC-049）
+
+承接 REC-048 §6，做其中本机可闭环的 2 项；`--quartet` 转默认与
+`PASS_AFTER_RETRY` 独立 status 档刻意不做。**旧调用逐条等价**：真实台账 1709 条
+状态分布与 0.90.0 完全一致。
+
+- **状态持久化**：`govrule/rollout.py` 增 `load_state` / `save_state`（复用零依赖
+  `yamlite` 读、临时文件 + `os.replace` 原子写、按 rule 排序、版本不符报错）、
+  `apply_guard` / `advance` / `enable_reverse`；`RolloutState` 增
+  `guard_reason` / `updated_at` 审计字段。空配置 = 全员 0%。
+- **CI guarded 回滚**：新子命令 `govrule rollout show|advance|guard|reverse`；
+  guard 触发写回 0% 并返回 `EXIT_BLOCKING`（策略拦截），与 `EXIT_TOOL_ERROR`
+  区分。一手：Argo "setting the canary weight back to zero"、Flagger
+  "if the failed checks threshold is reached ... rolls back the canary"。
+- **p95 滑动窗口**：`resolve_timeout(..., window_days, samples, now)` 只取
+  `[now-N天, now]` 内 PASS 样本，依据标 `p95_window`；样本不足回落类上限；
+  `shadow --timeout-window-days N` 接线。不传则仍走全历史 `p95`。
+  一手：Prometheus "Use the `rate()` function to specify the time window for
+  the quantile calculation"、"If `b` has 0 observations, `NaN` is returned"。
+- 验证（本机 @SIWPAN）：248 passed（+14）/ selftest 51 / conformance 11 /
+  `check` 13 规则 0 problem / 全规则 run 8 条 0 blocking。本机历史账无
+  `duration_ms`，窗口与旧路径均回落类上限，窗口生效由合成样本测试证明。
+
 ## 0.90.0 —— 2026-11-28
 
 ### 判据收尾：补齐 REC-047 §6 清单 5 项（REC-048）

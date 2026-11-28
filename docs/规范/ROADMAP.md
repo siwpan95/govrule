@@ -16,7 +16,7 @@
 |---|---|---|---|
 | **M0** | 五个部件跑通：Lexer / Parser / 诊断 / 四值求值 / CLI | 3 条规则 × N 仓，`scanned` 非 0，四值与退出码可复现 | ✅ 0.1.0 |
 | **M1** | 类型检查 + 码表 + 结构化断言 + 覆盖率 | `check` 零问题；≥10 道门禁可用 DSL 表达且双跑一致 | ◐ 类型/码表/SARIF 已落（0.2.0）；断言与覆盖未完成 |
-| **M2** | 权威切换 | `shadow --require 20` 返回 `PROMOTE` | ◐ 台账机制已落（0.2.0）；判据分母已修（0.87.1，REC-045）；可按 rule_id 分批判（0.88.0：`--by-rule`，REC-046）；运行分类地基五值 status + exit_owner 已落（0.89.0，REC-047）；SUSPECT / 连续 void 熔断 / 选择性重试 / 超时分层 / 比例灰度 / 四元组覆盖+负向对照已落（0.90.0，REC-048，全 opt-in）；仍无 20 个连续正向零分歧单元格 |
+| **M2** | 权威切换 | `shadow --require 20` 返回 `PROMOTE` | ◐ 台账机制已落（0.2.0）；判据分母已修（0.87.1，REC-045）；可按 rule_id 分批判（0.88.0：`--by-rule`，REC-046）；运行分类地基五值 status + exit_owner 已落（0.89.0，REC-047）；SUSPECT / 连续 void 熔断 / 选择性重试 / 超时分层 / 比例灰度 / 四元组覆盖+负向对照已落（0.90.0，REC-048，全 opt-in）；比例状态持久化 + CI guarded 回滚、p95 滑动窗口已落（0.91.0，REC-049）；仍无 20 个连续正向零分歧单元格 |
 | **M3** | 工具链与对外发布 | 陌生机器 `pip install` 后 `init` 跑通、`verify` 零 drift | ◐ PyPI 0.2.0 已发；LSP / formatter 未做 |
 
 ## 2. M1 明细
@@ -64,6 +64,13 @@
      验证比对器无分歧（Scientist 一手）。
    - `govrule/rollout.py`：掌权比例阶梯 1→5→10→25→50→100%、sticky 分桶、
      指标触发 drop-to-0、切换后 reverse shadow（旧实现当 candidate）。
+7. **状态持久化与窗口化**（0.91.0，REC-049，**仍保持默认等价**）：
+   - `rules-exec/rollout.yml` 是比例状态的唯一真相：原子写 + 版本校验 +
+     `guard_reason` / `updated_at` 审计；配置缺失 = 全员 0%（最保守）。
+   - `govrule rollout show|advance|guard|reverse`：guard 触发写回 0% 并返回
+     `EXIT_BLOCKING`，与「命令写错」的 `EXIT_TOOL_ERROR` 区分（Flagger 阈值口径）。
+   - `shadow --timeout-window-days N`：p95 只看窗口内 PASS 样本，依据标
+     `p95_window`；不传则仍走全历史 `p95`，旧调用逐条等价（Prometheus 窗口口径）。
 
 三条主判据缺一即 `HOLD`。切换前还要走一次「删除留证」：旧实现退役必须有
 「功能面 × 接任者」对照表（本仓沿用 allin 的 g08 口径）。
@@ -142,6 +149,7 @@ YAML 子集解析器对三个仓的 **278 份真实 YAML 全部解析成功**；
 | 2026-11-28 | 0.88.0 | 按 rule_id 分批判据：`promotion_by_rule` + `shadow --require --by-rule`，单规则摘要新鲜度复用 exposure 口径、一条规则改版不废别条（执行 11-27 建议 4；REC-046）|
 | 2026-11-28 | 0.89.0 | 五值地基：`ShadowRecord.status` 六态 + `exit_owner`，判据分母由 status 驱动、旧记录反推逐条等价（执行 11-27 失败记账建议 1；REC-047；漏账盘点 10 条建议）|
 | 2026-11-28 | 0.90.0 | 判据收尾 5 项：SUSPECT + 连续 void 熔断、选择性重试、超时分层+p95、比例灰度+反向影子、四元组覆盖+负向对照（全 opt-in，默认等价；执行 REC-047 §6 清单；REC-048）|
+| 2026-11-28 | 0.91.0 | 比例状态持久化到 `rules-exec/rollout.yml` + `rollout guard` CI 入口（Argo/Flagger 阈值→回 0 + 审计）；p95 滑动窗口（Prometheus 时间窗口径）；旧调用逐条等价（执行 REC-048 §6 可本机闭环 2 项；REC-049）|
 
 ## 6. 分叉决议（2026-11-27 选 A；2026-11-28 B 的前提已补齐）
 

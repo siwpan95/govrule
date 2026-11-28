@@ -69,6 +69,7 @@
 | REC-046 | [记录/2026-11-28-分批掌权调研笔记.md](记录/2026-11-28-分批掌权调研笔记.md) | 2026-11-28 | Stripe「smallest unit / evidence gates / mismatch rate per read path」+ GitHub 1%→100% 全量 24h 一手；执行 11-27 建议 4 按 rule_id 分批；`promotion_by_rule` + `--by-rule`，复用 exposure 单规则摘要新鲜度 |
 | REC-047 | [记录/2026-11-28-五值地基调研笔记.md](记录/2026-11-28-五值地基调研笔记.md) | 2026-11-28 | 漏账盘点 11-27 两份笔记 §5 共 10 条建议；执行失败记账建议 1：pytest/sysexits/GitLab retry:when 一手；`status` 六态 + `exit_owner` 显式分类，判据分母由 status 驱动、对旧记录逐条等价 |
 | REC-048 | [记录/2026-11-28-判据收尾调研笔记.md](记录/2026-11-28-判据收尾调研笔记.md) | 2026-11-28 | 补齐 REC-047 §6 的 5 项：Azure circuit breaker / retry 一手；SUSPECT + 连续 void 熔断、选择性重试、超时分层+p95、比例灰度+反向影子、四元组覆盖+负向对照；全部 opt-in 不破坏等价 |
+| REC-049 | [记录/2026-11-28-灰度状态持久化调研笔记.md](记录/2026-11-28-灰度状态持久化调研笔记.md) | 2026-11-28 | 承接 REC-048 §6 可本机闭环的 2 项：Argo/Flagger 一手（失败阈值→比例回 0 + 留痕）、Prometheus 一手（分位数绑时间窗）；rollout.yml 原子持久化 + `rollout guard` CI 入口 + p95 滑动窗口，旧调用逐条等价 |
 
 ## 分层
 
