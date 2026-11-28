@@ -1,5 +1,34 @@
 # CHANGELOG
 
+## 0.83.0 —— 2026-11-28
+
+### 完整跑一遍流程，抓到公共核一个崩溃
+按新人路线走：`npm run check`（71s，20/20）→ `repocheck`（2s，9.4 分）→
+**`facts verify` 直接崩**：
+
+```
+AttributeError: module 'allin_governance._gatesuite.gates.g20_facts' has no attribute 'current_machine'
+```
+
+`current_machine()` 早先搬到了 `_gatesuite/runtime/govlib.py`（g19 也要用），
+但 `_facts/verify_facts.py` 三处仍调 `gate.current_machine()`。已随 **allin-governance 2.5.1** 修复并发版。
+
+**这条命令不在 20 道门禁里，也不在 pre-commit 里**——只有「按新人的路线真走一遍」才会碰到。
+判据覆盖不到的地方，只能靠走一遍。
+
+### 顺带发现的版本同步缺口
+发版入口拦下「三处版本不一致」：`pyproject=2.5.1 / init=2.5.0 / VERSION=2.5.1`。
+机制是对的、也真的拦住了，但这说明**版本号仍靠人记三处**。
+
+### allin 的新人指南重写成教程
+- 9 步，每步一个可见结果，不给选项（Diátaxis：tutorial 的责任在作者）；
+- 命令块带 `verify` 标记，`tools/tutorial/verify_guide.py` 逐条执行；
+- `npm run check:guide` 默认跳过 70s 的门禁步，`--full` 全跑；实测 9 条全过。
+
+写「会被跑的命令」而不是「看起来对的命令」——这是这轮唯一真正的防腐手段。
+
+216 测试；本仓 0 阻断。
+
 ## 0.82.0 —— 2026-11-28
 
 ### 新增仓级配置 `.govrule.yml`
