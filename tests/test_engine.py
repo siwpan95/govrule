@@ -4562,7 +4562,7 @@ class TestRotationPurpose(unittest.TestCase):
         rot = sorted((root / "trust" / "rotations").glob("*-to-*.json"))[-1]
         assert json.loads(rot.read_text(encoding="utf-8"))["purpose"] == "receipt-signing"
         ok, reason = identity.verify(rec, trust=root / "trust", check_chain=True)
-        assert not ok and "改了 purpose" in reason
+        assert not ok and ("改了 purpose" in reason or "E_PURPOSE_CHANGED" in reason)
 
 
 class TestPurposeAnchor(unittest.TestCase):
