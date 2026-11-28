@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## 1.12.0 —— 2026-11-28
+
+### CA 锚要能被复审，不然会冻结腐烂
+REC-063 指出：certifi 只读快照、Python ssl 找不到证书也不报错、Debian 只做合并——
+**信任材料不会自己更新**，个人仓更不会。
+
+- `agent/trust/ca/index.json`：每份锚记 `sha256 / subject / issuer / self_signed / source /
+  fetched_at / review_due / status`；换根=新增文件，不覆盖；
+- `identity promote --ca-index`：锚未登记、非 active、`review_due` 过期 → **拒绝升级**，
+  错误信息直说原因；证据里写 `anchor_review_due` 与 `schema=govrule/trust/tsa-record/v1`；
+- 实测两份锚：root `self_signed=true`，TSA 链 `self_signed=false`（交叉签名，正是
+  `-partial_chain` 的原因），review_due 均 2027-05-27。
+
+279 → 282 测试（未登记 / 过期 / 正常三例）。
+
 ## 1.11.0 —— 2026-11-28
 
 ### 信任升级按记录，不按密钥（改掉一个语义错误）

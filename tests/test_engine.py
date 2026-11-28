@@ -4176,3 +4176,49 @@ class TestRecordScopedTsa(unittest.TestCase):
         assert _within(w, "2026-01-01T00:00:00+00:00", "tsa")[0] is True
         # 时间晚于吊销 → 仍拒绝
         assert _within(w, "2026-07-01T00:00:00+00:00", "tsa")[0] is False
+
+
+class TestCaIndex(unittest.TestCase):
+    """信任升级前必须核对锚：未登记 / 非 active / 复审过期 一律拒绝。"""
+
+    def _setup(self, root: Path, due: str, status: str = "active"):
+        import hashlib
+        import json
+        ca = root / "ca.pem"
+        ca.write_text("dummy-anchor", encoding="utf-8")
+        sha = hashlib.sha256(ca.read_bytes()).hexdigest()
+        (root / "index.json").write_text(json.dumps({"entries": [
+            {"sha256": sha, "status": status, "review_due": due}]}), encoding="utf-8")
+        return ca
+
+    def test_overdue_rejected(self):
+        import tempfile
+        from govrule.identity import _anchor_status
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        ca = self._setup(root, "2020-01-01")
+        ok, reason, _ = _anchor_status(ca, root / "index.json")
+        assert not ok and "复审已过期" in reason
+
+    def test_unknown_anchor_rejected(self):
+        import tempfile
+        from govrule.identity import _anchor_status
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self._setup(root, "2099-01-01")
+        other = root / "other.pem"
+        other.write_text("different", encoding="utf-8")
+        ok, reason, _ = _anchor_status(other, root / "index.json")
+        assert not ok and "没有这份锚" in reason
+
+    def test_active_and_fresh_passes(self):
+        import tempfile
+        from govrule.identity import _anchor_status
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        ca = self._setup(root, "2099-01-01")
+        ok, reason, entry = _anchor_status(ca, root / "index.json")
+        assert ok and entry["review_due"] == "2099-01-01"

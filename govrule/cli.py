@@ -1283,6 +1283,7 @@ def main(argv: list[str] | None = None) -> int:
     idp.add_argument("--token", type=Path, default=None)
     idp.add_argument("--cafile", type=Path, default=None)
     idp.add_argument("--chain", type=Path, default=None)
+    idp.add_argument("--ca-index", type=Path, default=None)
     idp.add_argument("--trust", type=Path, default=None)
     idp.add_argument("--at", default=None)
 
@@ -1717,6 +1718,7 @@ def main(argv: list[str] | None = None) -> int:
                                    *(["--token", str(args.token)] if getattr(args, "token", None) else []),
                                    *(["--cafile", str(args.cafile)] if getattr(args, "cafile", None) else []),
                                    *(["--chain", str(args.chain)] if getattr(args, "chain", None) else []),
+                                   *(["--ca-index", str(args.ca_index)] if getattr(args, "ca_index", None) else []),
                                    *(["--trust", str(args.trust)] if args.trust else []),
                                    *(["--at", args.at] if getattr(args, "at", None) else [])])
 

@@ -197,8 +197,30 @@ def verify(record: dict, base: Path | None = None,
         return False, f"验签失败：{exc}"
 
 
+def _anchor_status(cafile: Path, ca_index: Path | None) -> tuple[bool, str, dict]:
+    """CA 锚必须出现在索引里、状态 active、复审未过期——否则信任升级会冻结腐烂。"""
+    if ca_index is None:
+        return True, "未提供 CA 索引（跳过锚核对）", {}
+    try:
+        idx = json.loads(Path(ca_index).read_text(encoding="utf-8"))
+    except Exception as exc:                            # noqa: BLE001
+        return False, f"CA 索引不可读：{exc}", {}
+    sha = hashlib.sha256(Path(cafile).read_bytes()).hexdigest()
+    entry = next((e for e in idx.get("entries", []) if e.get("sha256") == sha), None)
+    if entry is None:
+        return False, f"CA 索引里没有这份锚（sha256={sha[:12]}）", {}
+    if (entry.get("status") or "active") != "active":
+        return False, f"CA 锚状态为 {entry.get('status')}", entry
+    due = entry.get("review_due") or ""
+    today = _dt.date.today().isoformat()
+    if due and due < today:
+        return False, f"CA 锚复审已过期（review_due={due}）——先复审再升级", entry
+    return True, "ok", entry
+
+
 def promote_from_token(record_path: Path, token: Path, cafile: Path,
-                       trust_dir: Path, chain: Path | None = None) -> dict:
+                       trust_dir: Path, chain: Path | None = None,
+                       ca_index: Path | None = None) -> dict:
     """用 TSA token 把信任条目的 time_assurance 升级为 tsa。
 
     校验顺序：imprint 匹配 → 证书链（按 genTime）→ 条目存在且指纹一致 → 写回。
@@ -216,6 +238,10 @@ def promote_from_token(record_path: Path, token: Path, cafile: Path,
     if not entry_path.is_file():
         return {"ok": False, "reason": f"信任登记表里没有 {fp}"}
 
+    anchor_ok, anchor_reason, anchor = _anchor_status(cafile, ca_index)
+    if not anchor_ok:
+        return {"ok": False, "reason": anchor_reason}
+
     res = _ts.verify(rec_path, token, cafile=cafile, chain=chain, attime="auto")
     if not res.get("ok"):
         return {"ok": False, "reason": "token 校验失败", "detail": res}
@@ -229,7 +255,10 @@ def promote_from_token(record_path: Path, token: Path, cafile: Path,
         "chain_verified": res.get("chain_verified"),
         "attime": res.get("attime"),
         "promoted_at": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
-        "cafile_sha256": hashlib.sha256(Path(cafile).read_bytes()).hexdigest(),
+        "cafile_sha256": anchor.get("sha256")
+                          or hashlib.sha256(Path(cafile).read_bytes()).hexdigest(),
+        "anchor_review_due": anchor.get("review_due", ""),
+        "schema": "govrule/trust/tsa-record/v1",
     }
     entry.pop("time_assurance", None)
     tmp = entry_path.with_suffix(".json.tmp")
@@ -251,6 +280,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--token", type=Path, default=None)
     ap.add_argument("--cafile", type=Path, default=None)
     ap.add_argument("--chain", type=Path, default=None)
+    ap.add_argument("--ca-index", type=Path, default=None)
     ap.add_argument("--at", default=None,
                     help="按该时间点判密钥有效性（默认用记录里的 signed_at）")
     args = ap.parse_args(argv)
@@ -270,7 +300,8 @@ def main(argv: list[str] | None = None) -> int:
         if not (args.record and args.token and args.cafile and args.dir):
             print("promote 需要 --record --token --cafile --dir", file=sys.stderr)
             return 2
-        res = promote_from_token(args.record, args.token, args.cafile, args.dir, args.chain)
+        res = promote_from_token(args.record, args.token, args.cafile, args.dir,
+                                 args.chain, args.ca_index)
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0 if res.get("ok") else 1
 
