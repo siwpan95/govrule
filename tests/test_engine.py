@@ -4057,3 +4057,16 @@ class TestTrustDirAndOrderLink(unittest.TestCase):
             assert "缺少 --order-id" in str(exc)
             return
         raise AssertionError("require_order 必须拒绝无订单回执")
+
+
+class TestTrustWindow(unittest.TestCase):
+    """密钥时间窗：valid_from / valid_to(retired) 判定。"""
+
+    def test_window(self):
+        from govrule.identity import _within
+        assert _within({}, "2026-11-28T00:00:00+00:00")[0]
+        assert _within({"valid_from": "2026-01-01"}, "2025-12-31T00:00:00+00:00")[0] is False
+        assert _within({"valid_to": "2026-06-01"}, "2026-07-01T00:00:00+00:00")[0] is False
+        assert _within({"retired_at": "2026-06-01"}, "2026-07-01T00:00:00+00:00")[0] is False
+        assert _within({"valid_from": "2026-01-01", "valid_to": "2026-12-31"},
+                       "2026-11-28T00:00:00+00:00")[0]

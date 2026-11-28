@@ -1266,6 +1266,7 @@ def main(argv: list[str] | None = None) -> int:
     idp.add_argument("--name", default="")
     idp.add_argument("--record", type=Path, default=None)
     idp.add_argument("--trust", type=Path, default=None)
+    idp.add_argument("--at", default=None)
 
     rl = sub.add_parser("run-list", allow_abbrev=False, help="执行记录列表（--json 供入口层消费）")
     rl.add_argument("--dir", type=Path, default=Path("evidence/runs"))
@@ -1678,7 +1679,8 @@ def main(argv: list[str] | None = None) -> int:
                                    *(["--dir", str(args.dir)] if args.dir else []),
                                    *(["--name", args.name] if args.name else []),
                                    *(["--record", str(args.record)] if args.record else []),
-                                   *(["--trust", str(args.trust)] if args.trust else [])])
+                                   *(["--trust", str(args.trust)] if args.trust else []),
+                                   *(["--at", args.at] if getattr(args, "at", None) else [])])
 
         if args.cmd == "run-list":
             from . import runs as _runs

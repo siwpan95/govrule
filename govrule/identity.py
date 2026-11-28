@@ -89,8 +89,27 @@ def sign(record: dict, base: Path | None = None) -> dict:
     return out
 
 
+def _within(window: dict, at: str) -> tuple[bool, str]:
+    """检查签名时间是否落在登记表给的有效窗内。
+
+    没有可信时间戳时，`signed_at` 是签名者自报的——它只能防「事后改记录」，
+    不能防「签名者从一开始就把时间写错」。这一点写进返回值，不假装。
+    """
+    if not at:
+        return False, "记录缺 signature.signed_at，无法判时间"
+    valid_from = window.get("valid_from") or ""
+    valid_to = window.get("valid_to") or ""
+    retired = window.get("retired_at") or ""
+    if valid_from and at < valid_from:
+        return False, f"签名时间 {at} 早于密钥生效 {valid_from}"
+    limit = valid_to or retired
+    if limit and at > limit:
+        return False, f"签名时间 {at} 晚于密钥失效 {limit}"
+    return True, "ok"
+
+
 def verify(record: dict, base: Path | None = None,
-           trust: Path | None = None) -> tuple[bool, str]:
+           trust: Path | None = None, at: str | None = None) -> tuple[bool, str]:
     """验签。`trust` 指向**验证者持有**的公钥登记表。
 
     不传 `trust` 时退回签名者的 identity 目录——那等于让被验证方自带信任根，
@@ -123,6 +142,10 @@ def verify(record: dict, base: Path | None = None,
     pub_doc = json.loads(pub_path.read_text(encoding="utf-8"))
     if sig.get("key_fingerprint") != pub_doc.get("fingerprint"):
         return False, "公钥指纹不符"
+    if at is not None:
+        ok, reason = _within(pub_doc, at)
+        if not ok:
+            return False, reason
     pub = Ed25519PublicKey.from_public_bytes(base64.b64decode(pub_doc["public_key"]))
     try:
         pub.verify(base64.b64decode(sig["sig"]), _canonical(record))
@@ -140,6 +163,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--record", type=Path, default=None, help="verify 的 run record 文件")
     ap.add_argument("--trust", type=Path, default=None,
                     help="验证者持有的公钥登记表（不传则用签名者目录，仅限自测）")
+    ap.add_argument("--at", default=None,
+                    help="按该时间点判密钥有效性（默认用记录里的 signed_at）")
     args = ap.parse_args(argv)
     d = _dir(args.dir)
 
@@ -159,6 +184,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.trust is None:
         print("WARN 未指定 --trust：正在用签名者自己的公钥目录验签，只证明「自洽」不证明「可信」",
               file=sys.stderr)
-    ok, reason = verify(json.loads(args.record.read_text(encoding="utf-8")), args.dir, args.trust)
+    rec = json.loads(args.record.read_text(encoding="utf-8"))
+    at = args.at or ((rec.get("signature") or {}).get("signed_at"))
+    ok, reason = verify(rec, args.dir, args.trust, at=at)
     print(("OK " if ok else "FAIL ") + reason)
     return 0 if ok else 1
