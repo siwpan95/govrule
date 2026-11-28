@@ -148,6 +148,8 @@ def load_all(base: Path | None = None) -> list[dict]:
         return []
     out = []
     for p in sorted(d.glob("*.json")):
+        if p.name.endswith(".consume.json"):
+            continue
         try:
             out.append(json.loads(p.read_text(encoding="utf-8")))
         except Exception:                               # noqa: BLE001

@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## 1.29.1 —— 2026-11-29
+
+### 两个计数错误
+1. `receipt list` 把 `.consume.json` 旁路文件也当成回执（实测 6 张，实际 4 张）；
+2. `kb search` 的「还有 N 条未列」按输出行数算，而不是已列条数。
+
+另：`govrule/agent.contract.yml` 的 `owns` 与 `forbids` 同时出现「判据 DSL」，自相矛盾；
+已改为 `forbids: 判据的执行实现/运行时事实状态`，DSL 归本仓、解释权单点。
+
+310 测试。
+
 ## 1.29.0 —— 2026-11-29
 
 ### kb 支持跨仓：`--walk` 与 `--index`

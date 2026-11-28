@@ -6,4 +6,4 @@ entrypoint: python -m govrule run --rules rules --root .
 verification: python -m govrule conformance --suite conformance --rules rules
 controlled_by: agent
 owns: 判据 DSL/影子证据/发行版交付
-forbids: 会话总控/判据 DSL/运行时事实状态
+forbids: 会话总控/判据的执行实现/运行时事实状态（判据 DSL 归本仓，解释权单点）

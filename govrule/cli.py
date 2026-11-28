@@ -1307,6 +1307,7 @@ def main(argv: list[str] | None = None) -> int:
     kb.add_argument("--budget", type=int, default=4000)
     kb.add_argument("--include-deprecated", action="store_true")
     kb.add_argument("--walk", action="store_true")
+    kb.add_argument("--walk-dirs", default="")
     kb.add_argument("--index", type=Path, default=None)
     kb.add_argument("--json", action="store_true")
 
@@ -1766,6 +1767,7 @@ def main(argv: list[str] | None = None) -> int:
                             + (["--query", args.query] if args.query else [])
                             + (["--include-deprecated"] if args.include_deprecated else [])
                             + (["--walk"] if getattr(args, "walk", False) else [])
+                            + (["--walk-dirs", args.walk_dirs] if getattr(args, "walk_dirs", "") else [])
                             + (["--index", str(args.index)] if getattr(args, "index", None) else []))
         if args.cmd == "flow":
             from . import flow as _flow

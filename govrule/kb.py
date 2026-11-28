@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import datetime as _dt
+import hashlib
 import json
 import os
 import re
@@ -59,11 +60,26 @@ def _status_overlay(root: Path) -> dict:
         return {}
 
 
-def _walk_docs(root: Path, limit: int = 2000) -> list[dict]:
-    """没有 INDEX 的仓：直接走 docs/**/*.md + 顶层 *.md，标题取 H1。"""
+def _walk_docs(root: Path, limit: int = 2000,
+               dirs: list[str] | None = None) -> list[dict]:
+    """没有 INDEX 的仓：遍历指定目录（缺省 docs/** + 顶层 *.md），标题取 H1。
+
+    allin 的 `docs/md`、`docs/records` 是中文目录的 ASCII 别名——不排掉就会把
+    同一篇文档数两遍（实测 366 篇变 732 条）。
+    """
     rows: list[dict] = []
-    cands = sorted((root / "docs").rglob("*.md")) if (root / "docs").is_dir() else []
-    cands += sorted(root.glob("*.md"))
+    if dirs:
+        cands = []
+        for d in dirs:
+            p = root / d
+            if p.is_dir():
+                cands.extend(sorted(p.rglob("*.md")))
+            elif p.is_file():
+                cands.append(p)
+    else:
+        cands = sorted((root / "docs").rglob("*.md")) if (root / "docs").is_dir() else []
+        cands += sorted(root.glob("*.md"))
+    cands = sorted({p.resolve(): p for p in cands}.values())
     for p in cands[:limit]:
         rel = str(p.relative_to(root)).replace("\\", "/")
         title = _h1(p) or p.stem
@@ -74,7 +90,8 @@ def _walk_docs(root: Path, limit: int = 2000) -> list[dict]:
                 para = _strip(line)
                 break
         rows.append({
-            "id": f"{root.name}:{p.stem}", "title": title, "path": rel,
+            "id": f"{root.name}:{rel}", "title": title, "path": rel,
+            "digest": hashlib.sha1(p.read_bytes()).hexdigest()[:16],
             "date": _dt.date.fromtimestamp(p.stat().st_mtime).isoformat(),
             "summary": para[:300], "kind": _kind(rel, title),
             "status": "active", "superseded_by": "", "review_by": "", "tags": [],
@@ -82,7 +99,7 @@ def _walk_docs(root: Path, limit: int = 2000) -> list[dict]:
     return rows
 
 
-def build(root: Path, walk: bool = False) -> dict:
+def build(root: Path, walk: bool = False, dirs: list[str] | None = None) -> dict:
     root = Path(root)
     overlay = _status_overlay(root)
     idx = root / "docs" / "INDEX.md"
@@ -127,7 +144,7 @@ def build(root: Path, walk: bool = False) -> dict:
         })
 
     if walk or not rows:
-        rows = _walk_docs(root)
+        rows = _walk_docs(root, dirs=dirs)
 
     return {
         "schema": SCHEMA,
@@ -234,13 +251,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--budget", type=int, default=4000)
     ap.add_argument("--include-deprecated", action="store_true")
     ap.add_argument("--walk", action="store_true", help="不走 INDEX，直接遍历 docs")
+    ap.add_argument("--walk-dirs", default="", help="逗号分隔的遍历目录（排除别名/历史）")
     ap.add_argument("--index", type=Path, default=None, help="从指定索引检索（跨仓聚合）")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     root = Path(args.root).resolve()
 
     if args.action == "build":
-        data = build(root, walk=args.walk)
+        dirs = [d for d in (args.walk_dirs or "").split(",") if d] or None
+        data = build(root, walk=args.walk, dirs=dirs)
         out = Path(args.index) if args.index else root / "facts" / "kb.json"
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(data, ensure_ascii=False, indent=2) + chr(10),
