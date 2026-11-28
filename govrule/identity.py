@@ -71,7 +71,15 @@ def sign(record: dict, base: Path | None = None) -> dict:
     # 先把 actor.verified 置为最终值，再签——否则签的是「改之前」的内容，必然验不过
     out = dict(record)
     if isinstance(out.get("actor"), dict):
-        out["actor"] = dict(out["actor"], verified=True, key_fingerprint=fingerprint(pub))
+        actor = dict(out["actor"])
+        if actor.get("id") in (None, "", "unknown"):
+            # 签名时把登记名补上：verified=true 却 id=unknown 是自相矛盾
+            pub_doc = d / "public.json"
+            if pub_doc.is_file():
+                name = json.loads(pub_doc.read_text(encoding="utf-8")).get("name", "")
+                if name:
+                    actor["id"] = name
+        out["actor"] = dict(actor, verified=True, key_fingerprint=fingerprint(pub))
     sig = priv.sign(_canonical(out))
     out["signature"] = {"alg": "ed25519", "key_fingerprint": fingerprint(pub),
                         "sig": base64.b64encode(sig).decode()}

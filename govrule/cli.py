@@ -1234,6 +1234,11 @@ def main(argv: list[str] | None = None) -> int:
     _rr.add_argument("--index", default="pypi")
     _rr.add_argument("--url", default="")
     _rr.add_argument("--verify-cmd", default="")
+    _rr.add_argument("--phase", default="publish", choices=["publish", "consume"])
+    _rr.add_argument("--order-id", default="")
+    _rr.add_argument("--run-id", default="")
+    _rr.add_argument("--verdict", default="")
+    _rr.add_argument("--no-fetch", action="store_true")
     _rr.add_argument("--sign", action="store_true")
     _rr.add_argument("--identity-dir", type=Path, default=None)
     _rr.add_argument("--dir", type=Path, default=None)
@@ -1243,6 +1248,7 @@ def main(argv: list[str] | None = None) -> int:
     _rv.add_argument("--receipt", type=Path, required=True)
     _rv.add_argument("--artifacts-dir", action="append", default=[], type=Path)
     _rv.add_argument("--trust", type=Path, default=None)
+    _rv.add_argument("--phase", default="consume", choices=["publish", "consume"])
 
     idp = sub.add_parser("identity", allow_abbrev=False,
                          help="本地执行身份：init / show / verify（Ed25519）")
@@ -1608,7 +1614,11 @@ def main(argv: list[str] | None = None) -> int:
             if args.action == "record":
                 argv += ["--package", args.package, "--version", args.version,
                          "--index", args.index, "--url", args.url,
-                         "--verify-cmd", args.verify_cmd]
+                         "--verify-cmd", args.verify_cmd, "--phase", args.phase,
+                         "--order-id", args.order_id, "--run-id", args.run_id,
+                         "--verdict", args.verdict]
+                if args.no_fetch:
+                    argv.append("--no-fetch")
                 for a in args.artifact:
                     argv += ["--artifact", str(a)]
                 if args.sign:
@@ -1626,6 +1636,7 @@ def main(argv: list[str] | None = None) -> int:
                     argv += ["--artifacts-dir", str(d)]
                 if args.trust:
                     argv += ["--trust", str(args.trust)]
+                argv += ["--phase", args.phase]
             return _receipt.main(argv)
 
         if args.cmd == "identity":

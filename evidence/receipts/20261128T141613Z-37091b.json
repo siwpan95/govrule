@@ -1,0 +1,79 @@
+{
+  "schema": "govrule/receipt/v2",
+  "receipt_id": "20261128T141613Z-37091b",
+  "at": "2026-11-28T14:16:13+00:00",
+  "subject": {
+    "package": "govrule",
+    "version": "1.1.0",
+    "artifacts": [
+      {
+        "file": "govrule-1.1.0-py3-none-any.whl",
+        "bytes": 163452,
+        "sha256": "0110c6d3bad5e1ec6bd649d207e0907964d86f6ab07c09995e4d11e9bb582e6f"
+      },
+      {
+        "file": "govrule-1.1.0.tar.gz",
+        "bytes": 190119,
+        "sha256": "ca841bfb835c2fd95a8972de3871680338a7b9ed7376ad60c6d5bd3408303641"
+      }
+    ]
+  },
+  "links": {
+    "order_id": "",
+    "run_id": "",
+    "verdict": ""
+  },
+  "delivery": {
+    "index": "pypi",
+    "url": "https://pypi.org/project/govrule/1.1.0/",
+    "observed": {
+      "fetched_at": "2026-11-28T14:16:13+00:00",
+      "files": [
+        {
+          "filename": "govrule-1.1.0-py3-none-any.whl",
+          "sha256": "0110c6d3bad5e1ec6bd649d207e0907964d86f6ab07c09995e4d11e9bb582e6f",
+          "uploaded": "2026-11-28T14:10:06.822751Z"
+        },
+        {
+          "filename": "govrule-1.1.0.tar.gz",
+          "sha256": "ca841bfb835c2fd95a8972de3871680338a7b9ed7376ad60c6d5bd3408303641",
+          "uploaded": "2026-11-28T14:10:08.521068Z"
+        }
+      ]
+    }
+  },
+  "verification": [
+    {
+      "phase": "publish",
+      "verifier": "local",
+      "target": "installed-cli",
+      "cmd": "<python> -m govrule --version",
+      "observed": "govrule 1.1.0",
+      "ok": true,
+      "exit": 0
+    },
+    {
+      "phase": "publish",
+      "verifier": "index",
+      "target": "pypi-json",
+      "cmd": "GET /pypi/govrule/1.1.0/json",
+      "observed": "files=2",
+      "ok": true,
+      "detail": {
+        "digest_mismatch": [],
+        "not_on_index": []
+      }
+    }
+  ],
+  "actor": {
+    "id": "华生@DESKTOP-8RSV60V",
+    "identity_kind": "local-ed25519",
+    "verified": true,
+    "key_fingerprint": "847a57879b89df74"
+  },
+  "signature": {
+    "alg": "ed25519",
+    "key_fingerprint": "847a57879b89df74",
+    "sig": "VC1PUocff3j7AU7zz30j5RysmmXdVaL5oat/0huFyzoaLSHd6G0B158xPpvx/gvn5f+Fyq1VXz4J14CAR2nTCQ=="
+  }
+}

@@ -22,7 +22,7 @@ import secrets
 import subprocess
 from pathlib import Path
 
-SCHEMA = "govrule/receipt/v1"
+SCHEMA = "govrule/receipt/v2"
 
 
 def _now() -> str:
@@ -37,8 +37,32 @@ def _digest(path: Path) -> str:
     return h.hexdigest()
 
 
+def _fetch_index(index: str, package: str, version: str) -> dict:
+    """索引侧观测：上传成功后，索引自己说它收到了什么摘要。
+
+    这是回执里唯一**不由发布者填写**的一段——发布者能改本地文件、能改回执，
+    改不了 pypi.org 的 JSON（除非整个索引被攻破）。
+    """
+    if index != "pypi":
+        return {}
+    import urllib.request
+    try:
+        with urllib.request.urlopen(
+                f"https://pypi.org/pypi/{package}/{version}/json", timeout=20) as r:
+            data = json.loads(r.read())
+    except Exception as exc:                            # noqa: BLE001
+        return {"error": str(exc)[:200]}
+    files = [{"filename": u.get("filename"),
+              "sha256": (u.get("digests") or {}).get("sha256"),
+              "uploaded": u.get("upload_time_iso_8601", "")}
+             for u in data.get("urls", [])]
+    return {"fetched_at": _now(), "files": files}
+
+
 def build(package: str, version: str, artifacts: list[Path], index: str,
-          url: str = "", verify_cmd: str = "", actor: str = "") -> dict:
+          url: str = "", verify_cmd: str = "", actor: str = "",
+          order_id: str = "", run_id: str = "", verdict: str = "",
+          phase: str = "publish", fetch_index: bool = True) -> dict:
     arts = []
     for a in artifacts:
         p = Path(a)
@@ -48,17 +72,39 @@ def build(package: str, version: str, artifacts: list[Path], index: str,
     if not arts:
         raise ValueError("至少一个制品：没有制品就没有交付")
 
-    verification: dict = {"cmd": verify_cmd, "observed": "", "ok": False}
+    verifications: list[dict] = []
     if verify_cmd:
         proc = subprocess.run(verify_cmd, shell=True, capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=300)
         observed = ((proc.stdout or "") + (proc.stderr or "")).strip().splitlines()
-        verification = {
+        verifications.append({
+            "phase": phase, "verifier": "local", "target": "installed-cli",
             "cmd": verify_cmd,
             "observed": observed[0] if observed else "",
             "ok": proc.returncode == 0,
             "exit": proc.returncode,
-        }
+        })
+
+    # 回执要能跨机读：命令里的解释器绝对路径一律写成 <python>（g01 也会拦死盘符）
+    if verify_cmd:
+        import re as _re
+        verify_cmd = _re.sub(r'"?[A-Za-z]:[\/][^"\s]*?python(\.exe)?"?', '<python>', verify_cmd)
+        for v in verifications:
+            v["cmd"] = verify_cmd
+
+    observed = _fetch_index(index, package, version) if fetch_index else {}
+    if observed.get("files"):
+        # 索引说收到什么 vs 本地制品是什么：对不上就是「传错了/被替换了」
+        idx = {f["filename"]: f.get("sha256") for f in observed["files"]}
+        bad = [a["file"] for a in arts if a["file"] in idx and idx[a["file"]] != a["sha256"]]
+        missing = [a["file"] for a in arts if a["file"] not in idx]
+        verifications.append({
+            "phase": "publish", "verifier": "index", "target": f"{index}-json",
+            "cmd": f"GET /pypi/{package}/{version}/json",
+            "observed": f"files={len(idx)}",
+            "ok": not bad and not missing,
+            "detail": {"digest_mismatch": bad, "not_on_index": missing},
+        })
 
     return {
         "schema": SCHEMA,
@@ -66,10 +112,11 @@ def build(package: str, version: str, artifacts: list[Path], index: str,
                       + "-" + secrets.token_hex(3),
         "at": _now(),
         "subject": {"package": package, "version": version, "artifacts": arts},
-        "delivery": {"index": index, "url": url},
-        "verification": verification,
+        "links": {"order_id": order_id, "run_id": run_id, "verdict": verdict},
+        "delivery": {"index": index, "url": url, "observed": observed},
+        "verification": verifications,
         "actor": {"id": actor or os.environ.get("GOVRULE_ACTOR", "unknown"),
-                  "verified": False},
+                  "identity_kind": "local-ed25519", "verified": False},
     }
 
 
@@ -124,6 +171,11 @@ def main(argv: list[str] | None = None) -> int:
     rec.add_argument("--index", default="pypi")
     rec.add_argument("--url", default="")
     rec.add_argument("--verify-cmd", default="")
+    rec.add_argument("--phase", default="publish", choices=["publish", "consume"])
+    rec.add_argument("--order-id", default="")
+    rec.add_argument("--run-id", default="")
+    rec.add_argument("--verdict", default="")
+    rec.add_argument("--no-fetch", action="store_true", help="不抓索引 JSON（离线/索引不可达时）")
     rec.add_argument("--sign", action="store_true")
     rec.add_argument("--identity-dir", type=Path, default=None)
     rec.add_argument("--dir", type=Path, default=None)
@@ -133,11 +185,14 @@ def main(argv: list[str] | None = None) -> int:
     ver.add_argument("--receipt", type=Path, required=True)
     ver.add_argument("--artifacts-dir", action="append", default=[], type=Path)
     ver.add_argument("--trust", type=Path, default=None)
+    ver.add_argument("--phase", default="consume", choices=["publish", "consume"])
     args = ap.parse_args(argv)
 
     if args.action == "record":
         r = build(args.package, args.version, args.artifact, args.index,
-                  args.url, args.verify_cmd)
+                  args.url, args.verify_cmd, phase=args.phase,
+                  order_id=args.order_id, run_id=args.run_id, verdict=args.verdict,
+                  fetch_index=not args.no_fetch)
         if args.sign:
             from . import identity
             r = identity.sign(r, args.identity_dir)
@@ -146,10 +201,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.action == "list":
         for r in load_all(args.dir):
             s = r.get("subject", {})
-            v = r.get("verification", {})
+            v = r.get("verification", [])
+            if isinstance(v, dict):
+                v = [v]
+            v = v or [{}]
             print(f"{r['receipt_id']:<26} {s.get('package')}=={s.get('version'):<10} "
                   f"{len(s.get('artifacts', []))} art. "
-                  f"verify={'ok' if v.get('ok') else ('失败' if v.get('cmd') else '未验')}")
+                  f"verify={'ok' if any(x.get('ok') for x in v) else '未验/失败'}")
         return 0
 
     data = json.loads(args.receipt.read_text(encoding="utf-8"))
@@ -157,6 +215,10 @@ def main(argv: list[str] | None = None) -> int:
     ok, problems = verify_artifacts(data, dirs)
     sig_ok, sig_reason = (True, "未签名（跳过）")
     if data.get("signature"):
+        if args.trust is None:
+            # 调研：自带信任根的验证只证自洽；宁可拒绝，不给 WARN 后继续的假安全感
+            print("FAIL 已签名但未提供 --trust：拒绝用签名者自己的公钥验签", file=__import__("sys").stderr)
+            return 1
         from . import identity
         sig_ok, sig_reason = identity.verify(data, trust=args.trust)
     for p in problems:

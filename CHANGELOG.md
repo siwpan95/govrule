@@ -1,5 +1,22 @@
 # CHANGELOG
 
+## 1.2.0 —— 2026-11-28
+
+### 回执 v2：把「自说自话」的三处补上
+REC-058 读码后指出：回执已存在，但缺**索引观测**、缺**阶段**、`actor.verified=true` 却 `id=unknown`。
+
+- **delivery.observed**：录制时 GET 索引 JSON，把 `filename → sha256` 与本地制品比对。
+  对不上 → `digest_mismatch`；索引上没有 → `not_on_index`。这是回执里唯一不由发布者填写的一段；
+- **verification 改为数组**，每条带 `phase`（publish/consume）、`verifier`（local/index）、`target`；
+- **links**：`order_id / run_id / verdict`，为「order deliver 必须带回执」留位；
+- **actor**：签名时把登记名补进 `id`（`unknown` + `verified=true` 是自相矛盾），并加 `identity_kind`；
+- **`receipt verify` 无 `--trust` 直接失败**，不再 WARN 后继续——自带信任根只证自洽；
+- 命令里的解释器绝对路径写成 `<python>`：跨机可读，也避免 g01 盘符判据。
+
+实测 1.1.0 回执：索引 2 个文件摘要与本地一致；`<python> -m govrule --version` 输出 `govrule 1.1.0`。
+
+263 测试。
+
 ## 1.1.0 —— 2026-11-28
 
 ### 交付回执：对象链最后一环

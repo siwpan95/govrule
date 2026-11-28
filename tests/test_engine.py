@@ -3870,7 +3870,7 @@ class TestReceipt(unittest.TestCase):
         r = receipt.build("pkg", "1.0.0", [art], "pypi",
                           verify_cmd=f'"{__import__("sys").executable}" -c "print(\'pkg 1.0.0\')"')
         r = identity.sign(r, root / "id")
-        assert r["verification"]["ok"] is True
+        assert any(v.get("ok") for v in r["verification"])
         assert r["subject"]["artifacts"][0]["sha256"]
 
         ok, problems = receipt.verify_artifacts(r, [dist])
