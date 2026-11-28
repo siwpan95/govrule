@@ -1,5 +1,27 @@
 # CHANGELOG
 
+## 0.94.0 —— 2026-11-28
+
+### 三仓联动：registry 整批丢失的恢复链
+推演「把 platform 的 83 条项目条目全删了」后，与 allin 联动补上三块：
+
+- **allin 快照升级**：`rows.human_values` 现在存**值** + source + captured_at。
+  旧快照只存字段名清单，删除后 name/category/verify/note 无处恢复（K8s managedFields 同款纪律）；
+- **allin 观测态恢复器**：`restore_observed_from_snapshot.mjs` 只写 `registry/observed/`，
+  **永不写 `registry/projects/`**——本轮一度写了直接写人工目录的脚本，发现后删除：
+  `--apply` 早就存在且写观测态，重造会把「观测」伪装成「已确认」；
+- **govrule 快照判据**：`registry.snapshot`（experimental）检查每机都有 ≤7 天的扫描快照。
+
+实测 allin：2 台机器没快照、SIWPAN 快照 15 天过期——**过期比没有更危险**：
+旧快照在 11-13 的基线上与现行 registry 有 69/83 对不上号，认真恢复会把旧貌当现行。
+
+### 调研订正（REC-039）
+- 人属字段「只存字段名不存值」是反模式；正确形态是 值 + source + captured_at + 恢复时人工复核；
+- 跨仓最小联动 = reusable workflow + artifact + digest，**不读对方工作树**；
+  `govrule.yml` 已加 `workflow_call`，消费方可直接复用。
+- 新鲜度：写侧 fail-closed、读侧 fail-open 打 STALE 标签；本判据当前 experimental（读侧），转正由 allin 决策。
+
+250 测试；conformance 14 例（新增 registry.snapshot）。
 ## 0.93.0 —— 2026-11-28
 
 ### 「杜绝往公共月账写本机内容」：政策终于有了判据

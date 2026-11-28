@@ -313,3 +313,15 @@ title = "共持月账在冻结宣告之后仍有机器签名追加——过程�
 kind = "finding"
 severity = "error"
 since = "0.93.0"
+
+[codes.F-SNAPSHOT-MISSING]
+title = "机器没有扫描快照——registry 整批丢失时，该机的重建将无据可依"
+kind = "finding"
+severity = "error"
+since = "0.94.0"
+
+[codes.F-SNAPSHOT-STALE]
+title = "扫描快照过期——用它重建会生成与现状不符的条目（旧仓被当现行）"
+kind = "finding"
+severity = "error"
+since = "0.94.0"

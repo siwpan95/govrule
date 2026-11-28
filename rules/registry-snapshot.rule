@@ -1,0 +1,17 @@
+# 扫描快照覆盖率（三仓联动登记的判据半边）
+#
+# 背景（2026-11-28 实测）：registry 整批丢失的推演发现——重建的原料是快照，
+# 但三机里只有 SIWPAN 有快照；且 11-13 的旧快照与现行 registry 对不上号
+# （69/83），过期快照比没有更危险：它会「认真地把旧貌恢复出来」。
+#
+# roster 从机器事实 JSON 的 stem 推导（不硬编码机器名）；上限天数是政策参数。
+# 状态 experimental：转正（进 allin 夜间任务）由 allin 决策。
+
+rule registry.snapshot
+code    F-SNAPSHOT-MISSING
+scope   repo "facts/machine/*.json"
+assert  snapshot_coverage(files("facts/machine/*.json"), 7)
+evidence cite=line.span expected="每机一份 ≤7 天的 scan-snapshot" found=line.text
+severity blocking
+status experimental
+applies platforms=[nt, posix]

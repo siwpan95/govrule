@@ -26,11 +26,11 @@ from .facts import (Item, Repo, extract_files, extract_md_commands, extract_md_l
 from .mdparse import DEFAULT_KEYS, first_mismatch, parse as parse_md
 from .values import Verdict
 
-SUPPORTED = {"bijection", "paired_shape", "all_resolve", "all_match", "ledger_ownership",
+SUPPORTED = {"bijection", "paired_shape", "all_resolve", "all_match", "ledger_ownership", "snapshot_coverage",
              "command_ok", "command_fails",
              "python_ok", "imports_resolve",
              "yaml_ok", "expiry_ok", "capture_exists", "capture_count", "self_identity",
-             "ledger_ownership",
+             "ledger_ownership", "snapshot_coverage",
              "deletion_evidence",
              "yaml_fields", "yaml_expiry", "yaml_expect", "covers", "same_block", "path_exists"}
 EXTRACTOR_ARITY = {"files": 1, "md-links": 1, "md-commands": 0}
@@ -123,6 +123,9 @@ def evaluate(rule: Rule, repo: Repo, scope_files: list[str], allow_exec: bool = 
         return _capture_count(rule, repo, scope_files)
     if a.name == "ledger_ownership":
         return _ledger_ownership(rule, repo, scope_files)
+
+    if a.name == "snapshot_coverage":
+        return _snapshot_coverage(rule, repo, scope_files)
 
     if a.name == "self_identity":
         return _self_identity(rule, repo, scope_files)
@@ -600,6 +603,71 @@ def _ledger_ownership(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleRes
     verdict = Verdict.FAIL if findings else Verdict.PASS
     return RuleResult(rule.rule_id, verdict, len(scope_files), findings=findings,
                       matched=matched, extracted=matched)
+
+
+def _snapshot_coverage(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
+    """快照覆盖率：每台有机器事实的机器，都必须有**新鲜**的扫描快照。
+
+    这是「registry 整批丢失能否自动重建」的判据化——重建的原料是快照，
+    没有快照的机器（2026-11-28 实测：三机里两台没有）在事故发生时只能干看着；
+    过期快照更危险：用它重建会把已退役的仓当现行恢复（0.93 写回器在
+    11-13 的旧快照上实测 69/83 对不上号）。
+
+    用法：snapshot_coverage(files("facts/machine/*.json"), 7)
+      - roster 从机器事实 JSON 的 stem 推导（与 g20 同构，不硬编码机器名）；
+      - 每机检查 facts/machine/<机>/scan-snapshot.json：
+        缺失 → F-SNAPSHOT-MISSING；generated_at 距今 > max_age 天 → F-SNAPSHOT-STALE。
+    """
+    import datetime as _dt
+    import re as _re
+    from .astnodes import Int as _I
+    a = rule.assertion
+    assert isinstance(a, StructuredAssert)
+    if len(a.args) != 2 or not isinstance(a.args[0], Call) or not isinstance(a.args[1], _I):
+        raise DiagnosticError(Diagnostic("E-TYPE-ASSERT", "<rule>", rule.line, 1,
+                                         "snapshot_coverage 需要 (files(...), 最大天数)",
+                                         'snapshot_coverage(files("facts/machine/*.json"), 7)', ""))
+    max_age = a.args[1].value
+
+    machines = sorted({Path(f).stem.lower() for f in scope_files})
+    if not machines:
+        return RuleResult(rule.rule_id, Verdict.SKIP, 0,
+                          note="scope 命中 0（本仓没有机器事实目录）——本判据不适用")
+
+    now = _dt.datetime.now(_dt.timezone.utc)
+    findings: list[Diagnostic] = []
+    for m in machines:
+        # 一律走 repo.read：虚拟仓（conformance 夹具）与真实盘同一套判定。
+        # 此前用 Path.is_file() 判真实盘，夹具里「文件明明写了」却被判缺失——
+        # 判定面分叉是老教训（ledger 夹具 KQABATS 同款）。
+        rel = f"facts/machine/{m}/scan-snapshot.json"
+        text = repo.read(rel)
+        if text is None:
+            findings.append(Diagnostic(
+                "F-SNAPSHOT-MISSING", rel, 1, 1,
+                f"{m} 没有扫描快照——registry 整批丢失时该机无法参与重建",
+                expected="每机定期 discover_repos --snapshot", found="缺失"))
+            continue
+        try:
+            import json as _json
+            generated = str((_json.loads(text).get("generated_at") or ""))
+            gen = _dt.datetime.fromisoformat(generated.replace("Z", "+00:00"))
+        except Exception:                          # noqa: BLE001
+            findings.append(Diagnostic(
+                "F-SNAPSHOT-STALE", rel, 1, 1,
+                "generated_at 缺失或不可解析——快照新鲜度无从判定，等同过期",
+                expected=f"generated_at 在 {max_age} 天内", found="不可解析"))
+            continue
+        age_days = (now - gen).total_seconds() / 86400
+        if age_days > max_age:
+            findings.append(Diagnostic(
+                "F-SNAPSHOT-STALE", f"facts/machine/{m}/scan-snapshot.json", 1, 1,
+                f"快照已 {age_days:.0f} 天未更新（> {max_age}）——重建会以旧貌覆盖现状",
+                expected=f"≤ {max_age} 天", found=f"generated_at={generated}"))
+
+    verdict = Verdict.FAIL if findings else Verdict.PASS
+    return RuleResult(rule.rule_id, verdict, len(scope_files), findings=findings,
+                      matched=len(machines), extracted=len(machines))
 
 
 def _deletion_evidence(rule: Rule, repo: Repo) -> RuleResult:

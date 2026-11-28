@@ -1,6 +1,9 @@
 name: govrule
 
 on:
+  # 消费方可 uses: siwpan/govrule/.github/workflows/govrule.yml@main 直接复用；
+  # 扫描产物走 artifact + digest 传递，不读对方工作树（三仓联动最小接口）。
+  workflow_call:
   push:
     branches: [main, master]
   pull_request:
