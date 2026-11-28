@@ -88,7 +88,31 @@ def events_from_run(record: dict) -> list[dict]:
     return evs
 
 
-def build(runs_dir: Path, out: Path) -> dict:
+def events_from_receipt(receipt: dict) -> list[dict]:
+    """回执 → deliver 事件：交付事实也进流水，链条才闭合。"""
+    rid = str(receipt.get("receipt_id") or "")
+    if not rid:
+        return []
+    subj = receipt.get("subject") or {}
+    evs = []
+    for a in subj.get("artifacts") or []:
+        evs.append({
+            "schema": SCHEMA, "kind": "deliver",
+            "run_id": str((receipt.get("links") or {}).get("run_id") or ""),
+            "order_id": str((receipt.get("links") or {}).get("order_id") or ""),
+            "receipt_id": rid,
+            "target": {"path": a.get("file", ""), "revision": a.get("sha256", "")},
+            "evidence_level": "observed", "emitter": "govrule",
+            "at": str(receipt.get("at") or ""),
+        })
+    for e in evs:
+        e["event_id"] = hashlib.sha256(
+            json.dumps([rid, e["kind"], e["target"]["path"], e["target"]["revision"]])
+            .encode("utf-8")).hexdigest()[:16]
+    return evs
+
+
+def build(runs_dir: Path, out: Path, receipts_dir: Path | None = None) -> dict:
     existing = load(out)
     seen = {e.get("event_id") for e in existing}
     current = {_identity(e): e for e in existing if not e.get("invalidated_by")}
@@ -113,6 +137,21 @@ def build(runs_dir: Path, out: Path) -> dict:
                 seen.add(e["event_id"])
                 fh.write(json.dumps(e, ensure_ascii=False) + "\n")
                 added += 1
+        if receipts_dir and Path(receipts_dir).is_dir():
+            for rf in sorted(Path(receipts_dir).glob("*.json")):
+                if rf.name.endswith(".consume.json"):
+                    continue
+                try:
+                    rec = json.loads(rf.read_text(encoding="utf-8"))
+                except Exception:                       # noqa: BLE001
+                    continue
+                for e in events_from_receipt(rec):
+                    if e["event_id"] in seen:
+                        skipped += 1
+                        continue
+                    seen.add(e["event_id"])
+                    fh.write(json.dumps(e, ensure_ascii=False) + chr(10))
+                    added += 1
     return {"added": added, "skipped": skipped, "out": str(p)}
 
 
@@ -122,11 +161,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("action", choices=["build", "list"])
     ap.add_argument("--runs-dir", type=Path, default=Path("evidence/runs"))
     ap.add_argument("--out", type=Path, default=Path("evidence/flows.jsonl"))
+    ap.add_argument("--receipts-dir", type=Path, default=Path("evidence/receipts"))
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
 
     if args.action == "build":
-        res = build(args.runs_dir, args.out)
+        res = build(args.runs_dir, args.out, args.receipts_dir)
         print(f"flow: +{res['added']} / 跳过 {res['skipped']} -> {res['out']}")
         return 0
     rows = load(args.out)

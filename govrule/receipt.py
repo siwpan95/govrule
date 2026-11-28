@@ -181,6 +181,7 @@ def main(argv: list[str] | None = None) -> int:
     rec.add_argument("--dir", type=Path, default=None)
     lst = sub.add_parser("list")
     lst.add_argument("--dir", type=Path, default=None)
+    lst.add_argument("--json", action="store_true")
     ver = sub.add_parser("verify")
     ver.add_argument("--receipt", type=Path, required=True)
     ver.add_argument("--artifacts-dir", action="append", default=[], type=Path)
@@ -205,7 +206,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"receipt: {write(r, args.dir)}")
         return 0
     if args.action == "list":
-        for r in load_all(args.dir):
+        rows = load_all(args.dir)
+        if args.json:
+            print(json.dumps(rows, ensure_ascii=False, indent=2))
+            return 0
+        for r in rows:
             s = r.get("subject", {})
             v = r.get("verification", [])
             if isinstance(v, dict):

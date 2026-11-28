@@ -164,6 +164,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--note", default="")
     ap.add_argument("--receipt", default="", help="deliver 必填：回执 id 或路径")
     ap.add_argument("--receipt-dir", type=Path, default=None)
+    ap.add_argument("--json", action="store_true", help="list 机读输出")
     args = ap.parse_args(argv)
 
     if args.action == "open":
@@ -179,6 +180,10 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(res, ensure_ascii=False, indent=2) if ok else res,
               file=None if ok else __import__("sys").stderr)
         return 0 if ok else 1
-    for r in list_orders(args.dir):
+    rows = list_orders(args.dir)
+    if args.json:
+        print(json.dumps(rows, ensure_ascii=False, indent=2))
+        return 0
+    for r in rows:
         print(f"{r['order_id']:<22} {r['state']:<12} {r['order_type']:<16} {r['title']}")
     return 0

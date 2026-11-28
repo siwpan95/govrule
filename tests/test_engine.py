@@ -3939,3 +3939,37 @@ class TestDeliverGate(unittest.TestCase):
         assert ok and rec["state"] == "delivered"
         assert rec["receipts"][0]["receipt_id"] == "r1"
         assert rec["history"][-1]["receipt_id"] == "r1"
+
+
+class TestFlowDeliver(unittest.TestCase):
+    """回执 → deliver 事件：链条闭合，且幂等。"""
+
+    def test_receipt_emits_deliver(self):
+        import json
+        import tempfile
+        from govrule import flow
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        runs = root / "runs"
+        receipts = root / "receipts"
+        runs.mkdir()
+        receipts.mkdir()
+        (receipts / "r1.json").write_text(json.dumps({
+            "schema": "govrule/receipt/v2", "receipt_id": "r1",
+            "at": "2026-11-28T00:00:00+00:00",
+            "links": {"order_id": "WO-1", "run_id": "R1"},
+            "subject": {"package": "pkg", "version": "1.0.0",
+                        "artifacts": [{"file": "pkg.whl", "sha256": "abc"}]},
+        }), encoding="utf-8")
+        out = root / "f.jsonl"
+        flow.build(runs, out, receipts)
+        events = flow.load(out)
+        delivers = [e for e in events if e["kind"] == "deliver"]
+        assert len(delivers) == 1
+        assert delivers[0]["receipt_id"] == "r1"
+        assert delivers[0]["target"] == {"path": "pkg.whl", "revision": "abc"}
+        # 重跑幂等
+        res = flow.build(runs, out, receipts)
+        assert res["added"] == 0

@@ -1244,6 +1244,7 @@ def main(argv: list[str] | None = None) -> int:
     _rr.add_argument("--dir", type=Path, default=None)
     _rl = _rsub.add_parser("list")
     _rl.add_argument("--dir", type=Path, default=None)
+    _rl.add_argument("--json", action="store_true")
     _rv = _rsub.add_parser("verify")
     _rv.add_argument("--receipt", type=Path, required=True)
     _rv.add_argument("--artifacts-dir", action="append", default=[], type=Path)
@@ -1269,6 +1270,7 @@ def main(argv: list[str] | None = None) -> int:
     fl.add_argument("action", choices=["build", "list"])
     fl.add_argument("--runs-dir", type=Path, default=Path("evidence/runs"))
     fl.add_argument("--out", type=Path, default=Path("evidence/flows.jsonl"))
+    fl.add_argument("--receipts-dir", type=Path, default=Path("evidence/receipts"))
     fl.add_argument("--json", action="store_true")
 
     od = sub.add_parser("order", allow_abbrev=False,
@@ -1283,6 +1285,7 @@ def main(argv: list[str] | None = None) -> int:
     od.add_argument("--note", default="")
     od.add_argument("--receipt", default="")
     od.add_argument("--receipt-dir", type=Path, default=None)
+    od.add_argument("--json", action="store_true")
 
     bw = sub.add_parser("baseline-write", allow_abbrev=False, help="把当下命中写成基线（纯增长会被拒绝）")
     bw.add_argument("--rules", required=True, type=Path)
@@ -1638,6 +1641,8 @@ def main(argv: list[str] | None = None) -> int:
             elif args.action == "list":
                 if args.dir:
                     argv += ["--dir", str(args.dir)]
+                if args.json:
+                    argv.append("--json")
             elif args.action == "consume-verify":
                 argv += ["--receipt", str(args.receipt)]
                 if args.python:
@@ -1668,7 +1673,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "flow":
             from . import flow as _flow
             return _flow.main([args.action, "--runs-dir", str(args.runs_dir),
-                               "--out", str(args.out)] + (["--json"] if args.json else []))
+                               "--out", str(args.out),
+                               "--receipts-dir", str(args.receipts_dir)] + (["--json"] if args.json else []))
 
         if args.cmd == "order":
             from . import orders as _orders
@@ -1680,7 +1686,8 @@ def main(argv: list[str] | None = None) -> int:
                 *(["--event", args.event] if args.event else []),
                 *(["--note", args.note] if args.note else []),
                 *(["--receipt", args.receipt] if getattr(args, "receipt", "") else []),
-                *(["--receipt-dir", str(args.receipt_dir)] if getattr(args, "receipt_dir", None) else [])])
+                *(["--receipt-dir", str(args.receipt_dir)] if getattr(args, "receipt_dir", None) else []),
+                *(["--json"] if getattr(args, "json", False) else [])])
 
         if args.cmd == "check":
             _require_rules(args.rules)

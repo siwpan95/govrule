@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## 1.4.0 —— 2026-11-28
+
+### 交付进入流水：链条闭合
+`flow build` 现在也扫 `evidence/receipts/`，把每张回执的制品转成 `deliver` 事件
+（`receipt_id` + 制品路径 + sha256），`--receipts-dir` 可指定目录。
+
+至此链条上的五类对象都能在**同一份流水**里查到：
+consume（run 读了什么）→ produce（run 产出了什么）→ report（报工单）→ deliver（交付了什么）。
+
+`order list` / `receipt list` 增加 `--json`，供 agent 总入口消费。
+
+另：`evidence/flows.jsonl` 存在 v1 时代的事件（无 `event_id`），新增事件无法去重 → 重复。
+流水本就声明「可重算」，已按 runs+receipts 整体重建（9 条，0 重复）。
+
+266 测试。
+
 ## 1.3.0 —— 2026-11-28
 
 ### 交付门禁：没有回执不许 delivered
