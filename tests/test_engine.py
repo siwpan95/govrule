@@ -4559,8 +4559,10 @@ class TestRotationPurpose(unittest.TestCase):
         rec = identity.sign({"run_id": "R"}, root / "id")
         identity.rotate(root / "id", root / "trust", purpose="record-signing")
         identity.rotate(root / "id", root / "trust", purpose="receipt-signing")
-        rot = sorted((root / "trust" / "rotations").glob("*-to-*.json"))[-1]
-        assert json.loads(rot.read_text(encoding="utf-8"))["purpose"] == "receipt-signing"
+        # 文件名按旧指纹排序，不等于时间顺序；按 effective_at 取最后一次
+        rots = list((root / "trust" / "rotations").glob("*-to-*.json"))
+        last = max(rots, key=lambda p: json.loads(p.read_text(encoding="utf-8"))["effective_at"])
+        assert json.loads(last.read_text(encoding="utf-8"))["purpose"] == "receipt-signing"
         ok, reason = identity.verify(rec, trust=root / "trust", check_chain=True)
         assert not ok and ("改了 purpose" in reason or "E_PURPOSE_CHANGED" in reason)
 
