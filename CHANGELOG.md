@@ -1,5 +1,28 @@
 # CHANGELOG
 
+## 0.83.2 —— 2026-11-28
+
+### g19 分歧归因闭合 + 两个差异类登记 + REC-040
+
+全舰队批次（见 0.83.1）的 130 条分歧经「最新记录归因」后 **125 条已解释 / 5 条未解释**：
+
+- **REF_G19_PATH_REFS**（新类，33 仓）：参照 g19 的 path-ref 判据（正文裸路径提及必须存在）
+  本仓不做——命中高度集中在 CHANGELOG/问题记录的历史文件指涉（实测 3dworld 19 条全是此类），
+  判它等于逼人改写历史记录。业界对照见 REC-040：主流链接检查器（lychee 官方 README）
+  只判超链接语法；宽口径有一手先例（rustdoc `broken_intra_doc_links`，默认 warn、判 API 项）。
+  reference-map.yml 组合条目的 `missing: [path-ref, npm-script]` 声明由此在台账层闭合。
+- **EMPTY_SCOPE_VERDICT**（新类，67+ 仓）：g13/g19 空单元分歧——两侧发现都是 0，
+  只有判词不同（候选「判定域为空→判不了」exit 3，参照「跑完没有」exit 0）。
+  按 ESLint 官方口径（unmatched pattern 默认错、豁免须显式旗标），本仓 exit 3 保留不放宽；
+  登记本类只做台账归因，**不改变 promotion 判据**（SPEC-001 §3 不动）。
+  流程瑕疵如实留痕：该类先用于注记、同日补登记，后续新类必须先登记再注记。
+- **LIVE_MACHINE_PATH 补注**（26 仓，既有类）：按 rebuild_ledger.py 既定惯例补齐类注。
+- **5 条仍未解释**（下一轮真活）：g01 only_dsl × 3（d20-table-link 1 / image-scraper 2 /
+  radio_special_instruments 6——**本仓判出参照漏判的死根，疑似真缺陷**）、
+  g01 write-agent（only_ref 2，复跑未落注）、g19 weor（空单元注记未落）。
+
+**M2 仍 HOLD**（零分歧连续计数自本批次起算）。216 测试；本仓 0 阻断。
+
 ## 0.83.1 —— 2026-11-28
 
 ### 全舰队影子批次（当前摘要下的第一批新鲜账）+ REC-039

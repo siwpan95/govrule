@@ -45,3 +45,41 @@ classes:
       g03_credentials.py:484-506 共 12 条，形如 `"const fixture = 'glpat-...'"`），
       而本仓对 tests/fixtures 与 test_*.py 做豁免（与 g01 同口径）。
       差异方向是参照更吵，不影响「仓内真实凭据是否被漏掉」。
+
+  - id: REF_G19_PATH_REFS
+    min_samples: 5
+    expires: 2027-02-26
+    samples:
+      - anatomy3d/docs/问题记录.md:12/25/35   正文行内代码提及 `tools/gitee_release.py`（该文件已退役）
+      - 3dworld 多处                          CHANGELOG 指历史文件名
+      - 3dworld-demos 6 条                    问题记录里的退役工具路径
+    reason: >-
+      参照 g19 的三类判据（command-target / npm-script / path-ref）里，本仓只实现了
+      command-target（g19.command-targets）与 Markdown 链接解析（g19.links-resolve），
+      **不做 path-ref**——reference-map.yml 组合条目早已声明 missing: [path-ref, npm-script]，
+      并给出理由：path-ref 的命中高度集中在 CHANGELOG / 问题记录对**历史文件名**的指涉
+      （实测 3dworld 19 条漏报全部是 path-ref 且多为历史指涉），判它会逼人改写历史记录，
+      与「记录是快照不是承诺」豁免（docs/记录/）同理。
+      业界对照（REC-040，2026-11-28）：主流链接检查器（lychee 官方 README）只判超链接
+      语法、不判正文裸路径；「正文提及必须可解析」有一手先例（rustdoc
+      broken_intra_doc_links），但那是**默认 warn** 且判的对象是 API 项不是文件路径。
+      本仓口径：链接语法按主流判、裸路径提及不做——比参照窄、与主流对齐。
+      本类只覆盖单跑 g19.links-resolve（comparable: false）时的 only_ref 方向；
+      组合键（links-resolve+command-targets）跑出的 npm-script 漏报**不在**本类内。
+
+  - id: EMPTY_SCOPE_VERDICT
+    min_samples: 5
+    expires: 2027-02-26
+    samples:
+      - g13.docs-ext 空单元 42 仓（2026-11-28 批次实测：候选 tracked 判定域下零匹配 → exit 3，参照 walk 域扫到 399 文件全豁免 → exit 0）
+      - g19.links-resolve 空单元 26 仓（同批次：两侧 0 发现，仅判词不同）
+    reason: >-
+      两侧**发现集合完全一致（都为空）**，分歧只在判词：候选按「判定域为空 → 判不了」
+      exit 3，参照按「跑完没有」exit 0。这不是谁判错，是「没扫到」的语义分档
+      （REC-040：ESLint 官方 CLI 把 unmatched-pattern 默认判错、豁免须显式旗标；
+      `--pass-on-no-patterns` 才给 0——本仓的 exit 3 与业界默认同向，**保留不放宽**）。
+      登记本类只解决台账记账（空单元分歧归因到「判词语义」而非「漏报」），
+      **不改变 promotion 判据**（SPEC-001 §3 分歧定义不动，exit 差异仍算分歧）。
+      治本仍是判定域对齐（0.46–0.55 tracked 口径已在做）。
+    #: 流程瑕疵如实记录：2026-11-28 本类先用于台账注记、后补登记（同日同批），
+    #: 属「先跑后补」；后续新类必须先登记再注记。
