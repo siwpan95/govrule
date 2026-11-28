@@ -1187,6 +1187,9 @@ def _cmd_rollout(args) -> int:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         allow_abbrev=False, prog="govrule", description="治理规则 DSL（M0 子集）")
+    # 版本从 _version 单一事实源读，不在 CLI 里再写一遍
+    from ._version import __version__ as _v
+    ap.add_argument("--version", action="version", version=f"govrule {_v}")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     run = sub.add_parser("run", allow_abbrev=False, help="跑一个仓")
