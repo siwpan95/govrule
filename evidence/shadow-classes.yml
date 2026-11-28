@@ -88,10 +88,10 @@ classes:
     min_samples: 5
     expires: 2027-02-26
     samples:
-      - radio_special_instruments/demo_special_album.yaml:24-44   sample_path 指向 G:/music/...（G 盘 2026-09-24 已移除，6 条）
-      - image-scraper/vendor/cordis.lock:23                        provenance 指向 G:/repos/3dworld/vendor/cordis（真死根）
-      - image-scraper/services/browser.py:18                       --user-data-dir=C:\chrome_profiles\image_scraper（实测目录不存在）
-      - d20-table-link/python/adapter_server.py:64                 注释提及「通常是 G:\repos」（惯例描述）
+      - radio_special_instruments/demo_special_album.yaml:24-44   sample_path 指向 G:/music/...（G 盘 2026-09-24 已移除，6 条）# gov-paths: allow —— 引用语境：登记的是他仓真死根样本，非本仓路径
+      - image-scraper/vendor/cordis.lock:23                        provenance 指向 G:/repos/3dworld/vendor/cordis（真死根）# gov-paths: allow —— 引用语境
+      - image-scraper/services/browser.py:18                       --user-data-dir=C:\chrome_profiles\image_scraper（实测目录不存在）# gov-paths: allow —— 引用语境
+      - d20-table-link/python/adapter_server.py:64                 注释提及「通常是 G:\repos」（惯例描述）# gov-paths: allow —— 引用语境
     reason: >-
       方向是**本仓更宽、且抓到真缺陷**：参照侧 .lock 进 SKIP_EXTENSIONS、
       yaml 样例行按「documentation (report-only)」豁免、注释行按行分类豁免，
