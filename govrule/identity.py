@@ -187,6 +187,38 @@ def verify_rotation(trust_dir: Path, old_fp: str) -> tuple[bool, str]:
     return True, "ok"
 
 
+def verify_rotation_chain(trust_dir: Path, start_fp: str,
+                          max_hops: int = 8) -> tuple[bool, str]:
+    """沿 superseded_by 逐跳核验，直到 active 条目。防环、限长。
+
+    每一跳都要：记录在信任根内、摘要一致、双签可验、指纹实算一致。
+    一跳坏 = 整链不可信（信任不能靠"大部分跳是对的"）。
+    """
+    seen: set[str] = set()
+    fp = start_fp
+    hops = 0
+    while True:
+        if fp in seen:
+            return False, f"轮换链成环：{fp}"
+        seen.add(fp)
+        entry_path = Path(trust_dir) / f"{fp}.json"
+        if not entry_path.is_file():
+            return False, f"链上缺条目：{fp}"
+        entry = json.loads(entry_path.read_text(encoding="utf-8"))
+        if entry.get("status") != "superseded":
+            return True, f"ok（{hops} 跳，末端 {fp} 为 {entry.get('status', 'active')}）"
+        hops += 1
+        if hops > max_hops:
+            return False, f"轮换链超过 {max_hops} 跳，拒绝"
+        ok, reason = verify_rotation(Path(trust_dir), fp)
+        if not ok:
+            return False, f"第 {hops} 跳不可信（{fp}）：{reason}"
+        nxt = (entry.get("superseded_by") or {}).get("fingerprint")
+        if not nxt:
+            return False, f"第 {hops} 跳缺 superseded_by.fingerprint"
+        fp = nxt
+
+
 def verify(record: dict, base: Path | None = None,
            trust: Path | None = None, at: str | None = None,
            check_chain: bool = False) -> tuple[bool, str]:
@@ -234,9 +266,9 @@ def verify(record: dict, base: Path | None = None,
         ok, reason = _within(pub_doc, at, assurance)
         if not ok:
             return False, reason
-    if check_chain and (pub_doc.get("status") == "superseded"):
-        chain_ok, chain_reason = verify_rotation(Path(trust) if trust else _dir(base),
-                                                 sig.get("key_fingerprint", ""))
+    if check_chain:
+        chain_ok, chain_reason = verify_rotation_chain(
+            Path(trust) if trust else _dir(base), sig.get("key_fingerprint", ""))
         if not chain_ok:
             return False, f"轮换链不可信：{chain_reason}"
     pub = Ed25519PublicKey.from_public_bytes(base64.b64decode(pub_doc["public_key"]))

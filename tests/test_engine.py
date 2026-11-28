@@ -4445,3 +4445,46 @@ class TestRotationChain(unittest.TestCase):
         rot.write_text(json.dumps(data), encoding="utf-8")
         ok, reason = identity.verify(rec, trust=root / "trust", check_chain=True)
         assert not ok and "轮换链不可信" in reason
+
+
+class TestRotationMultiHop(unittest.TestCase):
+    """多跳：A→B→C 可验；环与超长要拒。"""
+
+    def test_two_hops(self):
+        import tempfile
+        from govrule import identity
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        identity.init(root / "id", "t")
+        rec = identity.sign({"run_id": "R"}, root / "id")
+        identity.rotate(root / "id", root / "trust")   # A→B
+        identity.rotate(root / "id", root / "trust")   # B→C
+        ok, reason = identity.verify(rec, trust=root / "trust", check_chain=True)
+        assert ok, reason
+        chain_ok, chain_reason = identity.verify_rotation_chain(
+            root / "trust", rec["signature"]["key_fingerprint"])
+        assert chain_ok and "2 跳" in chain_reason, chain_reason
+
+    def test_chain_loop_rejected(self):
+        import json
+        import tempfile
+        from govrule import identity
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        identity.init(root / "id", "t")
+        rec = identity.sign({"run_id": "R"}, root / "id")
+        old_fp = rec["signature"]["key_fingerprint"]
+        identity.rotate(root / "id", root / "trust")
+        # 手工把末端条目指回起点 → 成环
+        new_fp = json.loads((root / "id" / "public.json").read_text(encoding="utf-8"))["fingerprint"]
+        p = root / "trust" / f"{new_fp}.json"
+        d = json.loads(p.read_text(encoding="utf-8"))
+        d["status"] = "superseded"
+        d["superseded_by"] = {"fingerprint": old_fp, "rotation": "rotations/none.json"}
+        p.write_text(json.dumps(d), encoding="utf-8")
+        ok, reason = identity.verify(rec, trust=root / "trust", check_chain=True)
+        assert not ok and ("成环" in reason or "不可信" in reason)
