@@ -4070,3 +4070,28 @@ class TestTrustWindow(unittest.TestCase):
         assert _within({"retired_at": "2026-06-01"}, "2026-07-01T00:00:00+00:00")[0] is False
         assert _within({"valid_from": "2026-01-01", "valid_to": "2026-12-31"},
                        "2026-11-28T00:00:00+00:00")[0]
+
+
+class TestRevocationSemantics(unittest.TestCase):
+    """吊销语义：泄露回溯、替换/停用只影响之后。"""
+
+    def test_compromise_backdated(self):
+        from govrule.identity import _within
+        w = {"status": "revoked", "revoked_at": "2026-06-01T00:00:00+00:00",
+             "revocation": {"reason": "keyCompromise"}}
+        ok, reason = _within(w, "2026-01-01T00:00:00+00:00")
+        assert not ok and "保守拒绝" in reason
+
+    def test_superseded_forward_only(self):
+        from govrule.identity import _within
+        w = {"status": "revoked", "revoked_at": "2026-06-01T00:00:00+00:00",
+             "revocation": {"reason": "superseded"}}
+        assert _within(w, "2026-01-01T00:00:00+00:00")[0] is True
+        assert _within(w, "2026-07-01T00:00:00+00:00")[0] is False
+
+    def test_timezone_parsing(self):
+        from govrule.identity import _within
+        # 同一时刻的两种写法：字符串比较会误判，解析后应相等
+        w = {"valid_from": "2026-11-28T22:00:00+08:00"}
+        assert _within(w, "2026-11-28T14:00:00Z")[0] is True
+        assert _within(w, "2026-11-28T13:59:00Z")[0] is False

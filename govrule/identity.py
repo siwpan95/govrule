@@ -85,26 +85,61 @@ def sign(record: dict, base: Path | None = None) -> dict:
     out["signature"] = {"alg": "ed25519", "key_fingerprint": fingerprint(pub),
                         # 签名时间：轮换/吊销后判「当时有效」要用它（TUF/Sigstore 同款要求）
                         "signed_at": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
+                        # 时间保证级别：self_reported = 签名者自报，只防事后改记录
+                        "time_assurance": "self_reported",
                         "sig": base64.b64encode(sig).decode()}
     return out
+
+
+def _ts(value: str):
+    """RFC3339 → aware datetime（UTC）。字符串比较会在时区/小数秒上出错。"""
+    if not value:
+        return None
+    try:
+        dt = _dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except Exception:                                   # noqa: BLE001
+        return None
+    # 只有日期（2026-06-01）时 fromisoformat 给 naive：按 UTC 解释，别用本机时区
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=_dt.timezone.utc)
+    return dt.astimezone(_dt.timezone.utc)
 
 
 def _within(window: dict, at: str) -> tuple[bool, str]:
     """检查签名时间是否落在登记表给的有效窗内。
 
-    没有可信时间戳时，`signed_at` 是签名者自报的——它只能防「事后改记录」，
-    不能防「签名者从一开始就把时间写错」。这一点写进返回值，不假装。
+    语义（REC-061）：
+    - `status=revoked` 且 reason=keyCompromise → 默认**回溯**：旧签名不可信；
+      只有带可信时间（TSA/transparency_log）才放行；
+    - superseded / cessationOfOperation → **只影响之后**：`at < revoked_at` 仍有效；
+    - 时间一律解析成 aware datetime 再比，禁止字符串比较。
     """
-    if not at:
-        return False, "记录缺 signature.signed_at，无法判时间"
-    valid_from = window.get("valid_from") or ""
-    valid_to = window.get("valid_to") or ""
-    retired = window.get("retired_at") or ""
-    if valid_from and at < valid_from:
-        return False, f"签名时间 {at} 早于密钥生效 {valid_from}"
-    limit = valid_to or retired
-    if limit and at > limit:
-        return False, f"签名时间 {at} 晚于密钥失效 {limit}"
+    t = _ts(at)
+    if t is None:
+        return False, "记录缺 signature.signed_at 或不可解析，无法判时间"
+
+    status = (window.get("status") or "active").lower()
+    if status == "revoked":
+        rev = window.get("revocation") or {}
+        reason = (rev.get("reason") or "unspecified").lower()
+        revoked_at = _ts(window.get("revoked_at") or rev.get("revoked_at") or "")
+        assurance = (window.get("time_assurance") or "self_reported").lower()
+        if reason == "keycompromise":
+            if assurance not in {"tsa", "transparency_log"}:
+                return False, ("密钥已因泄露吊销，且签名时间无第三方时间证明——"
+                               "保守拒绝（旧签名一律不可信）")
+            return False, "密钥泄露吊销：即使有可信时间，本实现也拒绝旧签名（待策略配置）"
+        if revoked_at is not None and t >= revoked_at:
+            return False, f"签名时间 {at} 晚于密钥吊销 {window.get('revoked_at')}"
+        return True, "ok（吊销为前向语义，旧签名仍有效）"
+
+    valid_from = _ts(window.get("valid_from"))
+    limit = _ts(window.get("valid_until") or window.get("valid_to")
+                or window.get("retired_at"))
+    if valid_from and t < valid_from:
+        return False, f"签名时间 {at} 早于密钥生效 {window.get('valid_from')}"
+    if limit and t > limit:
+        return False, f"签名时间 {at} 晚于密钥失效 {window.get('valid_until') or window.get('valid_to') or window.get('retired_at')}"
     return True, "ok"
 
 

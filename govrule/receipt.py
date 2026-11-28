@@ -207,6 +207,7 @@ def main(argv: list[str] | None = None) -> int:
     cv.add_argument("--workdir", type=Path, default=None)
     cv.add_argument("--module", default="")
     cv.add_argument("--index-url", default="https://pypi.org/simple")
+    cv.add_argument("--trust", type=Path, default=None, help="验证者登记表；给了就一并验签")
     args = ap.parse_args(argv)
 
     if args.action == "record":
@@ -238,7 +239,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.action == "consume-verify":
         res = consume_verify(args.receipt, python=args.python, workdir=args.workdir,
-                             module=args.module, index_url=args.index_url)
+                             module=args.module, index_url=args.index_url,
+                             trust=args.trust)
         for st in res.get("steps", []):
             print(f"{'OK  ' if st['ok'] else 'FAIL'} {st['step']:<9} {st['detail']}")
         if not res.get("ok"):
@@ -255,7 +257,9 @@ def main(argv: list[str] | None = None) -> int:
             print("FAIL 已签名但未提供 --trust：拒绝用签名者自己的公钥验签", file=__import__("sys").stderr)
             return 1
         from . import identity
-        sig_ok, sig_reason = identity.verify(data, trust=args.trust)
+        # 密钥时间窗必须在验签时一起判：只验签名不看时间 = 轮换/吊销后仍放行
+        at = (data.get("signature") or {}).get("signed_at")
+        sig_ok, sig_reason = identity.verify(data, trust=args.trust, at=at)
     for p in problems:
         print("FAIL " + p)
     print(f"artifacts: {'OK' if ok else 'FAIL'}；signature: {sig_reason}")
@@ -268,7 +272,8 @@ def _sha256_file(path: Path) -> str:
 
 def consume_verify(receipt_path: Path, *, python: str | None = None,
                    workdir: Path | None = None, module: str = "",
-                   index_url: str = "https://pypi.org/simple") -> dict:
+                   index_url: str = "https://pypi.org/simple",
+                   trust: Path | None = None) -> dict:
     """消费侧复验：不信发布者，自己从索引重下再核对。
 
     步骤（REC-058 给的三步，加一步隔离安装）：
@@ -347,6 +352,13 @@ def consume_verify(receipt_path: Path, *, python: str | None = None,
     steps.append({"step": "version", "ok": proc.returncode == 0 and ver in out,
                   "detail": out[:200]})
 
+    sig_note = ""
+    if data.get("signature") and trust:
+        from . import identity
+        sig_ok, sig_reason = identity.verify(data, trust=trust,
+                                             at=(data.get("signature") or {}).get("signed_at"))
+        steps.append({"step": "signature", "ok": sig_ok, "detail": sig_reason})
+        sig_note = sig_reason
     ok = all(s["ok"] for s in steps)
     entry = {"phase": "consume", "verifier": "self", "target": f"{pkg}=={ver}",
              "cmd": "pip download + --require-hashes + -m --version",

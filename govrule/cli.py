@@ -1258,6 +1258,7 @@ def main(argv: list[str] | None = None) -> int:
     _rcv.add_argument("--workdir", type=Path, default=None)
     _rcv.add_argument("--module", default="")
     _rcv.add_argument("--index-url", default="https://pypi.org/simple")
+    _rcv.add_argument("--trust", type=Path, default=None)
 
     idp = sub.add_parser("identity", allow_abbrev=False,
                          help="本地执行身份：init / show / verify（Ed25519）")
@@ -1664,6 +1665,8 @@ def main(argv: list[str] | None = None) -> int:
                     argv += ["--module", args.module]
                 if args.index_url:
                     argv += ["--index-url", args.index_url]
+                if getattr(args, "trust", None):
+                    argv += ["--trust", str(args.trust)]
             else:
                 argv += ["--receipt", str(args.receipt)]
                 for d in args.artifacts_dir:

@@ -1,5 +1,25 @@
 # CHANGELOG
 
+## 1.8.0 —— 2026-11-28
+
+### 吊销语义与时间解析（REC-061 指出的两个硬 bug）
+1. **字符串比较时间**：`2026-11-28T22:00:00+08:00` 与 `2026-11-28T14:00:00Z` 是同一时刻，
+   字符串比较会判错。现在一律 `fromisoformat` → UTC 比较；只有日期时按 UTC 解释，
+   不用本机时区。
+2. **只写 `status: revoked` 仍会通过**：现在读 `revocation.reason`：
+   - `keyCompromise` → **回溯**：无第三方时间证明（`time_assurance=tsa/transparency_log`）一律拒绝；
+   - `superseded` / `cessationOfOperation` → **前向**：`at < revoked_at` 仍有效。
+
+### 时间保证必须显式
+`signature.time_assurance = "self_reported"`：没有 TSA/透明日志时，签名时间只能防「事后改记录」，
+不能防「签名者一开始就写错」。这一点写进字段，不再靠注释。
+
+### 回执验签带上时间
+`receipt verify` 现在把 `signature.signed_at` 传给 `identity.verify(... at=)`——
+此前密钥轮换/吊销后旧回执仍会放行。`consume-verify` 增加可选 `--trust` 一并验签。
+
+271 → 274 测试。
+
 ## 1.7.0 —— 2026-11-28
 
 ### `verify --at`：按时间点判密钥有效性
