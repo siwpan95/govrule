@@ -1,7 +1,7 @@
 {
   "generator": "allin-governance",
-  "version": "2.5.0",
-  "generated_at": "2026-11-26 21:13:37 +0800",
+  "version": "2.5.9",
+  "generated_at": "2026-11-29 05:51:42 +0800",
   "note": "快照清单。sha256 对不上 = 该文件被手改或被别的版本覆盖过。升级用 init --force。",
   "gates": [
     "g00-meta",
@@ -21,8 +21,8 @@
   ],
   "files": {
     "scripts/secret-scan-allowlist.txt": "sha256:6b6d70b2ae8b2f66b761bee10e5f89b7672a1a05fca1daf65f74ea2de75736f0",
-    "tools/gate/governance/README.md": "sha256:cfd3adb7bff985be40017eb2c4410bb2f157e681a2f8db98e8aaec2cf6394fd6",
-    "tools/gate/governance/RULES.md": "sha256:c7077114b2044660a3b34c2664e271d05ab937644bbd2ec3189c0033c54420b8",
+    "tools/gate/governance/README.md": "sha256:8d96355fbd30b79a610d4a92601a78946aa818d32ec1a041dc3d4fd899d50aeb",
+    "tools/gate/governance/RULES.md": "sha256:ab33abdfe06fb0d05389fcf33dd477c240b0a0f61413eb276b4ecf1f2f56a861",
     "tools/gate/governance/baseline/g00-meta.txt": "sha256:cea32f53dbf55f505cd62624626d3f9de0655923723bb0e564312ff3ed96ba80",
     "tools/gate/governance/baseline/g01-paths.txt": "sha256:88f0be220f01c1fb169dd5a34f0368875ae3dc5b6718e40186d20e8d4d4bc45c",
     "tools/gate/governance/baseline/g03-credentials.txt": "sha256:7cbe2f947ee153e3b5a505e899604a0bf4e49773eb5f0a78dee43fd050f3b742",
