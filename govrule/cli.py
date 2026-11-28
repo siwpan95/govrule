@@ -1300,6 +1300,14 @@ def main(argv: list[str] | None = None) -> int:
     rl.add_argument("--dir", type=Path, default=Path("evidence/runs"))
     rl.add_argument("--json", action="store_true")
 
+    lg = sub.add_parser("monthly", allow_abbrev=False, help="月账草稿：从 WorkBuddy 日报聚合")
+    _lg = lg.add_subparsers(dest="action", required=True)
+    _lgd = _lg.add_parser("draft")
+    _lgd.add_argument("--month", required=True)
+    _lgd.add_argument("--source", type=Path, default=Path.home() / "WorkBuddy")
+    _lgd.add_argument("--out", type=Path, required=True)
+    _lgd.add_argument("--json", action="store_true")
+
     kb = sub.add_parser("kb", allow_abbrev=False, help="知识库：build / search / list（给 agent 用）")
     kb.add_argument("action", choices=["build", "search", "list"])
     kb.add_argument("--root", default=".")
@@ -1761,6 +1769,13 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"{r['run_id']:<24} {r['order_id']:<22} {r['verdict']:<8} {r['actor']}")
             return 0
 
+        if args.cmd == "monthly":
+            from . import ledger as _ledger
+            argv = ["draft", "--month", args.month, "--source", str(args.source),
+                    "--out", str(args.out)]
+            if args.json:
+                argv.append("--json")
+            return _ledger.main(argv)
         if args.cmd == "kb":
             from . import kb as _kb
             return _kb.main([args.action, "--root", args.root, "--budget", str(args.budget)]

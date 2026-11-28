@@ -4832,3 +4832,29 @@ class TestKbStatusAndRanking(unittest.TestCase):
         out = kb.search(root, "轮换", budget=2000)
         first = out.split("**")[1].split("**")[0] if "**" in out else ""
         assert first == "REC-003", first
+
+
+class TestMonthlyLedger(unittest.TestCase):
+    """月账草稿：按月过滤、同日多会话去重、仓库与提交抽取。"""
+
+    def _fake(self, root: Path):
+        for session, day, text in (
+                ("s1", "2026-11-02", "## 修门禁\n- 在 `G:/repos/allin` 提交 `3755c4c`\n"),
+                ("s2", "2026-11-02", "## 修门禁\n- 在 `G:/repos/allin` 提交 `3755c4c`\n"),
+                ("s3", "2026-10-31", "## 十月\n- 不应出现\n")):
+            d = root / session / ".workbuddy" / "memory"
+            d.mkdir(parents=True)
+            (d / f"{day}.md").write_text(text, encoding="utf-8")
+        return root
+
+    def test_filter_and_dedupe(self):
+        import tempfile
+        from govrule.ledger import scan
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = self._fake(Path(tmp.name))
+        data = scan(root, "2026-11")
+        assert data["day_count"] == 1
+        assert data["entry_count"] == 2 and data["duplicates"] == 1
+        assert data["days"][0]["repos"] == ["allin"]
+        assert data["days"][0]["commits"] == ["3755c4c"]

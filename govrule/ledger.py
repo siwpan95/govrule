@@ -1,0 +1,162 @@
+"""月账草稿：把 WorkBuddy 的每日工作日志聚合成一个月的草稿。
+
+来源形态（2026-11 实测）：`C:/Users/psw/WorkBuddy/<会话目录>/.workbuddy/memory/YYYY-MM-DD.md`，
+192 个会话目录、跨 3 个月，同一日期可能出现在多个会话里（重复记录）。
+
+纪律：
+- **只出草稿**：月账是 allin 的事实源，晋升要人审；本模块不改事实源；
+- **保留来源指针**：每条都带 `会话目录/日期`，便于回读；
+- **去重按内容哈希**：同一天同一段文字出现在多个会话，只留一条并记来源数。
+"""
+
+from __future__ import annotations
+
+import datetime as _dt
+import hashlib
+import json
+import re
+from pathlib import Path
+
+MEMORY_GLOB = "*/.workbuddy/memory/*.md"
+# 同时接受反斜杠与正斜杠：日志里两种写法都出现过
+REPO_PAT = re.compile(r"[A-Za-z]:[\\/]repos[\\/]([A-Za-z0-9_.-]+)")
+COMMIT_PAT = re.compile(r"\b[0-9a-f]{7,40}\b")
+DATE_IN_NAME = re.compile(r"(\d{4}-\d{2}-\d{2})")
+
+
+def _sections(text: str) -> list[dict]:
+    """按 `## ` 切段，保留标题与首个要点。"""
+    out: list[dict] = []
+    cur: dict | None = None
+    for line in text.splitlines():
+        if line.startswith("## "):
+            cur = {"title": line[3:].strip(), "points": []}
+            out.append(cur)
+        elif cur is not None and line.strip().startswith(("- ", "* ")):
+            cur["points"].append(line.strip()[2:].strip())
+    return out
+
+
+def scan(source: Path, month: str) -> dict:
+    files = sorted(Path(source).glob(MEMORY_GLOB))
+    by_date: dict[str, list[dict]] = {}
+    for f in files:
+        m = DATE_IN_NAME.search(f.name)
+        if not m or not m.group(1).startswith(month):
+            continue
+        date = m.group(1)
+        text = f.read_text(encoding="utf-8", errors="replace")
+        digest = hashlib.sha1(text.encode("utf-8")).hexdigest()[:12]
+        by_date.setdefault(date, []).append({
+            "date": date, "digest": digest, "file": str(f),
+            "session": f.parent.parent.parent.name,
+            "sections": _sections(text),
+        })
+
+    days = []
+    for date in sorted(by_date):
+        entries = by_date[date]
+        seen: set[str] = set()
+        merged = []
+        for e in entries:
+            if e["digest"] in seen:
+                continue
+            seen.add(e["digest"])
+            merged.append(e)
+        repos: list[str] = []
+        commits: set[str] = set()
+        for e in merged:
+            blob = "\n".join(p for s in e["sections"] for p in s["points"])
+            repos += REPO_PAT.findall(blob)
+            commits.update(h for h in COMMIT_PAT.findall(blob)
+                           if any(c.isdigit() for c in h) and any(c.isalpha() for c in h))
+        days.append({
+            "date": date,
+            "sources": len(entries),
+            "duplicates": len(entries) - len(merged),
+            "repos": sorted(set(repos)),
+            "commits": sorted(commits),
+            "sections": [{"title": s["title"], "point": (s["points"] or [""])[0]}
+                         for e in merged for s in e["sections"]],
+            "files": [e["file"] for e in merged],
+        })
+
+    repos_count: dict[str, int] = {}
+    for d in days:
+        for r in d["repos"]:
+            repos_count[r] = repos_count.get(r, 0) + 1
+    return {
+        "month": month, "source": str(source),
+        "days": days, "day_count": len(days),
+        "entry_count": sum(d["sources"] for d in days),
+        "duplicates": sum(d["duplicates"] for d in days),
+        "commits": len({c for d in days for c in d["commits"]}),
+        "repos": sorted(repos_count.items(), key=lambda x: -x[1]),
+    }
+
+
+def render(data: dict) -> str:
+    lines = [f"# 月账草稿 · {data['month']}", ""]
+    lines.append(f"> 来源：`{data['source']}`（`*/.workbuddy/memory/*.md`）")
+    lines.append(f"> 覆盖 {data['day_count']} 天、{data['entry_count']} 条日志"
+                 f"（去重 {data['duplicates']} 条）、涉及 {len(data['repos'])} 个仓库、"
+                 f"{data['commits']} 个提交号")
+    lines.append("")
+    if data["repos"]:
+        lines += ["## 涉及仓库", ""]
+        for r, n in data["repos"]:
+            lines.append(f"- `{r}`：{n} 天有记录")
+        lines.append("")
+    lines += ["## 逐日", ""]
+    for d in data["days"]:
+        head = f"### {d['date']}"
+        if d["duplicates"]:
+            head += f"（{d['sources']} 条日志，{d['duplicates']} 条重复）"
+        lines.append(head)
+        for s in d["sections"]:
+            lines.append(f"- **{s['title']}**：{s['point'][:160]}")
+        if d["repos"]:
+            lines.append(f"- 仓库：{', '.join('`'+r+'`' for r in d['repos'])}")
+        if d["commits"]:
+            shown = "、".join(f"`{c}`" for c in d["commits"][:6])
+            more = f" 等 {len(d['commits'])} 个" if len(d["commits"]) > 6 else ""
+            lines.append(f"- 提交：{shown}{more}")
+        lines.append("")
+    lines += ["## 待补（草稿不代替判断）", "",
+              "- [ ] 本月的阻塞与决策（日报里通常只有结果，没有取舍）",
+              "- [ ] 跨日任务的归并（同一任务连续多天出现）",
+              "- [ ] 与上月对比：完成/未完成/延期",
+              ""]
+    return "\n".join(lines)
+
+
+def write(source: Path, month: str, out: Path) -> dict:
+    data = scan(source, month)
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(render(data) + "\n", encoding="utf-8")
+    return data
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+    ap = argparse.ArgumentParser(prog="ledger", description="月账草稿（从 WorkBuddy 日报聚合）")
+    sub = ap.add_subparsers(dest="action", required=True)
+    dr = sub.add_parser("draft")
+    dr.add_argument("--month", required=True)
+    dr.add_argument("--source", type=Path, default=Path.home() / "WorkBuddy")
+    dr.add_argument("--out", type=Path, required=True)
+    dr.add_argument("--json", action="store_true")
+    args = ap.parse_args(argv)
+
+    if args.action == "draft":
+        data = write(args.source, args.month, args.out)
+        if args.json:
+            print(json.dumps({k: v for k, v in data.items() if k != "days"},
+                             ensure_ascii=False, indent=2))
+        else:
+            print(f"ledger -> {args.out}")
+            print(f"  {data['day_count']} 天 / {data['entry_count']} 条 / "
+                  f"去重 {data['duplicates']} / {data['commits']} 个提交")
+        return 0
+    return 2
