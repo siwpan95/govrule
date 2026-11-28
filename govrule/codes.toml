@@ -337,3 +337,9 @@ title = "观测态条目的扫描时点过期——用它做登记会把旧貌�
 kind = "finding"
 severity = "error"
 since = "0.95.0"
+
+[codes.F-AGENT-CONTRACT]
+title = "agent 总控契约缺字段 / 边界漂移（controlled_by 非 agent 或禁止面不明）"
+kind = "finding"
+severity = "error"
+since = "0.96.0"

@@ -1,5 +1,27 @@
 # CHANGELOG
 
+## 0.96.0 —— 2026-11-28
+
+### agent 独立建仓（用户提案 + 调研指正），govrule 桥接半边落地
+四仓分工：`agent` 总控/总入口 → `allin` 各机事实源 → `allin-governance` 能力层 → `govrule` 桥接（审批+交付）。
+
+新增启用态判据 `agent.entrypoint`：各仓 `agent.contract.yml` 必须字段齐全、
+`controlled_by=agent`、禁止面明确；无契约的仓 SKIP（不冒充受控）。
+本仓自己的契约第一次就被自己的判据拦下（forbids 漏写「判据 DSL」）——补上后才绿。
+
+### 调研的直接指正（REC-052）
+1. **控制面独立 ≠ 必须独立建仓**：这是类比过度。成立条件是契约先冻结、依赖方向先修正、
+   身份可验证。本轮先做契约 + CLI + 判据再建仓，顺序对；但**签名身份仍未做**；
+2. 总入口最小形态 = 可版本化 CLI + 身份（`python -m agent entry`，不是单靠约定文件）；
+3. 拆仓反模式：agent 仓若继续持有机器事实或判据，只是把污染搬家——manifest 的 forbids 明确排除；
+4. g16 门禁**留在 allin**，不随 agent 迁走。
+
+### 新仓进入发布区的真实连锁（已逐项修完）
+allin 曾一次红了六处：硬编码 `G:/repos`（g01/g09）、未登记（g17）、仓数 78→79（g20）、
+LICENSE/依赖清单（publish_area_gate / repo_hygiene）、facts.json.projects 投影缺条目。
+全部修完才恢复 20/20——这就是「拉动三仓」的实际成本。
+
+250 测试；conformance 17 例（新增 agent.entrypoint）。
 ## 0.95.0 —— 2026-11-28
 
 ### 三仓职责分工落地：审批半边（用户草案 + 调研验证）

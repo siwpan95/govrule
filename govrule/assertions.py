@@ -26,11 +26,11 @@ from .facts import (Item, Repo, extract_files, extract_md_commands, extract_md_l
 from .mdparse import DEFAULT_KEYS, first_mismatch, parse as parse_md
 from .values import Verdict
 
-SUPPORTED = {"bijection", "paired_shape", "all_resolve", "all_match", "ledger_ownership", "snapshot_coverage", "observed_contract",
+SUPPORTED = {"bijection", "paired_shape", "all_resolve", "all_match", "ledger_ownership", "snapshot_coverage", "observed_contract", "agent_contract",
              "command_ok", "command_fails",
              "python_ok", "imports_resolve",
              "yaml_ok", "expiry_ok", "capture_exists", "capture_count", "self_identity",
-             "ledger_ownership", "snapshot_coverage", "observed_contract",
+             "ledger_ownership", "snapshot_coverage", "observed_contract", "agent_contract",
              "deletion_evidence",
              "yaml_fields", "yaml_expiry", "yaml_expect", "covers", "same_block", "path_exists"}
 EXTRACTOR_ARITY = {"files": 1, "md-links": 1, "md-commands": 0}
@@ -123,6 +123,10 @@ def evaluate(rule: Rule, repo: Repo, scope_files: list[str], allow_exec: bool = 
         return _capture_count(rule, repo, scope_files)
     if a.name == "ledger_ownership":
         return _ledger_ownership(rule, repo, scope_files)
+
+    if a.name == "agent_contract":
+        from .agent_contract import check as _agent_check
+        return _agent_check(rule, repo, scope_files)
 
     if a.name == "observed_contract":
         from .observed_contract import check as _observed_check

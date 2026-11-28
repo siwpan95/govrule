@@ -1,0 +1,13 @@
+id: agent-contract-clean
+rule: agent.entrypoint
+expect_exit: 0
+expect_reason: ok
+files:
+  agent.contract.yml: |
+    schema: agent-entry-contract/v1
+    repo: allin
+    role: 事实源
+    entrypoint: docs/guide.md
+    controlled_by: agent
+    owns: 事实
+    forbids: 会话总控/判据 DSL/运行时事实状态

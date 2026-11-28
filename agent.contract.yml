@@ -1,0 +1,9 @@
+# agent 总控契约：桥接层——判据与交付
+schema: agent-entry-contract/v1
+repo: govrule
+role: 桥接层（判据 DSL/审批/交付）
+entrypoint: python -m govrule run --rules rules --root .
+verification: python -m govrule conformance --suite conformance --rules rules
+controlled_by: agent
+owns: 判据 DSL/影子证据/发行版交付
+forbids: 会话总控/判据 DSL/运行时事实状态

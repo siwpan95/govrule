@@ -1,0 +1,11 @@
+# 桥接判据：agent 总入口契约（govrule 的审批半边）
+# 三仓各自声明 agent.contract.yml；agent 仓读它做选路，govrule 在这里守它不漂移。
+# 没有契约的仓跳过（不受总控），有契约就必须字段齐全、controlled_by=agent、边界明确。
+
+rule agent.entrypoint
+code    F-AGENT-CONTRACT
+scope   repo "agent.contract.yml"
+assert  agent_contract("agent.contract.yml", "agent-entry-contract/v1")
+evidence cite=line.span expected="字段齐全 + controlled_by=agent + 禁止面明确" found=line.text
+severity blocking
+applies platforms=[nt, posix]
