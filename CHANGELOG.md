@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## 1.31.0 —— 2026-11-29
+
+### `monthly draft` 支持多机：`--source host=path`（可重复）
+三台机器各有 WorkBuddy 目录，月账在 allin 按 `<HOST>/月账/` 分机存放。
+
+**合并规则：不跨机去重**——同一天两台机器做的是不同的事，去重只在同一 host 内按章节做。
+`merge()` 输出每天 `hosts[]` 与带 `host` 前缀的章节；渲染时多机才加前缀，单机保持原样。
+
+```bash
+govrule monthly draft --month 2026-11   --source DESKTOP-8RSV60V=C:/Users/psw/WorkBuddy   --source DESKTOP-KQABATS=D:/workbuddy   --ledger <本机月账> --out <草稿>
+```
+
+312 → 313 测试（同日两机并列）。
+
 ## 1.30.1 —— 2026-11-29
 
 ### 月账草稿对齐调研口径（REC-075）

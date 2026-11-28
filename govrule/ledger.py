@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import hashlib
+import os
 import json
 import re
 from pathlib import Path
@@ -38,7 +39,7 @@ def _sections(text: str) -> list[dict]:
     return out
 
 
-def scan(source: Path, month: str) -> dict:
+def scan(source: Path, month: str, host: str = "") -> dict:
     files = [f for f in sorted(Path(source).glob(MEMORY_GLOB))
              if f.name != "MEMORY.md"]
     by_date: dict[str, list[dict]] = {}
@@ -51,6 +52,7 @@ def scan(source: Path, month: str) -> dict:
         digest = hashlib.sha1(text.encode("utf-8")).hexdigest()[:12]
         by_date.setdefault(date, []).append({
             "date": date, "digest": digest, "file": str(f),
+            "host": host or os.environ.get("COMPUTERNAME", "local"),
             "session": f.parent.parent.parent.name,
             "sections": _sections(text),
         })
@@ -74,6 +76,7 @@ def scan(source: Path, month: str) -> dict:
                            if any(c.isdigit() for c in h) and any(c.isalpha() for c in h))
         days.append({
             "date": date,
+            "host": entries[0].get("host", "") if entries else "",
             "sources": len(entries),
             "duplicates": len(entries) - len(merged),
             "repos": sorted(set(repos)),
@@ -119,13 +122,19 @@ def render(data: dict) -> str:
             head += f"（{d['sources']} 条日志，{d['duplicates']} 条重复）"
         lines.append(head)
         for s in d["sections"]:
-            lines.append(f"- **{s['title']}**：{s['point'][:160]}")
+            prefix = f"[{s['host']}] " if s.get("host") and len(d.get("hosts", [])) > 1 else ""
+            lines.append(f"- {prefix}**{s['title']}**：{s['point'][:160]}")
         if d["repos"]:
             lines.append(f"- 仓库：{', '.join('`'+r+'`' for r in d['repos'])}")
         if d["commits"]:
             shown = "、".join(f"`{c}`" for c in d["commits"][:6])
             more = f" 等 {len(d['commits'])} 个" if len(d["commits"]) > 6 else ""
             lines.append(f"- 提交：{shown}{more}")
+        lines.append("")
+    if data.get("sources") and len(data["sources"]) > 1:
+        lines += ["## 来源机器", ""]
+        for h, p in data["sources"].items():
+            lines.append(f"- `{h}`：`{p}`")
         lines.append("")
     if data.get("ledger"):
         lines += ["## 与现有月账的差", "",
@@ -150,9 +159,47 @@ def ledger_dates(ledger: Path) -> set[str]:
     return set(LEDGER_DATE.findall(text))
 
 
+def merge(sources: dict[str, Path], month: str) -> dict:
+    """多机合并：**不跨机去重**——同一天两台机器做的是不同的事。
+
+    去重只在同一 host 内按章节做；不同 host 的同日记录并列。
+    """
+    by_date: dict[str, list[dict]] = {}
+    for host, path in sources.items():
+        one = scan(path, month, host=host)
+        for d in one["days"]:
+            by_date.setdefault(d["date"], []).append(d)
+    days = []
+    for date in sorted(by_date):
+        per_host = by_date[date]
+        days.append({
+            "date": date,
+            "hosts": [d["host"] for d in per_host],
+            "sources": sum(d["sources"] for d in per_host),
+            "duplicates": sum(d["duplicates"] for d in per_host),
+            "repos": sorted({r for d in per_host for r in d["repos"]}),
+            "commits": sorted({c for d in per_host for c in d["commits"]}),
+            "sections": [{"host": d["host"], **sec}
+                         for d in per_host for sec in d["sections"]],
+            "files": [f for d in per_host for f in d["files"]],
+        })
+    repos_count: dict[str, int] = {}
+    for d in days:
+        for r in d["repos"]:
+            repos_count[r] = repos_count.get(r, 0) + 1
+    return {
+        "month": month, "sources": {h: str(p) for h, p in sources.items()},
+        "days": days, "day_count": len(days),
+        "entry_count": sum(d["sources"] for d in days),
+        "duplicates": sum(d["duplicates"] for d in days),
+        "commits": len({c for d in days for c in d["commits"]}),
+        "repos": sorted(repos_count.items(), key=lambda x: -x[1]),
+    }
+
+
 def write(source: Path, month: str, out: Path, ledger: Path | None = None,
           host: str = "") -> dict:
-    data = scan(source, month)
+    data = scan(source, month, host=host)
     if ledger:
         covered = ledger_dates(ledger)
         data["ledger"] = str(ledger)
@@ -171,7 +218,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="action", required=True)
     dr = sub.add_parser("draft")
     dr.add_argument("--month", required=True)
-    dr.add_argument("--source", type=Path, default=Path.home() / "WorkBuddy")
+    dr.add_argument("--source", action="append", default=None,
+                    help="host=path 或 path；可重复（多机合并，不跨机去重）")
     dr.add_argument("--out", type=Path, required=True)
     dr.add_argument("--ledger", type=Path, default=None, help="现有月账，用于对照未入账日期")
     dr.add_argument("--host", default="")
@@ -179,7 +227,26 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     if args.action == "draft":
-        data = write(args.source, args.month, args.out, args.ledger, args.host)
+        raw = args.source or [str(Path.home() / "WorkBuddy")]
+        sources: dict[str, Path] = {}
+        for item in raw:
+            if "=" in item:
+                h, p = item.split("=", 1)
+                sources[h] = Path(p)
+            else:
+                sources[args.host or "local"] = Path(item)
+        if len(sources) > 1:
+            data = merge(sources, args.month)
+            if args.ledger:
+                covered = ledger_dates(args.ledger)
+                data["ledger"] = str(args.ledger)
+                data["covered"] = sorted(d for d in covered if d.startswith(args.month))
+                data["unbooked"] = [d["date"] for d in data["days"] if d["date"] not in covered]
+            Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.out).write_text(render(data) + chr(10), encoding="utf-8")
+        else:
+            data = write(next(iter(sources.values())), args.month, args.out,
+                         args.ledger, next(iter(sources)))
         if args.json:
             print(json.dumps({k: v for k, v in data.items() if k != "days"},
                              ensure_ascii=False, indent=2))

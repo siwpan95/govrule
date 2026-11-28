@@ -1304,7 +1304,8 @@ def main(argv: list[str] | None = None) -> int:
     _lg = lg.add_subparsers(dest="action", required=True)
     _lgd = _lg.add_parser("draft")
     _lgd.add_argument("--month", required=True)
-    _lgd.add_argument("--source", type=Path, default=Path.home() / "WorkBuddy")
+    _lgd.add_argument("--source", action="append", default=None,
+                      help="host=path；可重复")
     _lgd.add_argument("--out", type=Path, required=True)
     _lgd.add_argument("--ledger", type=Path, default=None)
     _lgd.add_argument("--host", default="")
@@ -1773,8 +1774,10 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.cmd == "monthly":
             from . import ledger as _ledger
-            argv = ["draft", "--month", args.month, "--source", str(args.source),
-                    "--out", str(args.out), "--host", args.host]
+            argv = ["draft", "--month", args.month, "--out", str(args.out),
+                    "--host", args.host]
+            for src in (args.source or [str(Path.home() / "WorkBuddy")]):
+                argv += ["--source", src]
             if args.ledger:
                 argv += ["--ledger", str(args.ledger)]
             if args.json:
