@@ -4,4 +4,4 @@
 真实仓上，以及和已有 Python 门禁差多少。差多少比「跑通了」更有价值。
 """
 
-__version__ = "0.102.0"
+from ._version import __version__  # noqa: F401  单一事实源

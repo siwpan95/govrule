@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "govrule"
-version = "0.102.0"
+dynamic = ["version"]
 description = "治理规则 DSL：四值判据 + 证据 + 基线棘轮（离线、零第三方依赖）"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -33,6 +33,9 @@ govrule = "govrule.cli:main"
 
 [tool.setuptools]
 packages = ["govrule"]
+
+[tool.setuptools.dynamic]
+version = {attr = "govrule._version.__version__"}
 
 [tool.setuptools.package-data]
 govrule = ["py.typed", "codes.toml"]
