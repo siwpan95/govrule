@@ -18,6 +18,8 @@ import re
 from pathlib import Path
 
 SCHEMA = "govrule/kb/v1"
+#: 状态覆盖层（人工判断，不派生）：id → {status, superseded_by, review_by}
+STATUS_FILE = "docs/kb-status.json"
 INDEX_ROW = re.compile(r"^\|\s*(REC-[0-9A-Za-z-]+)\s*\|\s*\[([^\]]+)\]\(([^)]+)\)\s*\|\s*([^|]*)\|\s*([^|]*)\|")
 RUNBOOKS = ("docs/轮换演练手册.md", "docs/版本策略.md", "docs/三仓对齐.md", "docs/设计决策.md")
 
@@ -46,8 +48,20 @@ def _kind(path: str, title: str) -> str:
     return "decision"
 
 
+def _status_overlay(root: Path) -> dict:
+    p = Path(root) / STATUS_FILE
+    if not p.is_file():
+        return {}
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:                                   # noqa: BLE001
+        return {}
+
+
 def build(root: Path) -> dict:
     root = Path(root)
+    overlay = _status_overlay(root)
     idx = root / "docs" / "INDEX.md"
     rows: list[dict] = []
     if idx.is_file():
@@ -66,7 +80,10 @@ def build(root: Path) -> dict:
                 "id": rid, "title": real_title, "path": relpath,
                 "date": _strip(date), "summary": _strip(summary),
                 "kind": _kind(relpath, real_title),
-                "status": "active", "superseded_by": "", "tags": [],
+                "status": (overlay.get(rid) or {}).get("status", "active"),
+                "superseded_by": (overlay.get(rid) or {}).get("superseded_by", ""),
+                "review_by": (overlay.get(rid) or {}).get("review_by", ""),
+                "tags": [],
             })
 
     for rel in RUNBOOKS:
@@ -105,9 +122,53 @@ def write(root: Path, out: Path) -> dict:
     return data
 
 
-def _score(rec: dict, terms: list[str]) -> int:
-    hay = (rec["title"] + " " + rec["summary"] + " " + rec["id"] + " " + rec["path"]).lower()
-    return sum(hay.count(t.lower()) for t in terms if t)
+def _grams(text: str) -> list[str]:
+    """英文按整词、中文按 2-gram。混用一套切法会把 keyCompromise 切碎，搜不到。"""
+    import re as _re
+    text = (text or "").lower()
+    out: list[str] = []
+    for chunk in _re.findall(r"[a-z0-9_]+|[一-鿿]+", text):
+        if chunk[0].isascii():
+            out.append(chunk)
+        else:
+            out.extend(chunk[i:i + 2] for i in range(max(1, len(chunk) - 1)))
+    return out
+
+
+def _tokens(rec: dict) -> list[str]:
+    """字段权重：标题 3、摘要 2、id 2、路径 1。"""
+    weighted: list[str] = []
+    for field, weight in (("title", 3), ("summary", 2), ("id", 2), ("path", 1)):
+        weighted.extend(_grams(str(rec.get(field, ""))) * weight)
+    return weighted
+
+
+def _bm25(records: list[dict], terms: list[str]) -> list[tuple[float, dict]]:
+    """BM25（k1=1.2, b=0.75）+ IDF：不用 embedding，个人规模够且可解释。"""
+    import math
+    docs = [(r, _tokens(r)) for r in records]
+    n = len(docs)
+    avgdl = sum(len(t) for _, t in docs) / n if n else 1
+    qterms = [g for t in terms for g in _grams(t)] or [t.lower() for t in terms]
+    df: dict[str, int] = {}
+    for _, toks in docs:
+        tokset = set(toks)
+        for term in set(qterms):
+            if term in tokset:
+                df[term] = df.get(term, 0) + 1
+    scored = []
+    for rec, toks in docs:
+        score = 0.0
+        tokset = set(toks)
+        for t in qterms:
+            tf = sum(1 for x in toks if x == t)
+            if not tf:
+                continue
+            idf = math.log(1 + (n - df.get(term, 0) + 0.5) / (df.get(term, 0) + 0.5))
+            score += idf * (tf * 2.2) / (tf + 1.2 * (1 - 0.75 + 0.75 * len(toks) / avgdl))
+        if score:
+            scored.append((score, rec))
+    return scored
 
 
 def search(root: Path, query: str, *, budget: int = 4000,
@@ -117,14 +178,12 @@ def search(root: Path, query: str, *, budget: int = 4000,
         write(root, src)
     data = json.loads(src.read_text(encoding="utf-8"))
     terms = [t for t in re.split(r"[\s,，]+", query) if t]
-    hits = []
-    for r in data["records"]:
-        if not include_deprecated and r.get("status") not in ("active", ""):
-            continue
-        s = _score(r, terms)
-        if s:
-            hits.append((s, r))
-    hits.sort(key=lambda x: (-x[0], x[1]["date"]))
+    pool = [r for r in data["records"]
+            if include_deprecated or r.get("status") in ("active", "")]
+    hits = _bm25(pool, terms)
+    # 同分时新结论优先：先按日期降序，再稳定按分数排序
+    hits.sort(key=lambda x: x[1].get("date", ""), reverse=True)
+    hits.sort(key=lambda x: -x[0])
     lines = [f"# KB hits: {query}（{len(hits)} 条，budget {budget}）"]
     used = len(lines[0])
     for score, r in hits:

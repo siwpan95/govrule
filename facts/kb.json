@@ -1,7 +1,7 @@
 {
   "schema": "govrule/kb/v1",
-  "generated_at": "2026-11-28T16:24:29+00:00",
-  "count": 71,
+  "generated_at": "2026-11-28T16:30:32+00:00",
+  "count": 76,
   "records": [
     {
       "id": "REC-001",
@@ -12,6 +12,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -23,6 +24,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -34,6 +36,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -45,6 +48,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -56,6 +60,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -67,6 +72,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -78,6 +84,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -89,6 +96,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -100,6 +108,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -111,6 +120,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -122,6 +132,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -133,6 +144,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -144,6 +156,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -155,6 +168,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -166,6 +180,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -177,6 +192,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -188,6 +204,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -199,6 +216,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -210,6 +228,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -221,6 +240,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -232,6 +252,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -243,6 +264,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -254,6 +276,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -265,6 +288,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -276,6 +300,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -287,6 +312,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -298,6 +324,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -309,6 +336,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -320,6 +348,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -331,6 +360,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -342,6 +372,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -353,6 +384,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -364,6 +396,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -375,6 +408,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -386,6 +420,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -397,6 +432,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -408,6 +444,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -419,6 +456,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -430,6 +468,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -441,6 +480,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -452,6 +492,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -463,6 +504,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -474,6 +516,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -485,6 +528,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -496,6 +540,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -507,6 +552,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -518,6 +564,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -529,6 +576,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -540,6 +588,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -551,6 +600,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -562,6 +612,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -573,6 +624,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -584,6 +636,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -595,6 +648,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -606,6 +660,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -617,6 +672,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -628,6 +684,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -639,6 +696,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -650,6 +708,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -661,6 +720,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -672,6 +732,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -683,6 +744,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -694,6 +756,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -705,6 +768,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -716,6 +780,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -727,6 +792,7 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {
@@ -738,6 +804,67 @@
       "kind": "research",
       "status": "active",
       "superseded_by": "",
+      "review_by": "",
+      "tags": []
+    },
+    {
+      "id": "REC-068",
+      "title": "RFC 3161 时间戳调研：自报时间怎么升级成「第三方见过这串字节」",
+      "path": "docs/记录/2026-11-28-RFC3161时间戳调研.md",
+      "date": "2026-11-28",
+      "summary": "RFC3161 时间戳：ts -verify 默认按 now 判证书；-attime genTime 才可归档；DigiCert root 需 -partial_chain",
+      "kind": "research",
+      "status": "active",
+      "superseded_by": "",
+      "review_by": "",
+      "tags": []
+    },
+    {
+      "id": "REC-069",
+      "title": "信任根分发与总入口编排：四组一手核对",
+      "path": "docs/记录/2026-11-28-信任根分发与入口编排调研.md",
+      "date": "2026-11-28",
+      "summary": "信任根四家都不让被验证方自带；入口只调 CLI 不读数据文件；agent status 要 join 不要计数",
+      "kind": "research",
+      "status": "active",
+      "superseded_by": "",
+      "review_by": "",
+      "tags": []
+    },
+    {
+      "id": "REC-070",
+      "title": "定期复验与密钥时间窗：签名「当时有效」、吊销回溯与例行检查（调研笔记）",
+      "path": "docs/记录/2026-11-28-定期复验与密钥时间窗调研.md",
+      "date": "2026-11-28",
+      "summary": "TUF 是新鲜度不是时间戳；吊销分 keyCompromise 回溯与 superseded 前向；每周 audit + 14 天停摆告警",
+      "kind": "research",
+      "status": "active",
+      "superseded_by": "",
+      "review_by": "",
+      "tags": []
+    },
+    {
+      "id": "REC-071",
+      "title": "本地 Ed25519 密钥双签轮换：签什么、谁签、旧钥留到什么时候（调研笔记）",
+      "path": "docs/记录/2026-11-28-密钥双签轮换调研.md",
+      "date": "2026-11-28",
+      "summary": "双签签的是 canonical body；记录必须内嵌两把公钥；删旧私钥不影响历史验证",
+      "kind": "research",
+      "status": "active",
+      "superseded_by": "",
+      "review_by": "",
+      "tags": []
+    },
+    {
+      "id": "REC-072",
+      "title": "面向 agent 的知识库：知识形态、ADR 可检索化、检索方式与反模式",
+      "path": "docs/记录/2026-11-29-面向agent的知识库调研.md",
+      "date": "2026-11-29",
+      "summary": "KB 三层：JSON 检索/markdown 阅读/原文 canonical；BM25+IDF 够用；status+supersedes+review_by 判当前有效",
+      "kind": "research",
+      "status": "active",
+      "superseded_by": "",
+      "review_by": "",
       "tags": []
     },
     {

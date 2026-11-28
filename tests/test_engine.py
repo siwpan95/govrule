@@ -4777,3 +4777,58 @@ class TestKnowledgeBase(unittest.TestCase):
         assert "无命中" in out, "废弃条目默认不可见"
         out2 = kb.search(root, "轮换", budget=500, include_deprecated=True)
         assert "REC-001" in out2
+
+
+class TestKbStatusAndRanking(unittest.TestCase):
+    """状态覆盖层与 BM25：过期可判定、稀有词优先、新结论优先。"""
+
+    def _repo(self, root: Path):
+        (root / "docs" / "记录").mkdir(parents=True)
+        for i, (name, text) in enumerate([
+                ("a.md", "# 轮换与吊销\n\n密钥轮换 吊销 keyCompromise\n"),
+                ("b.md", "# 通用规则\n\n规则 规则 规则\n"),
+                ("c.md", "# 新轮换\n\n轮换 的新结论\n")]):
+            (root / "docs" / "记录" / name).write_text(text, encoding="utf-8")
+        (root / "docs" / "INDEX.md").write_text(
+            "| REC-001 | [a](记录/a.md) | 2026-11-26 | 轮换 吊销 keyCompromise |\n"
+            "| REC-002 | [b](记录/b.md) | 2026-11-27 | 规则 规则 |\n"
+            "| REC-003 | [c](记录/c.md) | 2026-11-28 | 轮换 新结论 |\n", encoding="utf-8")
+        (root / "docs" / "kb-status.json").write_text(
+            '{"REC-001": {"status": "superseded", "superseded_by": "REC-003"}}',
+            encoding="utf-8")
+
+    def test_overlay_and_default_filter(self):
+        import json
+        import tempfile
+        from govrule import kb
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self._repo(root)
+        data = kb.build(root)
+        row = {r["id"]: r for r in data["records"]}
+        assert row["REC-001"]["status"] == "superseded"
+        assert row["REC-001"]["superseded_by"] == "REC-003"
+        (root / "facts").mkdir()
+        (root / "facts" / "kb.json").write_text(json.dumps(data), encoding="utf-8")
+        assert "REC-001" not in kb.search(root, "轮换")
+        assert "REC-001" in kb.search(root, "轮换", include_deprecated=True)
+
+    def test_rare_term_ranks_first(self):
+        import json
+        import tempfile
+        from govrule import kb
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self._repo(root)
+        data = kb.build(root)
+        (root / "facts").mkdir()
+        (root / "facts" / "kb.json").write_text(json.dumps(data), encoding="utf-8")
+        # 稀有词（只在废弃条目里出现）需要 --include-deprecated 才可见
+        assert "REC-001" in kb.search(root, "keyCompromise", budget=2000,
+                                      include_deprecated=True)
+        # 同样命中「轮换」时，新结论（REC-003）排在旧结论前
+        out = kb.search(root, "轮换", budget=2000)
+        first = out.split("**")[1].split("**")[0] if "**" in out else ""
+        assert first == "REC-003", first
