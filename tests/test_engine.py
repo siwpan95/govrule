@@ -4323,3 +4323,34 @@ class TestTokenPairing(unittest.TestCase):
         spec.loader.exec_module(mod)
         # 无 timestamp 目录时返回 None 而不是随便挑一个
         assert mod.pick_token(Path("nope.json"), "auto") is None
+
+
+class TestRotation(unittest.TestCase):
+    """双签轮换：新钥接管、旧钥保留、历史记录仍可验证。"""
+
+    def test_rotate_keeps_history(self):
+        import base64
+        import json
+        import tempfile
+        from govrule import identity
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        identity.init(root / "id", "tester")
+        old_rec = identity.sign({"run_id": "R1", "outputs": {"verdict": "pass"}}, root / "id")
+        old_fp = old_rec["signature"]["key_fingerprint"]
+
+        res = identity.rotate(root / "id", root / "trust")
+        assert res["old"] == old_fp and res["new"] != old_fp
+
+        # 轮换记录必须两把钥都签过
+        rot = json.loads(Path(res["rotation"]).read_text(encoding="utf-8"))
+        assert set(rot["signatures"]) == {res["old"], res["new"]}
+        # 旧钥私钥归档保留
+        assert (root / "id" / "rotations" / f"{old_fp}.key.pem").is_file()
+        # 旧记录仍能用旧公钥验（信任表里旧条目被标 superseded，但不 revoked）
+        ok, reason = identity.verify(old_rec, trust=root / "trust")
+        assert ok, reason
+        entry = json.loads((root / "trust" / f"{old_fp}.json").read_text(encoding="utf-8"))
+        assert entry["status"] == "superseded" and entry["superseded_by"] == res["new"]

@@ -1278,7 +1278,7 @@ def main(argv: list[str] | None = None) -> int:
 
     idp = sub.add_parser("identity", allow_abbrev=False,
                          help="本地执行身份：init / show / verify（Ed25519）")
-    idp.add_argument("action", choices=["init", "show", "verify", "promote"])
+    idp.add_argument("action", choices=["init", "show", "verify", "promote", "rotate"])
     idp.add_argument("--dir", type=Path, default=None)
     idp.add_argument("--name", default="")
     idp.add_argument("--record", type=Path, default=None)

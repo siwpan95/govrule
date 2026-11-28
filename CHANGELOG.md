@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## 1.15.0 —— 2026-11-28
+
+### 密钥轮换：双签记录，旧钥归档
+`identity rotate --dir <id目录> [--trust <登记表>]`：
+
+- 新钥接管 `ed25519.key`，旧私钥移到 `rotations/<旧指纹>.key.pem`（**不删除**，删了历史永久验不了）；
+- 生成 `rotations/<旧>-><新>.json`，**新旧各签一次**（TUF root rotation 同款要求）；
+- 信任表：旧条目标 `status=superseded` + `superseded_by` + `retired_at`，
+  **不标 revoked**——轮换不是泄露；
+- 若登记表里没有旧公钥，先补写（否则轮换即断历史）。
+
+实测：旧记录在轮换后仍验签通过，旧条目正确标记为 superseded。
+
+286 → 287 测试。
+
 ## 1.14.0 —— 2026-11-28
 
 ### consume-verify 改三态：skipped 不算通过

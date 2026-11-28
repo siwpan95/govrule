@@ -268,10 +268,97 @@ def promote_from_token(record_path: Path, token: Path, cafile: Path,
             "chain_verified": res.get("chain_verified")}
 
 
+def rotate(base: Path | None, trust_dir: Path | None = None,
+           name: str = "") -> dict:
+    """轮换本地密钥：新钥接管，旧钥保留，生成**双签**轮换记录。
+
+    纪律：
+    - 旧私钥不删除，移到 rotations/ 下（删了历史记录就永久验不了）；
+    - 轮换记录由新旧两把钥各签一次（TUF root rotation 的同款要求）；
+    - 信任表里旧条目写 superseded_by，不写 revoked（轮换不是泄露）。
+    """
+    d = _dir(base)
+    key_path = d / "ed25519.key"
+    if not key_path.is_file():
+        raise FileNotFoundError(f"{key_path} 不存在，先 init")
+    old_priv = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
+    old_pub_raw = old_priv.public_key().public_bytes(serialization.Encoding.Raw,
+                                                     serialization.PublicFormat.Raw)
+    old_fp = fingerprint(old_pub_raw)
+
+    new_priv = Ed25519PrivateKey.generate()
+    new_pub_raw = new_priv.public_key().public_bytes(serialization.Encoding.Raw,
+                                                     serialization.PublicFormat.Raw)
+    new_fp = fingerprint(new_pub_raw)
+
+    rot_dir = d / "rotations"
+    rot_dir.mkdir(exist_ok=True)
+    archived = rot_dir / f"{old_fp}.key.pem"
+    archived.write_bytes(key_path.read_bytes())
+
+    rec = {
+        "schema": "govrule/identity-rotation/v1",
+        "old_fingerprint": old_fp,
+        "new_fingerprint": new_fp,
+        "name": name or (json.loads((d / "public.json").read_text(encoding="utf-8")).get("name", "")
+                         if (d / "public.json").is_file() else ""),
+        "effective_at": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
+    }
+    payload = json.dumps(rec, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    rec["signatures"] = {
+        old_fp: base64.b64encode(old_priv.sign(payload)).decode(),
+        new_fp: base64.b64encode(new_priv.sign(payload)).decode(),
+    }
+    rot_path = rot_dir / f"{old_fp}-to-{new_fp}.json"
+    rot_path.write_text(json.dumps(rec, ensure_ascii=False, indent=2) + chr(10), encoding="utf-8")
+
+    # 新钥接管；旧钥已归档
+    pem = new_priv.private_bytes(serialization.Encoding.PEM,
+                                 serialization.PrivateFormat.PKCS8,
+                                 serialization.NoEncryption())
+    key_path.write_bytes(pem)
+    if os.name != "nt":
+        key_path.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    pub_doc = {"schema": SCHEMA, "alg": "ed25519", "name": rec["name"],
+               "public_key": base64.b64encode(new_pub_raw).decode(),
+               "fingerprint": new_fp}
+    (d / "public.json").write_text(json.dumps(pub_doc, ensure_ascii=False, indent=2) + chr(10),
+                                   encoding="utf-8")
+
+    updated = []
+    if trust_dir:
+        tdir = Path(trust_dir)
+        tdir.mkdir(parents=True, exist_ok=True)
+        # 信任表里必须先有旧公钥，否则轮换后历史记录永久验不了
+        old_entry = tdir / f"{old_fp}.json"
+        if not old_entry.is_file():
+            old_entry.write_text(json.dumps({
+                "schema": SCHEMA, "alg": "ed25519", "name": rec["name"],
+                "public_key": base64.b64encode(old_pub_raw).decode(),
+                "fingerprint": old_fp,
+            }, ensure_ascii=False, indent=2) + chr(10), encoding="utf-8")
+            updated.append(str(old_entry))
+        if old_entry.is_file():
+            entry = json.loads(old_entry.read_text(encoding="utf-8"))
+            entry["status"] = "superseded"
+            entry["superseded_by"] = new_fp
+            entry["retired_at"] = rec["effective_at"]
+            old_entry.write_text(json.dumps(entry, ensure_ascii=False, indent=2) + chr(10),
+                                 encoding="utf-8")
+            updated.append(str(old_entry))
+        new_entry = tdir / f"{new_fp}.json"
+        new_entry.write_text(json.dumps(pub_doc, ensure_ascii=False, indent=2) + chr(10),
+                             encoding="utf-8")
+        updated.append(str(new_entry))
+
+    return {"old": old_fp, "new": new_fp, "rotation": str(rot_path),
+            "trust_updated": updated}
+
+
 def main(argv: list[str] | None = None) -> int:
     import argparse
     ap = argparse.ArgumentParser(prog="identity", description="本地执行身份（Ed25519）")
-    ap.add_argument("action", choices=["init", "show", "verify", "promote"])
+    ap.add_argument("action", choices=["init", "show", "verify", "promote", "rotate"])
     ap.add_argument("--dir", type=Path, default=None)
     ap.add_argument("--name", default="")
     ap.add_argument("--record", type=Path, default=None, help="verify 的 run record 文件")
@@ -296,6 +383,11 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         print(p.read_text(encoding="utf-8"))
         return 0
+    if args.action == "rotate":
+        res = rotate(args.dir, args.trust, args.name)
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
+
     if args.action == "promote":
         if not (args.record and args.token and args.cafile and args.dir):
             print("promote 需要 --record --token --cafile --dir", file=sys.stderr)
