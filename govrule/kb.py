@@ -59,7 +59,30 @@ def _status_overlay(root: Path) -> dict:
         return {}
 
 
-def build(root: Path) -> dict:
+def _walk_docs(root: Path, limit: int = 2000) -> list[dict]:
+    """没有 INDEX 的仓：直接走 docs/**/*.md + 顶层 *.md，标题取 H1。"""
+    rows: list[dict] = []
+    cands = sorted((root / "docs").rglob("*.md")) if (root / "docs").is_dir() else []
+    cands += sorted(root.glob("*.md"))
+    for p in cands[:limit]:
+        rel = str(p.relative_to(root)).replace("\\", "/")
+        title = _h1(p) or p.stem
+        text = p.read_text(encoding="utf-8", errors="replace")
+        para = ""
+        for line in text.splitlines()[1:]:
+            if line.strip() and not line.startswith("#"):
+                para = _strip(line)
+                break
+        rows.append({
+            "id": f"{root.name}:{p.stem}", "title": title, "path": rel,
+            "date": _dt.date.fromtimestamp(p.stat().st_mtime).isoformat(),
+            "summary": para[:300], "kind": _kind(rel, title),
+            "status": "active", "superseded_by": "", "review_by": "", "tags": [],
+        })
+    return rows
+
+
+def build(root: Path, walk: bool = False) -> dict:
     root = Path(root)
     overlay = _status_overlay(root)
     idx = root / "docs" / "INDEX.md"
@@ -102,6 +125,9 @@ def build(root: Path) -> dict:
             "kind": _kind(rel, title), "status": "active",
             "superseded_by": "", "tags": [],
         })
+
+    if walk or not rows:
+        rows = _walk_docs(root)
 
     return {
         "schema": SCHEMA,
@@ -172,8 +198,8 @@ def _bm25(records: list[dict], terms: list[str]) -> list[tuple[float, dict]]:
 
 
 def search(root: Path, query: str, *, budget: int = 4000,
-           include_deprecated: bool = False) -> str:
-    src = Path(root) / "facts" / "kb.json"
+           include_deprecated: bool = False, index: Path | None = None) -> str:
+    src = Path(index) if index else Path(root) / "facts" / "kb.json"
     if not src.is_file():
         write(root, src)
     data = json.loads(src.read_text(encoding="utf-8"))
@@ -207,17 +233,23 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--query", default="")
     ap.add_argument("--budget", type=int, default=4000)
     ap.add_argument("--include-deprecated", action="store_true")
+    ap.add_argument("--walk", action="store_true", help="不走 INDEX，直接遍历 docs")
+    ap.add_argument("--index", type=Path, default=None, help="从指定索引检索（跨仓聚合）")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     root = Path(args.root).resolve()
 
     if args.action == "build":
-        data = write(root, root / "facts" / "kb.json")
-        print(f"kb -> {root / 'facts' / 'kb.json'}（{data['count']} 条）")
+        data = build(root, walk=args.walk)
+        out = Path(args.index) if args.index else root / "facts" / "kb.json"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(data, ensure_ascii=False, indent=2) + chr(10),
+                       encoding="utf-8")
+        print(f"kb -> {out}（{data['count']} 条）")
         return 0
     if args.action == "search":
         print(search(root, args.query, budget=args.budget,
-                     include_deprecated=args.include_deprecated))
+                     include_deprecated=args.include_deprecated, index=args.index))
         return 0
     src = root / "facts" / "kb.json"
     if not src.is_file():

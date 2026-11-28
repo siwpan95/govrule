@@ -1306,6 +1306,8 @@ def main(argv: list[str] | None = None) -> int:
     kb.add_argument("--query", default="")
     kb.add_argument("--budget", type=int, default=4000)
     kb.add_argument("--include-deprecated", action="store_true")
+    kb.add_argument("--walk", action="store_true")
+    kb.add_argument("--index", type=Path, default=None)
     kb.add_argument("--json", action="store_true")
 
     fl = sub.add_parser("flow", allow_abbrev=False,
@@ -1762,7 +1764,9 @@ def main(argv: list[str] | None = None) -> int:
             from . import kb as _kb
             return _kb.main([args.action, "--root", args.root, "--budget", str(args.budget)]
                             + (["--query", args.query] if args.query else [])
-                            + (["--include-deprecated"] if args.include_deprecated else []))
+                            + (["--include-deprecated"] if args.include_deprecated else [])
+                            + (["--walk"] if getattr(args, "walk", False) else [])
+                            + (["--index", str(args.index)] if getattr(args, "index", None) else []))
         if args.cmd == "flow":
             from . import flow as _flow
             return _flow.main([args.action, "--runs-dir", str(args.runs_dir),
