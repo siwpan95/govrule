@@ -1278,7 +1278,8 @@ def main(argv: list[str] | None = None) -> int:
 
     idp = sub.add_parser("identity", allow_abbrev=False,
                          help="本地执行身份：init / show / verify（Ed25519）")
-    idp.add_argument("action", choices=["init", "show", "verify", "promote", "rotate"])
+    idp.add_argument("action",
+                     choices=["init", "show", "verify", "promote", "rotate", "audit-legacy"])
     idp.add_argument("--dir", type=Path, default=None)
     idp.add_argument("--name", default="")
     idp.add_argument("--init-purpose", default="record-signing")
@@ -1292,6 +1293,7 @@ def main(argv: list[str] | None = None) -> int:
     idp.add_argument("--check-chain", action="store_true")
     idp.add_argument("--expect-purpose", default=None, choices=None)
     idp.add_argument("--purpose", default="record-signing")
+    idp.add_argument("--records-dir", action="append", default=[], type=Path)
 
     rl = sub.add_parser("run-list", allow_abbrev=False, help="执行记录列表（--json 供入口层消费）")
     rl.add_argument("--dir", type=Path, default=Path("evidence/runs"))
@@ -1733,7 +1735,8 @@ def main(argv: list[str] | None = None) -> int:
                                    *(["--trust", str(args.trust)] if args.trust else []),
                                    *(["--at", args.at] if getattr(args, "at", None) else []),
                                    *(["--check-chain"] if getattr(args, "check_chain", False) else []),
-                                   *(["--purpose", args.purpose] if getattr(args, "purpose", None) else [])])
+                                   *(["--purpose", args.purpose] if getattr(args, "purpose", None) else []),
+                                   *sum([["--records-dir", str(x)] for x in (getattr(args, "records_dir", None) or [])], [])])
 
         if args.cmd == "run-list":
             from . import runs as _runs

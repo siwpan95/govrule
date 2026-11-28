@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## 1.24.0 —— 2026-11-29
+
+### legacy 钥盘点：还剩几把、被用几次、几天到期
+`identity audit-legacy --trust <登记表>`：
+
+- 列出所有**无 `purpose`** 的条目，统计被多少 run/receipt 用过（按 `signature.key_fingerprint`）；
+- 读 `purpose_grace_until` 算剩余天数；已过期 → 退出码 1；
+- 输出 `legacy / overdue / in_use` 三个汇总数。
+
+实测本仓：1 把 legacy 钥（`847a…`），被 6 条记录用过，`grace_until=2027-03-31`，剩 122 天。
+
+为什么要它：调研说「弃用指标长期为 0 才敢删」，但 **0 必须是观测到的 0**——
+没查过的 0 什么都证明不了。
+
+302 → 304 测试。
+
 ## 1.23.0 —— 2026-11-28
 
 ### 写侧用途校验：不能只靠读侧

@@ -607,13 +607,60 @@ def rotate(base: Path | None, trust_dir: Path | None = None,
             "old_key_destroyed": archived is None}
 
 
+def audit_legacy(trust_dir: Path, records_dirs: list[Path],
+                 today: str | None = None) -> dict:
+    """legacy 钥盘点：还剩几把、被多少记录用过、几天到期。
+
+    「弃用指标长期为 0 才敢删」——但 0 必须是**观测到的 0**，不是没查过的 0。
+    """
+    d = Path(trust_dir)
+    today_d = _dt.date.fromisoformat(today) if today else _dt.date.today()
+    keys = []
+    for p in sorted(d.glob("*.json")):
+        try:
+            entry = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:                               # noqa: BLE001
+            continue
+        if entry.get("purpose"):
+            continue
+        fp = entry.get("fingerprint") or p.stem
+        used = 0
+        for rd in records_dirs:
+            if not Path(rd).is_dir():
+                continue
+            for rec in Path(rd).glob("*.json"):
+                try:
+                    data = json.loads(rec.read_text(encoding="utf-8"))
+                except Exception:                       # noqa: BLE001
+                    continue
+                actor = data.get("actor")
+                actor_fp = actor.get("key_fingerprint") if isinstance(actor, dict) else ""
+                if ((data.get("signature") or {}).get("key_fingerprint") == fp
+                        or actor_fp == fp):
+                    used += 1
+        grace = entry.get("purpose_grace_until") or ""
+        days = None
+        if grace:
+            try:
+                days = (_dt.date.fromisoformat(grace) - today_d).days
+            except Exception:                           # noqa: BLE001
+                days = None
+        keys.append({"fingerprint": fp, "file": p.name, "records": used,
+                     "grace_until": grace, "days_left": days,
+                     "overdue": days is not None and days < 0})
+    return {"keys": keys, "legacy": len(keys),
+            "overdue": sum(1 for k in keys if k["overdue"]),
+            "in_use": sum(1 for k in keys if k["records"])}
+
+
 def main(argv: list[str] | None = None) -> int:
     import argparse
     ap = argparse.ArgumentParser(prog="identity", description="本地执行身份（Ed25519）")
-    ap.add_argument("action", choices=["init", "show", "verify", "promote", "rotate"])
+    ap.add_argument("action", choices=["init", "show", "verify", "promote", "rotate", "audit-legacy"])
     ap.add_argument("--dir", type=Path, default=None)
     ap.add_argument("--name", default="")
     ap.add_argument("--init-purpose", default="record-signing")
+    ap.add_argument("--records-dir", action="append", default=[], type=Path)
     ap.add_argument("--record", type=Path, default=None, help="verify 的 run record 文件")
     ap.add_argument("--trust", type=Path, default=None,
                     help="验证者持有的公钥登记表（不传则用签名者目录，仅限自测）")
@@ -647,6 +694,12 @@ def main(argv: list[str] | None = None) -> int:
         res = rotate(args.dir, args.trust, args.name, purpose=args.purpose)
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0
+
+    if args.action == "audit-legacy":
+        dirs = args.records_dir or [Path("evidence/runs"), Path("evidence/receipts")]
+        res = audit_legacy(Path(args.trust) if args.trust else _dir(args.dir), dirs)
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 1 if res["overdue"] else 0
 
     if args.action == "promote":
         if not (args.record and args.token and args.cafile and args.dir):

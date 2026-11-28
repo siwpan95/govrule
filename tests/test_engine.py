@@ -4658,3 +4658,41 @@ class TestWriteSidePurpose(unittest.TestCase):
             assert "E_PURPOSE_MISMATCH" in str(exc)
             return
         raise AssertionError("record 钥签回执必须拒绝")
+
+
+class TestLegacyAudit(unittest.TestCase):
+    """legacy 盘点：数量、被用次数、剩余天数、到期判失败。"""
+
+    def _mk(self, root: Path, grace: str):
+        import json
+        trust = root / "trust"
+        trust.mkdir()
+        (trust / "aaaa.json").write_text(json.dumps({
+            "fingerprint": "aaaa", "public_key": "x",
+            "purpose_grace_until": grace}), encoding="utf-8")
+        runs = root / "runs"
+        runs.mkdir()
+        (runs / "r1.json").write_text(json.dumps({
+            "run_id": "R1", "signature": {"key_fingerprint": "aaaa"}}), encoding="utf-8")
+        return trust, [runs]
+
+    def test_counts_and_days(self):
+        import tempfile
+        from govrule.identity import audit_legacy
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        trust, dirs = self._mk(root, "2099-01-01")
+        res = audit_legacy(trust, dirs, today="2026-11-29")
+        assert res["legacy"] == 1 and res["keys"][0]["records"] == 1
+        assert res["keys"][0]["days_left"] > 0 and not res["keys"][0]["overdue"]
+
+    def test_overdue_flagged(self):
+        import tempfile
+        from govrule.identity import audit_legacy
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        trust, dirs = self._mk(root, "2020-01-01")
+        res = audit_legacy(trust, dirs, today="2026-11-29")
+        assert res["overdue"] == 1
