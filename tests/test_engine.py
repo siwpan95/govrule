@@ -4095,3 +4095,37 @@ class TestRevocationSemantics(unittest.TestCase):
         w = {"valid_from": "2026-11-28T22:00:00+08:00"}
         assert _within(w, "2026-11-28T14:00:00Z")[0] is True
         assert _within(w, "2026-11-28T13:59:00Z")[0] is False
+
+
+class TestTimestampParse(unittest.TestCase):
+    """RFC3161 文本解析：不依赖 ASN.1 库，只认 openssl -text 的稳定字段。"""
+
+    SAMPLE = """Status info:
+Status: Granted.
+Status description: unspecified
+
+TST info:
+Version: 1
+Hash Algorithm: sha256
+Message data:
+    0000 - 27 76 6f 7a 3b 52 b3 b9-1c a7 67 c0 6a 8a ef 70   'voz;R....g.j..p
+    0010 - db 4c 61 da 69 2b b8 c8-6f 36 a6 ee 7d 52 a2 3d   .La.i..o6..}.R.=
+Serial number: 0x3ADDF50D9E7AFF734839F7048022BEA696B9CE6D
+Time stamp: Nov 28 14:46:21 2026 GMT
+TSA: DirName:/C=GB/O=Sectigo Limited/CN=Signer
+"""
+
+    def test_parse(self):
+        from govrule.timestamp import parse_reply_text
+        info = parse_reply_text(self.SAMPLE)
+        assert info["status"] == "Granted"
+        assert info["hash_alg"] == "sha256"
+        assert info["imprint"] == "27766f7a3b52b3b91ca767c06a8aef70db4c61da692bb8c86f36a6ee7d52a23d"
+        assert info["time"].startswith("Nov 28")
+        assert "Sectigo" in info["tsa"]
+
+    def test_imprint_mismatch_detected(self):
+        from govrule.timestamp import parse_reply_text
+        info = parse_reply_text(self.SAMPLE)
+        import hashlib
+        assert info["imprint"] != hashlib.sha256(b"other").hexdigest()

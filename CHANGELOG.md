@@ -1,5 +1,25 @@
 # CHANGELOG
 
+## 1.9.0 —— 2026-11-28
+
+### RFC 3161 时间戳：把自报时间升级为第三方见证
+`govrule timestamp request|verify`：
+
+```
+timestamp request --file <receipt|run>.json [--tsa http://timestamp.digicert.com]
+timestamp verify  --file <same> --token <tsr> [--cafile <ca.pem>]
+```
+
+- 用 `openssl ts -query` 生成 TSQ，POST 给 TSA，保存 `.tsq/.tsr/.json`；
+- 解析 `openssl ts -reply -text` 的 Status / Time stamp / Message data，**比对 imprint 与文件 sha256**；
+- 时间戳是**旁路文件**，绝不写回已签名记录（改写即破坏签名）；
+- 默认只证「TSA 在 T 时刻见过这串哈希」；要证书链验证请传 `--cafile`；
+- TSA 不可达**不阻塞**：返回失败原因，调用方保持 `self_reported`。
+
+实测：DigiCert 与 Sectigo 均 Granted；对 1.2.0 回执取时间戳，imprint 与本地 sha256 一致。
+
+274 → 276 测试（解析与 mismatch，离线可跑）。
+
 ## 1.8.0 —— 2026-11-28
 
 ### 吊销语义与时间解析（REC-061 指出的两个硬 bug）

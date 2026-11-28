@@ -1224,6 +1224,18 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--rev", default="HEAD", help="g08 删除留证：判哪个提交（缺省 HEAD）")
     run.add_argument("--range", default=None, help="g08 删除留证：判提交范围 A..B（覆盖 --rev）")
 
+    ts = sub.add_parser("timestamp", allow_abbrev=False,
+                        help="RFC3161 时间戳：request / verify（旁路文件，不改签名记录）")
+    _tsub = ts.add_subparsers(dest="action", required=True)
+    _tq = _tsub.add_parser("request")
+    _tq.add_argument("--file", type=Path, required=True)
+    _tq.add_argument("--tsa", default="http://timestamp.digicert.com")
+    _tq.add_argument("--out-dir", type=Path, default=None)
+    _tv = _tsub.add_parser("verify")
+    _tv.add_argument("--file", type=Path, required=True)
+    _tv.add_argument("--token", type=Path, required=True)
+    _tv.add_argument("--cafile", type=Path, default=None)
+
     rs = sub.add_parser("receipt", allow_abbrev=False,
                         help="交付回执：record / list / verify（制品摘要 + 验证输出）")
     _rsub = rs.add_subparsers(dest="action", required=True)
@@ -1626,6 +1638,19 @@ def main(argv: list[str] | None = None) -> int:
                   + (" retry-pass" if rec.passed_after_retry else ""))
             print(f"ledger: {args.ledger}")
             return EXIT_OK
+
+        if args.cmd == "timestamp":
+            from . import timestamp as _timestamp
+            argv = [args.action, "--file", str(args.file)]
+            if args.action == "request":
+                argv += ["--tsa", args.tsa]
+                if args.out_dir:
+                    argv += ["--out-dir", str(args.out_dir)]
+            else:
+                argv += ["--token", str(args.token)]
+                if args.cafile:
+                    argv += ["--cafile", str(args.cafile)]
+            return _timestamp.main(argv)
 
         if args.cmd == "receipt":
             from . import receipt as _receipt
