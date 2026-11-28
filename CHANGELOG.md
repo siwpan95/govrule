@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## 1.31.3 — 2026-11-29
+
+### `controlled_by` 按角色判：agent 自己由用户控制
+
+旧判据要求所有契约 `controlled_by=agent`，于是 **agent 自己的契约被判红**——它写的
+`controlled_by: 用户` 才是事实（总入口不能被自己控制）。
+
+- `repo == agent` ⇒ 期望 `用户`；其余 ⇒ 期望 `agent`；
+- 四仓复判：allin / allin-governance / govrule / agent **全部 pass**（agent 此前 1 条阻断）；
+- 自测 +2 例（self-user 通过 / self-self-control 判红），56 例。
+
+### 顺带记录：`kb` 产物的生成物标记位置
+`_note` 原先排在 JSON 末尾，而 g01 的生成物判据只扫**前 2048 字符**（含 `do not edit` 才豁免）
+⇒ 索引一旦超过 2 KB，标记等于没写。已把 `_note` 提到首位。
+
 ## 1.31.2 — 2026-11-29
 
 ### 契约判据改为「边界自洽」，不再逐字匹配固定短语

@@ -16,6 +16,32 @@ skip_rules:
 cases:
   # 契约判据的三态：边界自洽 / 自相矛盾 / 禁止面为空。
   # 2026-11-29 起不再要求固定短语（各仓禁止面本就不同），只判 owns 与 forbids 是否相交。
+  - id: agent-contract-self-user
+    rule: agent.entrypoint
+    expect: pass
+    files:
+      agent.contract.yml: |
+        schema: agent-entry-contract/v1
+        repo: agent
+        role: 总入口
+        entrypoint: python -m agent status
+        controlled_by: 用户
+        owns: 需求与装配/接线自检
+        forbids: 判据解释/能力实现
+
+  - id: agent-contract-self-must-not-self-control
+    rule: agent.entrypoint
+    expect: F-AGENT-CONTRACT
+    files:
+      agent.contract.yml: |
+        schema: agent-entry-contract/v1
+        repo: agent
+        role: 总入口
+        entrypoint: python -m agent status
+        controlled_by: agent
+        owns: 需求与装配
+        forbids: 判据解释
+
   - id: agent-contract-ok
     rule: agent.entrypoint
     expect: pass

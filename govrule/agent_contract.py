@@ -57,8 +57,13 @@ def check(rule, repo, scope_files):
     bad = []
     if data.get("schema") != schema:
         bad.append(f"schema={data.get('schema')!r} != {schema!r}")
-    if data.get("controlled_by") != "agent":
-        bad.append(f"controlled_by={data.get('controlled_by')!r}（应为 agent）")
+    # 谁控制本仓：被治理仓由 agent 控制；**agent 自己由用户控制**。
+    # 旧写法要求所有契约一律 `controlled_by=agent`，结果把 agent 自己的契约判红——
+    # 它写的 `controlled_by: 用户` 才是事实（总入口不能被自己控制）。
+    repo_id = str(data.get("repo") or "").strip()
+    expected_ctrl = "用户" if repo_id == "agent" else "agent"
+    if data.get("controlled_by") != expected_ctrl:
+        bad.append(f"controlled_by={data.get('controlled_by')!r}（{repo_id} 应为 {expected_ctrl}）")
     owns, forbids_terms = _terms(data.get("owns")), _terms(data.get("forbids"))
     if not owns:
         bad.append("owns 为空：没声明本仓拥有哪些面")
@@ -71,6 +76,6 @@ def check(rule, repo, scope_files):
         return RuleResult(rule.rule_id, Verdict.FAIL, 1, findings=[Diagnostic(
             "F-AGENT-CONTRACT", rel, 1, 1,
             f"缺字段={missing}；边界问题={bad}",
-            expected="字段齐全 + controlled_by=agent + owns/forbids 非空且不重叠",
+            expected="字段齐全 + controlled_by 正确（agent 由用户控制）+ owns/forbids 非空且不重叠",
             found=f"missing={missing}; bad={bad}")])
     return RuleResult(rule.rule_id, Verdict.PASS, 1, note=f"role={data.get('role')}")
