@@ -1165,6 +1165,21 @@ def main(argv: list[str] | None = None) -> int:
     sh.add_argument("--verbose", action="store_true", help="查判据时打印分母构成（有效/void/empty/分歧各多少）")
     sh.add_argument("--by-rule", action="store_true",
                     help="按 rule_id 分批判（每条规则独立 PROMOTE/HOLD，单规则摘要新鲜度生效）")
+    sh.add_argument("--quartet", action="store_true",
+                    help="四元组判据：追加「覆盖达标 + 噪声底已测」两道门槛（opt-in，收紧口径）")
+    sh.add_argument("--need-rules", type=int, default=1,
+                    help="--quartet 下至少多少条规则各达 --require 个正向单元格")
+    sh.add_argument("--negative-control", action="store_true",
+                    help="先跑一次负向对照（同参照两遍）验证比对器无分歧，再跑正式比对")
+    sh.add_argument("--retry", action="store_true",
+                    help="选择性重试：参照 ENV/TIMEOUT 最多重跑 2 次（FAIL/CONFIG 不重试）")
+    sh.add_argument("--max-retries", type=int, default=shadow_mod.MAX_RETRIES)
+    sh.add_argument("--timeout", type=int, default=0,
+                    dest="ref_timeout_s",
+                    help="参照超时秒数（0=沿用旧默认 300；>0 时记录 timeout_s/timeout_basis）")
+    sh.add_argument("--timeout-category", default="medium",
+                    choices=["small", "medium", "large"],
+                    help="超时硬上限档位（small=60s / medium=300s / large=900s）")
     sh.add_argument("--platform", default="nt", choices=["nt", "posix"])
     sh.add_argument("--rule", action="append", default=[], help="只比较这些规则（默认全部）")
     sh.add_argument("--note", default="", help="给这条台账记录加备注（差异类写作 class:<ID>）")
@@ -1320,7 +1335,12 @@ def main(argv: list[str] | None = None) -> int:
                     # 分批语义：只要有规则可掌权就给 OK；全 HOLD 才是阻塞。
                     # 逐条状态已打印， caller 自行决定放哪条（ROADMAP 建议 4）。
                     return EXIT_OK if promoted else EXIT_BLOCKING
-                verdict = shadow_mod.promotion_detail(args.ledger, args.require, digest)
+                if getattr(args, "quartet", False):
+                    verdict = shadow_mod.promotion_quartet(
+                        args.ledger, args.require, digest,
+                        rules_dir=args.rules, need_rules=getattr(args, "need_rules", 1))
+                else:
+                    verdict = shadow_mod.promotion_detail(args.ledger, args.require, digest)
                 print(("PROMOTE " if verdict.ok else "HOLD    ") + verdict.reason)
                 if getattr(args, "verbose", False):
                     print(verdict.render())
@@ -1332,7 +1352,33 @@ def main(argv: list[str] | None = None) -> int:
                             getattr(args, "range", None) or "")
             if args.rule:
                 results = [r for r in results if r.rule_id in args.rule]
-            code, out = shadow_mod.run_reference(args.reference_cmd, args.root)
+            # 超时口径（失败记账 §5 建议 5）：显式 --timeout 时按类别/样本定阈值并落库；
+            # 否则沿用旧默认，保证不传新 flag 时逐条等价。
+            timeout_s = getattr(args, "ref_timeout_s", 0) or 300
+            basis = ""
+            if getattr(args, "ref_timeout_s", 0):
+                # 成功样本从台账现取：只用 status=PASS（成功那次），不用失败样本。
+                past = shadow_mod.load(args.ledger)
+                durations = [r.duration_ms for r in past
+                             if r.status == "PASS" and r.duration_ms > 0]
+                timeout_s, basis = shadow_mod.resolve_timeout(
+                    getattr(args, "timeout_category", "medium"), durations)
+                print(f"shadow: timeout={timeout_s}s（{basis}）")
+            attempt = 1
+            passed_after_retry = False
+            duration_ms = 0
+            if getattr(args, "retry", False):
+                import time as _time
+                t0 = _time.monotonic()
+                code, out, attempt, passed_after_retry, duration_ms = \
+                    shadow_mod.run_reference_with_retry(
+                        args.reference_cmd, args.root, timeout_s=timeout_s,
+                        max_retries=getattr(args, "max_retries", shadow_mod.MAX_RETRIES))
+            else:
+                import time as _time
+                t0 = _time.monotonic()
+                code, out = shadow_mod.run_reference(args.reference_cmd, args.root, timeout_s)
+                duration_ms = int((_time.monotonic() - t0) * 1000)
             truncated = shadow_mod.looks_truncated(out)
             if truncated:
                 # 不静默少算：作废，并把「怎么修」写进 note（加 --list-all）
@@ -1357,12 +1403,32 @@ def main(argv: list[str] | None = None) -> int:
             # 会让 ledger 记的 cand_exit 与用户看到的退出码不一致（实测 PASS+SKIP：0 vs 3）。
             cand_code = aggregate(results)[1] if results else EXIT_INCOMPLETE
             rule_arg = ",".join(args.rule)
-            rec = shadow_mod.compare(results, code, ref, args.root, digest, cand_code,
-                                     rule=rule_arg)
+            # 负向对照（Scientist）：同一份参照跑两遍，第二遍当 candidate。
+            # 若比对器连它都报分歧，说明 (path,line) 归一化自身有 bug。
+            if getattr(args, "negative_control", False):
+                nc_code, nc_out = shadow_mod.run_reference(
+                    args.reference_cmd, args.root, timeout_s)
+                nc_lines = set()
+                for line in nc_out.splitlines():
+                    m = rx.match(line)
+                    if m:
+                        nc_lines.add((m.group(1).replace("\\", "/"), int(m.group(2))))
+                nc_rec = shadow_mod.negative_control_record(
+                    ref, nc_lines, args.root, digest, rule="negative-control")
+                shadow_mod.append(args.ledger, nc_rec)
+                print(f"shadow: negative_control diverged={nc_rec.diverged}"
+                      + ("  ← 比对器自身有分歧，整套证据作废" if nc_rec.diverged else ""))
+            rec = shadow_mod.compare(
+                results, code, ref, args.root, digest, cand_code,
+                rule=rule_arg, reported=reported, parsed=matched_lines,
+                timeout_s=timeout_s if getattr(args, "ref_timeout_s", 0) else 0,
+                timeout_basis=basis, duration_ms=duration_ms)
             # 单规则摘要：用于判断「这条证据是否还对应当前这版规则」
             if args.rule:
                 rec.rule_digest = shadow_mod.rule_digest(args.rules, rule_arg)
                 rec.digest_version = shadow_mod.RULE_DIGEST_VERSION
+            rec.attempt = attempt
+            rec.passed_after_retry = passed_after_retry
             if parse_mismatch:
                 rec.control_ok = False
                 rec.void_reason = "parse_mismatch"
@@ -1382,7 +1448,9 @@ def main(argv: list[str] | None = None) -> int:
                 rec.note = args.note
             shadow_mod.append(args.ledger, rec)
             print(f"shadow: agree={rec.agree} only_dsl={rec.only_dsl} only_ref={rec.only_ref} "
-                  f"cand_exit={cand_code} ref_exit={code} diverged={rec.diverged}")
+                  f"cand_exit={cand_code} ref_exit={code} diverged={rec.diverged} "
+                  f"parsed={rec.parsed} suspect={rec.suspect} attempt={rec.attempt}"
+                  + (" retry-pass" if rec.passed_after_retry else ""))
             print(f"ledger: {args.ledger}")
             return EXIT_OK
 

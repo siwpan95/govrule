@@ -16,7 +16,7 @@
 |---|---|---|---|
 | **M0** | 五个部件跑通：Lexer / Parser / 诊断 / 四值求值 / CLI | 3 条规则 × N 仓，`scanned` 非 0，四值与退出码可复现 | ✅ 0.1.0 |
 | **M1** | 类型检查 + 码表 + 结构化断言 + 覆盖率 | `check` 零问题；≥10 道门禁可用 DSL 表达且双跑一致 | ◐ 类型/码表/SARIF 已落（0.2.0）；断言与覆盖未完成 |
-| **M2** | 权威切换 | `shadow --require 20` 返回 `PROMOTE` | ◐ 台账机制已落（0.2.0）；判据分母已修（0.87.1，REC-045）；可按 rule_id 分批判（0.88.0：`--by-rule`，REC-046）；运行分类地基五值 status + exit_owner 已落（0.89.0，REC-047）；仍无 20 个连续正向零分歧单元格 |
+| **M2** | 权威切换 | `shadow --require 20` 返回 `PROMOTE` | ◐ 台账机制已落（0.2.0）；判据分母已修（0.87.1，REC-045）；可按 rule_id 分批判（0.88.0：`--by-rule`，REC-046）；运行分类地基五值 status + exit_owner 已落（0.89.0，REC-047）；SUSPECT / 连续 void 熔断 / 选择性重试 / 超时分层 / 比例灰度 / 四元组覆盖+负向对照已落（0.90.0，REC-048，全 opt-in）；仍无 20 个连续正向零分歧单元格 |
 | **M3** | 工具链与对外发布 | 陌生机器 `pip install` 后 `init` 跑通、`verify` 零 drift | ◐ PyPI 0.2.0 已发；LSP / formatter 未做 |
 
 ## 2. M1 明细
@@ -51,8 +51,21 @@
    （PASS + FAIL/CONFIG/TIMEOUT/ENV/INTERNAL 五种失败）+ `exit_owner`（ref/dsl/runner），
    判据分母由 status 驱动，旧记录按 exit+void_reason 反推且逐条等价（不改判据口径）。
    根治「裸 exit 3 既当 ENV 又当截断」的双语义打补丁；执行 11-27 失败记账 §5 建议 1。
+6. **判据收尾**（0.90.0，REC-048，**全 opt-in**）：以下门槛默认关，显式启用才生效，
+   保证对 0.89.0 及更早台账逐条等价：
+   - `"SUSPECT"`：`parsed==0 && candidate>0` 单列强制人工，不进分母且打断连续；
+   - 末尾连续 void ≥ 3 → circuit breaker HOLD（Azure 一手：阈值→Open 立即失败）；
+   - `shadow --retry`：只对 ENV/TIMEOUT 重试，上限 2 次、同一超时不放宽，
+     重试通过标 `passed_after_retry` 而非新 status 态；
+   - `shadow --timeout N --timeout-category`：类上限 60/300/900s + 软阈值
+     `max(10s, ceil(1.25×p95_success))`，样本 <20 回落类上限；
+   - `shadow --quartet`：四元组 `零分歧 ∧ 覆盖达标 ∧ 参照有效 ∧ 噪声底已测`，
+     覆盖按 `(rule_id, 仓, 判定域)` 去重计格；`--negative-control` 先跑同参照两遍
+     验证比对器无分歧（Scientist 一手）。
+   - `govrule/rollout.py`：掌权比例阶梯 1→5→10→25→50→100%、sticky 分桶、
+     指标触发 drop-to-0、切换后 reverse shadow（旧实现当 candidate）。
 
-三条缺一即 `HOLD`。切换前还要走一次「删除留证」：旧实现退役必须有
+三条主判据缺一即 `HOLD`。切换前还要走一次「删除留证」：旧实现退役必须有
 「功能面 × 接任者」对照表（本仓沿用 allin 的 g08 口径）。
 
 ## 3.1 覆盖率明细（20 道门禁）
@@ -128,6 +141,7 @@ YAML 子集解析器对三个仓的 **278 份真实 YAML 全部解析成功**；
 | 2026-11-28 | 0.87.1 | 修 M2 判据分母：empty/void 不进分母、有效率 <80% 作废、真分歧打断连续、`promotion_detail` + `--verbose`（执行 11-27 已登记未落地的决议；REC-045）|
 | 2026-11-28 | 0.88.0 | 按 rule_id 分批判据：`promotion_by_rule` + `shadow --require --by-rule`，单规则摘要新鲜度复用 exposure 口径、一条规则改版不废别条（执行 11-27 建议 4；REC-046）|
 | 2026-11-28 | 0.89.0 | 五值地基：`ShadowRecord.status` 六态 + `exit_owner`，判据分母由 status 驱动、旧记录反推逐条等价（执行 11-27 失败记账建议 1；REC-047；漏账盘点 10 条建议）|
+| 2026-11-28 | 0.90.0 | 判据收尾 5 项：SUSPECT + 连续 void 熔断、选择性重试、超时分层+p95、比例灰度+反向影子、四元组覆盖+负向对照（全 opt-in，默认等价；执行 REC-047 §6 清单；REC-048）|
 
 ## 6. 分叉决议（2026-11-27 选 A；2026-11-28 B 的前提已补齐）
 

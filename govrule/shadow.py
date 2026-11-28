@@ -58,6 +58,34 @@ STATUSES = VALID_STATUSES | VOID_STATUSES
 #: ref=参照实现；dsl=本仓候选实现；runner=跑参照的外壳（CLI/subprocess）。
 EXIT_OWNERS = frozenset({"ref", "dsl", "runner"})
 
+#: 连续 VOID 的熔断阈值。抄 Azure Architecture Center "Circuit Breaker pattern"：
+#: "If the number of recent failures exceeds a specified threshold within a given
+#: time period, the proxy is placed into the Open state"——参照侧连着若干次没跑成，
+#: 说明 harness 现在坏了，即使历史证据再多也必须停止放行（ fail fast）。
+#: 3 次阈值沿用失败记账笔记 §5 建议 4 的「3 次尝试」量级，属本项目自定。
+VOID_CIRCUIT_THRESHOLD = 3
+
+#: 选择性重试：只对「瞬时故障」开放，上限 2 次（共 3 次尝试）。
+#: 抄 Azure "Retry pattern"："If the fault indicates that the failure isn't transient
+#: or is unlikely to be successful if repeated, the application should cancel the
+#: operation and report an exception." —— FAIL（被测对象真报错）绝不重试。
+#: 上限 2 抄 Bazel flaky / GitLab retry:max。
+RETRYABLE_STATUSES = frozenset({"ENV", "TIMEOUT"})
+MAX_RETRIES = 2
+
+#: 超时分层：硬上限按类别（抄 Bazel size→timeout，缩到本仓秒级三档）；
+#: 软阈值 = max(10s, ceil(1.25 × p95_success))，只用成功样本（抄 kserve PR #5933
+#: "Only successful job durations are used for timeout calculation"）。
+#: 样本 < P95_MIN_SAMPLES 时回落类上限，标 timeout_basis=class_default。
+TIMEOUT_CLASS_LIMITS_S = {"small": 60, "medium": 300, "large": 900}
+TIMEOUT_FLOOR_S = 10
+P95_FACTOR = 1.25
+P95_MIN_SAMPLES = 20
+P95_QUANTILE = 0.95
+
+#: 掌权比例阶梯（抄 LaunchDarkly 教程 1%→5%→10%→25%→50%→100%）。
+ROLLOUT_STEPS = (1, 5, 10, 25, 50, 100)
+
 
 def classify_status(exit_code: int | None, *, void_reason: str = "") -> str:
     """退出码 → 六态 status。数值口径集中在此，不许各处散落 if exit==N。
@@ -149,6 +177,26 @@ class ShadowRecord:
     status: str = ""
     #: 退出码是谁产生的：ref / dsl / runner（禁止只存裸数字）。
     exit_owner: str = ""
+    #: 从参照输出里解析出的 finding 条数（0 = 格式漂移的典型信号）。
+    #: 旧记录无此字段 → load() 回落到 control.findings，保持判据不变。
+    #: 与 `agree` 的区别：agree 是与 candidate 的**交集**，parsed 是参照单侧解析总数；
+    #: parsed==0 而 candidate>0 必须标 SUSPECT 强制人工，不能静默当「零分歧」。
+    parsed: int = -1
+    #: 参照自称报了 N 条、正则却解析出 0 条，且 candidate 有 finding ——
+    #: 「参照没报」与「正则失配」在数据上一样，必须单列强制人工（见影子切换笔记 §3.1）。
+    suspect: bool = False
+    #: 重试信息（失败记账 §5 建议 4）：总尝试次数、是否重试后通过。
+    #: 只有 ENV/TIMEOUT 才允许重试；status 仍是 PASS/FAIL 六态之一，
+    #: 「重试后通过」用独立字段标注，不新增第七态污染 status 闭集。
+    attempt: int = 1
+    passed_after_retry: bool = False
+    #: 超时口径（失败记账 §5 建议 5）：实际阈值(秒)、阈值依据、本次耗时(毫秒)。
+    timeout_s: int = 0
+    timeout_basis: str = ""      # class_default / p95 / ""
+    duration_ms: int = 0
+    #: 负向对照（Scientist negative control）：两条观测都调用 control 时，
+    #: 比对器本应给出零分歧。若它自己也报分歧，说明比对器有 bug。
+    negative_control: bool = False
 
     def to_json(self) -> str:
         return json.dumps(self.__dict__, ensure_ascii=False, sort_keys=True)
@@ -214,6 +262,75 @@ def run_reference(cmd: str, root: Path, timeout: int = 300) -> tuple[int, str]:
         return 125, f"ENV: {e}"
 
 
+def resolve_timeout(category: str = "medium",
+                    success_durations_ms: list[int] | None = None) -> tuple[int, str]:
+    """超时分层：按类别给硬上限，按成功样本 p95 给软阈值（失败记账 §5 建议 5）。
+
+    返回 `(timeout_s, basis)`。样本不足 20 条时用类上限（`class_default`），
+    绝不拿失败样本算 p95——失败样本可能提前超时/报错，会把阈值拉歪
+    （kserve PR #5933："Only successful job durations are used"）。
+    """
+    cap = TIMEOUT_CLASS_LIMITS_S.get(category, TIMEOUT_CLASS_LIMITS_S["medium"])
+    good = sorted(d for d in (success_durations_ms or []) if d and d > 0)
+    if len(good) < P95_MIN_SAMPLES:
+        return cap, "class_default"
+    # nearest-rank p95：索引 = ceil(q*n) - 1，不需要第三方统计库。
+    import math
+    idx = max(0, min(math.ceil(P95_QUANTILE * len(good)) - 1, len(good) - 1))
+    p95 = good[idx]
+    soft = max(TIMEOUT_FLOOR_S, math.ceil(P95_FACTOR * p95 / 1000))
+    return min(soft, cap), "p95"
+
+
+def run_reference_with_retry(cmd: str, root: Path, *, timeout_s: int,
+                             max_retries: int = MAX_RETRIES,
+                             runner=None) -> tuple[int, str, int, bool, int]:
+    """带选择性重试的参照执行（失败记账 §5 建议 4）。
+
+    只对 ENV/TIMEOUT 重试；FAIL（被测对象真报错）与 CONFIG（调用方写错）
+    一律立即返回——抄 Azure Retry「非瞬时故障应 cancel」与 GitLab
+    `retry:when` 的白名单语义。返回 `(code, out, attempt, passed_after_retry, duration_ms)`。
+    `duration_ms` 是**最后一次**尝试的耗时，只有成功那次才该进 p95 样本。
+    重试使用同一个 timeout_s，不放宽阈值（笔记明令「不允许重跑时把超时调大」）。
+    """
+    import time
+    if runner is None:
+        runner = run_reference
+    attempt = 0
+    while True:
+        attempt += 1
+        t0 = time.monotonic()
+        code, out = runner(cmd, root, timeout_s)
+        duration_ms = int((time.monotonic() - t0) * 1000)
+        status = classify_status(code, void_reason=VOID_CODES.get(code, ""))
+        can_retry = status in RETRYABLE_STATUSES and attempt <= max_retries
+        if not can_retry:
+            return code, out, attempt, (attempt > 1 and status == "PASS"), duration_ms
+
+
+def negative_control_record(control_lines: set[tuple[str, int]],
+                            candidate_lines: set[tuple[str, int]],
+                            root: Path | None = None, digest: str = "",
+                            rule: str = "negative-control") -> ShadowRecord:
+    """Scientist negative control：两侧都调用 control，比对器本应零分歧。
+
+    这里把「同一份参照跑两遍」的第二遍当 candidate 喂进 `compare`。
+    若连它都 diverged，说明 (path,line) 比对器自身有 bug（如行号归一化错误），
+    整套影子证据作废——抄 Scientist README："consider starting with an
+    experiment in which both the `try` and `use` blocks invoke the control method"。
+    """
+    from .evaluator import RuleResult
+    from .values import Verdict
+    from .diagnostics import Diagnostic
+
+    cand = [RuleResult("negative-control", Verdict.PASS, 0,
+                       findings=[Diagnostic("F-NEG-CTRL", p, ln, 1, "negative control")
+                                 for p, ln in sorted(candidate_lines)])]
+    rec = compare(cand, 0, control_lines, root, digest, candidate_code=0,
+                  rule=rule, negative_control=True)
+    return rec
+
+
 def _replay_state(root: Path | None) -> str:
     if root is None or not (Path(root) / ".git").exists():
         return "lost"
@@ -234,7 +351,18 @@ def _head(root: Path) -> str:
 def compare(candidate: list[RuleResult], ref_code: int, ref_lines: set[tuple[str, int]],
             root: Path | None = None, digest: str = "",
             candidate_code: int | None = None,
-            rule: str = "") -> ShadowRecord:
+            rule: str = "", *,
+            reported: int = -1,
+            parsed: int | None = None,
+            timeout_s: int = 0, timeout_basis: str = "", duration_ms: int = 0,
+            negative_control: bool = False) -> ShadowRecord:
+    """构造一条影子记录。新增参数全部是**关键字**且带默认值——
+    旧调用点（位置参数到 rule 为止）逐条等价，不受影响。
+
+    `reported` 是参照自称的 finding 条数（从输出 `blocking N` 解析），
+    `parsed` 是正则实际解析出的条数（缺省取 ref_lines 长度）。
+    两者背离是「参照没报 vs 正则失配」的判别信号，见 `suspect`。
+    """
     # 只比 (path, line)：参照侧没有稳定 code（g01 的 74 个 kind 是自由字面量），
     # 比 code 会把「同一问题换了个词」当成新问题。
     # 文件级命中两侧的行号习惯不同：参照写 0，本仓写 1。
@@ -256,6 +384,13 @@ def compare(candidate: list[RuleResult], ref_code: int, ref_lines: set[tuple[str
         unknown_cand = False
     control_ok = ref_code not in VOID_CODES
     void_reason = VOID_CODES.get(ref_code, "")
+    n_parsed = len(ref) if parsed is None else parsed
+    # SUSPECT：参照解析出 0 条而 candidate 有产物。这时「参照真的没报」与
+    # 「参照输出格式变了、正则没匹配上」在数据上完全一样，既不能记 agree（放过失配），
+    # 也不能记真分歧（冤枉 candidate）——单列强制人工（影子切换笔记 §3.1 最后一行）。
+    # CLI 侧 reported>0 且 parsed 对不上会先走 parse_mismatch 作废；
+    # 这里判的是「参照 exit=0、解析 0 条、我方有产物」这类静默失配。
+    suspect = bool(control_ok and n_parsed == 0 and cur)
     return ShadowRecord(
         at=_dt.datetime.now().astimezone().isoformat(timespec="seconds"),
         root=Path(root).name if root else "",   # 只记仓名：台账要入库，不能带盘符
@@ -283,6 +418,12 @@ def compare(candidate: list[RuleResult], ref_code: int, ref_lines: set[tuple[str
         commit=_head(root) if root is not None else "",
         replay=_replay_state(root),
         replayable=(_replay_state(root) == "replayable"),
+        parsed=n_parsed,
+        suspect=suspect,
+        timeout_s=timeout_s,
+        timeout_basis=timeout_basis,
+        duration_ms=duration_ms,
+        negative_control=negative_control,
     )
 
 
@@ -335,6 +476,16 @@ class PromotionVerdict:
     real: int = 0           # 正向零分歧单元格（control_ok && !empty && !diverged）
     streak: int = 0         # 末尾连续正向零分歧单元格数
     valid_rate: float = 0.0
+    #: SUSPECT：参照自称有 finding、正则解析出 0 条且 candidate 有产物——
+    #: 「参照没报」与「正则失配」无法区分，必须人工看，不进分母且打断连续。
+    suspect: int = 0
+    #: 末尾连续 VOID 条数（circuit breaker）：≥ VOID_CIRCUIT_THRESHOLD 直接 HOLD。
+    void_streak: int = 0
+    #: 重试统计（失败记账 §5 建议 4）：重试过的记录数 / 重试后通过数。
+    retried: int = 0
+    passed_after_retry: int = 0
+    #: 负向对照是否通过（Scientist）：True=已测且零分歧；False=比对器自身报分歧 → HOLD。
+    negative_control_ok: bool | None = None
     #: 逐规则判据时标注是哪条规则（全局判据留空）
     rule: str = ""
     #: 单规则摘要新鲜度（仅逐规则模式）：新鲜/过期/旧算法/未知
@@ -349,8 +500,17 @@ class PromotionVerdict:
         if self.rule:
             fresh = (f"｜摘要 新鲜 {self.fresh}/过期 {self.stale}/旧算法 {self.legacy}"
                      f"/未知 {self.unknown}")
+        extra = ""
+        if self.suspect:
+            extra += f"｜SUSPECT {self.suspect}（需人工）"
+        if self.void_streak:
+            extra += f"｜末尾连续 void {self.void_streak}/{VOID_CIRCUIT_THRESHOLD}"
+        if self.retried:
+            extra += f"｜重试 {self.retried}（重试后通过 {self.passed_after_retry}）"
+        if self.negative_control_ok is False:
+            extra += "｜负向对照 FAIL（比对器自身有分歧）"
         return (f"{head}记录 {self.total}｜参照有效 {self.valid}｜void {self.void}｜"
-                f"empty {self.empty}｜真分歧 {self.diverged}｜正向零分歧 {self.real}{fresh}\n"
+                f"empty {self.empty}｜真分歧 {self.diverged}｜正向零分歧 {self.real}{fresh}{extra}\n"
                 f"{head}有效率 {self.valid_rate:.0%}（阈值 {MIN_VALID_RATE:.0%}）｜"
                 f"末尾连续 {self.streak}/{self.need}")
 
@@ -395,6 +555,12 @@ def _verdict_from_records(recs: list[ShadowRecord], need: int,
       两者都不进分子分母，也不打断连续段；
     - **真分歧打断连续**：`diverged` 不剔除，streak 归零，必须重新攒够 need 个。
     """
+    # 负向对照单列：它检验的是「比对器本身」，不是被测规则。
+    # 任何一条负向对照自己 diverged → 比对器有 bug，整套证据作废（Scientist）。
+    # 负向对照既不进正向分母，也不进有效率分母。
+    controls = [r for r in recs if r.negative_control]
+    recs = [r for r in recs if not r.negative_control]
+
     total = len(recs)
     valid = sum(1 for r in recs if _is_valid(r))
     void = total - valid
@@ -405,7 +571,21 @@ def _verdict_from_records(recs: list[ShadowRecord], need: int,
     rate = (valid / total) if total else 0.0
 
     v = PromotionVerdict(False, "", need, total, valid, void, valid_rate=rate, rule=rule)
+    if controls:
+        v.negative_control_ok = all(not r.diverged for r in controls)
+    # 末尾连续 void（circuit breaker）：从后往前数，遇到第一条非 void 即停。
+    # 抄 Azure Circuit Breaker「失败次数超过阈值 → Open 立即失败」——
+    # 最近连着若干条参照没跑成，说明 harness 现在坏了，历史证据再多也不能放行。
+    v.void_streak = 0
+    for r in reversed(recs):
+        if not _is_void(r):
+            break
+        v.void_streak += 1
 
+    if controls and not v.negative_control_ok:
+        v.reason = ("负向对照 FAIL：同一份参照跑两遍，比对器却报了分歧——"
+                    "(path,line) 归一化或退出码比对自身有 bug，整套证据作废")
+        return v
     if total == 0:
         v.reason = f"证据不足：0/{need} 次运行（{scope}下无记录）"
         return v
@@ -424,8 +604,19 @@ def _verdict_from_records(recs: list[ShadowRecord], need: int,
                     f"（{detail}）——整批作废，不进分母")
         return v
 
+    suspect = retried = passed_after_retry = 0
     for r in recs:
         if not _is_valid(r):
+            continue
+        if r.attempt > 1:
+            retried += 1
+            if r.passed_after_retry:
+                passed_after_retry += 1
+        # SUSPECT 必须人工看：既不算真分歧也不算零分歧，但同样打断连续段——
+        # 在人工裁决前不敢把它当有效证据，否则正则失配会静默放过去。
+        if r.suspect:
+            suspect += 1
+            streak = 0
             continue
         if r.empty:
             empty += 1
@@ -438,6 +629,17 @@ def _verdict_from_records(recs: list[ShadowRecord], need: int,
         streak += 1
 
     v.empty, v.diverged, v.real, v.streak = empty, diverged, real, streak
+    v.suspect, v.retried, v.passed_after_retry = suspect, retried, passed_after_retry
+
+    # 两个硬 HOLD：比 streak 优先级更高，因为它们说明「分母本身不可信 / harness 坏了」。
+    if suspect:
+        v.reason = (f"SUSPECT {suspect} 条需人工裁决（参照自称有 finding、正则解析出 0 条"
+                    f"且我方有产物——参照没报与正则失配无法区分），裁决前不放行")
+        return v
+    if v.void_streak >= VOID_CIRCUIT_THRESHOLD:
+        v.reason = (f"末尾连续 {v.void_streak} 条参照未跑成（≥{VOID_CIRCUIT_THRESHOLD}）——"
+                    f"circuit breaker 跳闸：harness 当前不可用，即使历史有 {streak} 连也不放行")
+        return v
     if streak >= need:
         v.ok = True
         v.reason = (f"最近 {need} 个连续正向零分歧单元格，可进入切换评审"
@@ -528,6 +730,60 @@ def promotion_by_rule(ledger: Path, need: int = 20, rules_dir: Path | None = Non
                                                   counts["legacy"], counts["unknown"])
         out[rule] = v
     return dict(sorted(out.items()))
+
+
+def coverage_cells(recs: list[ShadowRecord]) -> dict[str, set[tuple[str, str]]]:
+    """四元组之「覆盖达标」：按 (rule_id → {(仓, 判定域)}) 数正向零分歧单元格。
+
+    抄 McKeeman 的覆盖率口径 + rule of three 的独立性要求：计数单元是
+    「(rule_id, 仓, 输入形态)」，不是「运行次数」。同一个仓同一条规则重复跑
+    20 次只算 1 格——否则同一批语料刷 20 遍就能伪造「覆盖达标」。
+    只有 valid && !empty && !diverged && !suspect 的记录才算一格。
+    """
+    out: dict[str, set[tuple[str, str]]] = {}
+    for r in recs:
+        if r.negative_control or not _is_valid(r) or r.empty or r.diverged or r.suspect:
+            continue
+        rule = r.rule or "g01.dead-root"
+        out.setdefault(rule, set()).add((r.root, r.universe or "walk"))
+    return out
+
+
+def promotion_quartet(ledger: Path, need: int = 20, rules_digest_value: str = "",
+                      *, rules_dir: Path | None = None,
+                      need_rules: int = 1) -> PromotionVerdict:
+    """四元组判据（影子切换 §5 建议 1）：
+
+    `PROMOTE = 零未解释分歧 ∧ 覆盖达标 ∧ 参照侧有效 ∧ 噪声底已测`
+
+    - 前两条来自 `_verdict_from_records`（streak ≥ need）+ `coverage_cells`；
+    - 第三条是有效率阈值（已在核心里）；
+    - 第四条是 negative control（已在核心里，无对照记录时 `None`，视为「未测」）。
+
+    这是**显式 opt-in 的收紧入口**：默认 `promotion_status` / `promotion_detail`
+    口径不变，调用本函数才启用覆盖 + 噪声底两道新门槛——保证旧账逐条等价。
+    """
+    recs = load(ledger)
+    if rules_digest_value:
+        recs = [r for r in recs if r.rules_digest == rules_digest_value]
+    v = _verdict_from_records(recs, need)
+    if not v.ok:
+        return v
+    if v.negative_control_ok is not True:
+        v.ok = False
+        v.reason = "噪声底未测：缺少 negative control 记录（同参照跑两遍应零分歧），不予放行"
+        return v
+    cells = coverage_cells(recs)
+    covered = sum(1 for k, vset in cells.items() if len(vset) >= need)
+    if len(cells) < need_rules or covered < need_rules:
+        v.ok = False
+        v.reason = (f"覆盖未达标：{len(cells)} 条规则有正向单元格，"
+                    f"其中 {covered} 条各达 {need} 个不同(仓,判定域)单元格"
+                    f"（要求 ≥{need_rules} 条规则达标）")
+        return v
+    v.reason = (f"四元组通过：{need} 连正向零分歧 + 覆盖 {covered} 条规则×{need} 单元格"
+                f" + 有效率 {v.valid_rate:.0%} + 噪声底已测")
+    return v
 
 
 def promotion_status(ledger: Path, need: int = 20, rules_digest_value: str = "") -> tuple[bool, str]:

@@ -68,6 +68,7 @@
 | REC-045 | [记录/2026-11-28-M2判据分母修复调研笔记.md](记录/2026-11-28-M2判据分母修复调研笔记.md) | 2026-11-28 | Scientist「control 异常永远 mismatch」+ mutation testing「vacuous assertion 是假证据」一手；执行 11-27 已登记未落地的 EMPTY/VOID 不进分母决议；`promotion_detail` + `--verbose` + 5 组合成台账回归 |
 | REC-046 | [记录/2026-11-28-分批掌权调研笔记.md](记录/2026-11-28-分批掌权调研笔记.md) | 2026-11-28 | Stripe「smallest unit / evidence gates / mismatch rate per read path」+ GitHub 1%→100% 全量 24h 一手；执行 11-27 建议 4 按 rule_id 分批；`promotion_by_rule` + `--by-rule`，复用 exposure 单规则摘要新鲜度 |
 | REC-047 | [记录/2026-11-28-五值地基调研笔记.md](记录/2026-11-28-五值地基调研笔记.md) | 2026-11-28 | 漏账盘点 11-27 两份笔记 §5 共 10 条建议；执行失败记账建议 1：pytest/sysexits/GitLab retry:when 一手；`status` 六态 + `exit_owner` 显式分类，判据分母由 status 驱动、对旧记录逐条等价 |
+| REC-048 | [记录/2026-11-28-判据收尾调研笔记.md](记录/2026-11-28-判据收尾调研笔记.md) | 2026-11-28 | 补齐 REC-047 §6 的 5 项：Azure circuit breaker / retry 一手；SUSPECT + 连续 void 熔断、选择性重试、超时分层+p95、比例灰度+反向影子、四元组覆盖+负向对照；全部 opt-in 不破坏等价 |
 
 ## 分层
 

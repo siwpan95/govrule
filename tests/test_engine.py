@@ -532,6 +532,243 @@ class TestRunStatusTaxonomy(unittest.TestCase):
         self.assertEqual(r.void_reason, "truncated")  # 细分原因不丢
 
 
+class TestShadowHardening(unittest.TestCase):
+    """11-27 两份笔记 §5 剩余建议的落地验证（REC-048）。
+
+    覆盖：parsed/SUSPECT/连续VOID熔断、选择性重试、超时分层+p95、
+    四元组覆盖+负向对照、flag 比例灰度。全部是新增 opt-in 能力，
+    不传新 flag / 不带新字段时与 0.89.0 逐条等价（由既有 223 例保证）。
+    """
+
+    D = "dig"
+
+    def _rec(self, **kw):
+        from govrule.shadow import RULE_DIGEST_VERSION as V, ShadowRecord
+        base = dict(at="2026-11-28T00:00:00+08:00", root="repo", rules_digest=self.D,
+                    candidate={"exit": 1, "findings": 2}, control={"exit": 1, "findings": 2},
+                    only_dsl=0, only_ref=0, agree=2, diverged=False, rule="g01.dead-root",
+                    void_reason="", control_ok=True, empty=False, universe="tracked",
+                    rid="x", digest_version=V, replay="replayable", replayable=True,
+                    commit="abc", status="FAIL", exit_owner="ref")
+        base.update(kw)
+        return ShadowRecord(**base)
+
+    def _write(self, rows, p):
+        p.write_text("\n".join(r.to_json() for r in rows) + "\n", encoding="utf-8")
+
+    # —— 建议 3：parsed / SUSPECT / 连续 VOID 熔断 ——
+    def test_suspect_parsed_zero_with_candidate_holding(self):
+        from govrule import shadow
+        # 参照解析 0 条 + candidate 有产物 → SUSPECT（ref 自称 0、我们 2）
+        from govrule.evaluator import RuleResult
+        from govrule.diagnostics import Diagnostic
+        from govrule.values import Verdict
+        two = [RuleResult("r", Verdict.FAIL, 1, findings=[
+            Diagnostic("F-X", "a.py", 1, 1, "x"), Diagnostic("F-X", "b.py", 2, 1, "x")])]
+        rec = shadow.compare(two, 0, set(), None, self.D, candidate_code=1,
+                             parsed=0, reported=0)
+        self.assertTrue(rec.suspect)
+        self.assertEqual(rec.parsed, 0)
+        # 两边都 0 → 不是 SUSPECT，是 EMPTY
+        empty = shadow.compare([], 0, set(), None, self.D, candidate_code=0, parsed=0)
+        self.assertFalse(empty.suspect)
+        self.assertTrue(empty.empty)
+        # 参照解析出条目 + candidate 有产物 → 正常比对，不是 SUSPECT
+        from govrule.evaluator import RuleResult
+        from govrule.diagnostics import Diagnostic
+        from govrule.values import Verdict
+        f = Diagnostic("F-X", "a.py", 1, 1, "x")
+        res = [RuleResult("r", Verdict.FAIL, 1, findings=[f])]
+        ok = shadow.compare(res, 1, {("a.py", 1)}, None, self.D, candidate_code=1,
+                            parsed=1, reported=1)
+        self.assertFalse(ok.suspect)
+
+    def test_suspect_forces_hold_even_with_long_streak(self):
+        from govrule import shadow
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "l.jsonl"
+            # 25 条正向零分歧 + 1 条 SUSPECT → 即便 streak 够也必须 HOLD
+            rows = [self._rec(candidate={"exit": 1, "findings": 2}, parsed=2)
+                    for _ in range(25)]
+            rows += [self._rec(candidate={"exit": 0, "findings": 1},
+                               control={"exit": 0, "findings": 0},
+                               agree=0, parsed=0, suspect=True, status="PASS")]
+            self._write(rows, p)
+            v = shadow.promotion_detail(p, 20, self.D)
+            self.assertFalse(v.ok, v.reason)
+            self.assertIn("SUSPECT", v.reason)
+            self.assertEqual(v.suspect, 1)
+
+    def test_void_circuit_breaker(self):
+        from govrule import shadow
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "l.jsonl"
+            # 30 条有效 + 末尾 3 条 void → 有效率仍 >80%，旧判据会 PROMOTE；
+            # circuit breaker 必须拦下。
+            rows = [self._rec() for _ in range(30)]
+            rows += [self._rec(control_ok=False, status="ENV", void_reason="env",
+                               control={"exit": 125, "findings": 0}) for _ in range(3)]
+            self._write(rows, p)
+            v = shadow.promotion_detail(p, 20, self.D)
+            self.assertFalse(v.ok, v.reason)
+            self.assertIn("circuit breaker", v.reason)
+            self.assertEqual(v.void_streak, 3)
+            # 只有 2 条 void → 不触发熔断，仍可 PROMOTE
+            self._write(rows[:-1], p)
+            v2 = shadow.promotion_detail(p, 20, self.D)
+            self.assertTrue(v2.ok, v2.reason)
+            self.assertEqual(v2.void_streak, 2)
+
+    # —— 建议 4：选择性重试 ——
+    def test_selective_retry_only_env_timeout(self):
+        from govrule import shadow
+        # ENV 第一次失败、第二次成功 → 重试 2 次内通过
+        calls = []
+        def runner_env(cmd, root, timeout):
+            calls.append(timeout)
+            return (125, "ENV: down") if len(calls) == 1 else (0, "ok")
+        code, out, attempt, passed, dur = shadow.run_reference_with_retry(
+            "x", Path("."), timeout_s=30, runner=runner_env)
+        self.assertEqual((code, attempt, passed), (0, 2, True))
+        self.assertEqual(calls, [30, 30])   # 同一阈值重跑，不放宽
+        # FAIL（断言失败）绝不重试
+        n = []
+        def runner_fail(cmd, root, timeout):
+            n.append(1)
+            return 1, "BLOCK"
+        code, _, attempt, passed, _ = shadow.run_reference_with_retry(
+            "x", Path("."), timeout_s=30, runner=runner_fail)
+        self.assertEqual((code, attempt, passed), (1, 1, False))
+        self.assertEqual(len(n), 1)
+        # 一直 ENV → 最多 3 次尝试后放弃
+        m = []
+        def runner_bad(cmd, root, timeout):
+            m.append(1)
+            return 125, "ENV"
+        code, _, attempt, passed, _ = shadow.run_reference_with_retry(
+            "x", Path("."), timeout_s=30, runner=runner_bad)
+        self.assertEqual(attempt, shadow.MAX_RETRIES + 1)
+        self.assertEqual(len(m), 3)
+
+    def test_pass_after_retry_counted_separately(self):
+        from govrule import shadow
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "l.jsonl"
+            rows = [self._rec(attempt=2, passed_after_retry=True) for _ in range(20)]
+            self._write(rows, p)
+            v = shadow.promotion_detail(p, 20, self.D)
+            self.assertTrue(v.ok, v.reason)
+            self.assertEqual((v.retried, v.passed_after_retry), (20, 20))
+            self.assertIn("重试", v.render())
+
+    # —— 建议 5：超时分层 + p95 ——
+    def test_timeout_class_default_and_p95(self):
+        from govrule import shadow
+        # 样本不足 → 类上限
+        self.assertEqual(shadow.resolve_timeout("small", [100] * 5), (60, "class_default"))
+        self.assertEqual(shadow.resolve_timeout("large"), (900, "class_default"))
+        # 20 个成功样本 p95=2000ms → ceil(1.25×2)=3s，高于 10s 下限 → 取 10s
+        samples = [1000] * 19 + [2000]
+        t, basis = shadow.resolve_timeout("medium", samples)
+        self.assertEqual((t, basis), (shadow.TIMEOUT_FLOOR_S, "p95"))
+        # 大 p95：20×20000ms → ceil(1.25×20)=25s
+        t2, b2 = shadow.resolve_timeout("medium", [20000] * 20)
+        self.assertEqual((t2, b2), (25, "p95"))
+        # 软阈值不超过硬上限
+        t3, _ = shadow.resolve_timeout("small", [300000] * 20)
+        self.assertEqual(t3, 60)
+
+    # —— 建议 1：四元组 + 负向对照 + 覆盖 ——
+    def test_negative_control_self_divergence_holds(self):
+        from govrule import shadow
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "l.jsonl"
+            nc_ok = shadow.negative_control_record({("a.py", 1)}, {("a.py", 1)}, digest=self.D)
+            nc_bad = shadow.negative_control_record({("a.py", 1)}, {("b.py", 2)}, digest=self.D)
+            self.assertFalse(nc_ok.diverged)
+            self.assertTrue(nc_bad.diverged)
+            # 正向 + 负向对照 OK → 四元组可放行
+            rows = [self._rec(root=f"r{i}") for i in range(20)] + [nc_ok]
+            self._write(rows, p)
+            v = shadow.promotion_quartet(p, 20, self.D, need_rules=1)
+            self.assertTrue(v.ok, v.reason)
+            self.assertTrue(v.negative_control_ok)
+            # 负向对照自己分歧 → 整套作废
+            self._write([self._rec(root=f"r{i}") for i in range(20)] + [nc_bad], p)
+            v2 = shadow.promotion_quartet(p, 20, self.D)
+            self.assertFalse(v2.ok, v2.reason)
+            self.assertIn("负向对照", v2.reason)
+
+    def test_coverage_cells_dedup_same_repo(self):
+        from govrule import shadow
+        # 同一仓同规则跑 20 次 → 只有 1 格，不算覆盖达标
+        rows = [self._rec(root="same") for _ in range(20)]
+        cells = shadow.coverage_cells(rows)
+        self.assertEqual(len(cells["g01.dead-root"]), 1)
+        # 20 个不同仓 → 20 格
+        rows = [self._rec(root=f"r{i}") for i in range(20)]
+        self.assertEqual(len(shadow.coverage_cells(rows)["g01.dead-root"]), 20)
+        # 空单元 / void / suspect 不计格
+        bad = [self._rec(empty=True), self._rec(control_ok=False, status="ENV"),
+               self._rec(suspect=True)]
+        self.assertEqual(shadow.coverage_cells(bad), {})
+
+    def test_quartet_requires_coverage_and_noise(self):
+        from govrule import shadow
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "l.jsonl"
+            # 20 连全在同仓 + 无负向对照 → 旧判据 PROMOTE，四元组 HOLD
+            self._write([self._rec(root="same") for _ in range(20)], p)
+            self.assertTrue(shadow.promotion_detail(p, 20, self.D).ok)
+            v = shadow.promotion_quartet(p, 20, self.D)
+            self.assertFalse(v.ok, v.reason)
+            self.assertIn("噪声底", v.reason)
+            # 加负向对照但覆盖仍不足 20 仓
+            nc_ok = shadow.negative_control_record({("a.py", 1)}, {("a.py", 1)}, digest=self.D)
+            self._write([self._rec(root="same") for _ in range(20)] + [nc_ok], p)
+            v2 = shadow.promotion_quartet(p, 20, self.D)
+            self.assertFalse(v2.ok, v2.reason)
+            self.assertIn("覆盖未达标", v2.reason)
+
+    # —— 建议 5（影子切换）：flag 比例灰度 ——
+    def test_rollout_steps_and_sticky_assignment(self):
+        from govrule.rollout import (ROLLOUT_STEPS, rollout_fraction, in_rollout,
+                                     RolloutState, next_step, guard_action)
+        self.assertEqual(ROLLOUT_STEPS, (1, 5, 10, 25, 50, 100))
+        # 同一 actor 在同一比例下结果稳定（sticky）
+        for pct in (1, 5, 10, 25, 50, 100):
+            for actor in ("a", "b", "c", "repo-42"):
+                self.assertEqual(in_rollout("g01", actor, pct),
+                                 in_rollout("g01", actor, pct))
+        # 100% 全员掌权；0% 全员影子
+        self.assertTrue(all(in_rollout("g01", a, 100) for a in ("a", "b", "c")))
+        self.assertFalse(any(in_rollout("g01", a, 0) for a in ("a", "b", "c")))
+        # 比例单调：1% 命中的集合 ⊆ 5% 命中的集合
+        actors = [f"r{i}" for i in range(200)]
+        s1 = {a for a in actors if in_rollout("g01", a, 1)}
+        s5 = {a for a in actors if in_rollout("g01", a, 5)}
+        self.assertTrue(s1 <= s5)
+        # 阶梯推进与回滚
+        self.assertEqual(next_step(1), 5)
+        self.assertEqual(next_step(50), 100)
+        self.assertEqual(next_step(100), 100)     # 封顶
+        # 触发 → 降到 0
+        st = RolloutState(rule="g01", percent=25)
+        self.assertEqual(guard_action(st, new_divergence=True), 0)
+        self.assertEqual(guard_action(st, void_rate=0.3), 0)
+        self.assertEqual(guard_action(st, ref_unavailable=True), 0)
+        self.assertEqual(guard_action(st), 25)    # 无触发保持
+
+    def test_reverse_shadow_direction(self):
+        from govrule.rollout import RolloutState, reverse_pair
+        st = RolloutState(rule="g01", percent=100, direction="forward")
+        self.assertIsNone(reverse_pair(st))       # 未切换 → 不跑反向影子
+        st2 = RolloutState(rule="g01", percent=100, direction="reverse")
+        pair = reverse_pair(st2)
+        self.assertEqual(pair["control"], "dsl")   # 新实现当 control
+        self.assertEqual(pair["candidate"], "ref") # 旧实现当 candidate
+
+
 class TestBijection(unittest.TestCase):
     def _repo(self, files):
         tmp = tempfile.TemporaryDirectory()

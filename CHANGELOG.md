@@ -1,3 +1,35 @@
+## 0.90.0 —— 2026-11-28
+
+### 判据收尾：补齐 REC-047 §6 清单 5 项（REC-048）
+
+按用户清单一次补齐 11-27 两份调研笔记 §5 的全部剩余建议。设计原则：**新门槛一律
+opt-in，默认判据对旧账逐条等价**——真实台账 1709 条状态分布与 0.89.0 完全一致。
+
+- **SUSPECT + 连续 VOID 熔断**（影子切换建议 3）：`ShadowRecord` 加 `parsed`/`suspect`，
+  `parsed==0 && candidate>0` 单列强制人工、不进分母且打断连续；末尾连续 void ≥3
+  circuit breaker HOLD。一手：Azure Architecture Center "Circuit Breaker pattern"
+  「失败超过阈值 → Open 立即失败」。
+- **选择性重试 + PASS_AFTER_RETRY**（失败记账建议 4）：`run_reference_with_retry()` 只对
+  ENV/TIMEOUT 重跑、上限 2 次、同一超时不放宽；重试通过标 `passed_after_retry` 布尔
+  （不新增第七 status 态）；台账加 `attempt`/`passed_after_retry`，verdict 报 retry_rate。
+  一手：Azure "Retry pattern"「非瞬时故障应 cancel」+ GitLab `retry:when` + Bazel flaky。
+- **超时分层 + p95**（失败记账建议 5）：`resolve_timeout()` 类上限 60/300/900s +
+  `max(10s, ceil(1.25×p95_success))`，样本 <20 回落类上限、只用成功样本；
+  台账加 `timeout_s`/`timeout_basis`/`duration_ms`。一手：Bazel size→timeout、kserve
+  PR #5933「只用成功样本算 p95」。
+- **四元组覆盖 + negative control**（影子切换建议 1）：`promotion_quartet()` opt-in 入口，
+  `PROMOTE = 零分歧 ∧ 覆盖达标 ∧ 参照有效 ∧ 噪声底已测`；`coverage_cells()` 按
+  `(rule_id, 仓, 判定域)` set 去重（同仓刷 20 遍算 1 格）；`negative_control_record()`
+  同参照跑两遍，比对器自分歧则整套作废。一手：Scientist negative control + McKeeman。
+- **flag 比例灰度 + 反向影子**（影子切换建议 5）：新模块 `govrule/rollout.py`——
+  1%→5%→10%→25%→50%→100% 阶梯、sha256 稳定分桶（内置 hash 随机种子不可用）、
+  `guard_action()` 任何触发 drop-to-0、`reverse_pair()` 切换后旧实现当 candidate。
+  一手：LaunchDarkly 比例阶梯、Fowler sticky cohort、Google drop-to-0。
+- CLI 新增 `shadow --quartet --need-rules / --negative-control / --retry --max-retries /
+  --timeout N --timeout-category`，全部默认关。
+- 验证（本机 @SIWPAN）：引擎测试 **234 passed**（+11）/ selftest 51 / conformance 11 /
+  自家门禁 13 规则 0 problem；默认判据与四元组对当前摘要均 HOLD 0/20。
+
 ## 0.89.0 —— 2026-11-28
 
 ### 运行分类地基：五值 status + exit_owner（REC-047）
