@@ -147,76 +147,129 @@ def _within(window: dict, at: str, assurance: str | None = None) -> tuple[bool, 
     return True, "ok"
 
 
-def verify_rotation(trust_dir: Path, old_fp: str) -> tuple[bool, str]:
-    """核对一条 superseded 条目的轮换记录：双签、指纹、摘要都要对得上。"""
-    entry_path = Path(trust_dir) / f"{old_fp}.json"
-    if not entry_path.is_file():
-        return False, "无旧条目"
-    entry = json.loads(entry_path.read_text(encoding="utf-8"))
-    sup = entry.get("superseded_by") or {}
-    rel = sup.get("rotation")
-    if not rel:
-        return False, "旧条目没有 superseded_by.rotation"
-    rot_path = Path(trust_dir) / rel
-    if not rot_path.is_file():
-        return False, f"轮换记录不在信任根内：{rot_path}"
+def _load_entry(trust_dir: Path, fp: str) -> tuple[dict | None, str]:
+    """读信任条目，并用 public_key 重算指纹——条目本身也可能被改。"""
+    p = Path(trust_dir) / f"{fp}.json"
+    if not p.is_file():
+        return None, f"缺条目 {fp}"
+    try:
+        entry = json.loads(p.read_text(encoding="utf-8"))
+    except Exception as exc:                            # noqa: BLE001
+        return None, f"条目不可读 {fp}：{exc}"
+    pub_b64 = entry.get("public_key")
+    if pub_b64:
+        try:
+            if fingerprint(base64.b64decode(pub_b64)) != fp:
+                return None, f"E_ENTRY_KEY_MISMATCH：{fp} 的 public_key 实算指纹不符"
+        except Exception:                               # noqa: BLE001
+            return None, f"条目 public_key 不可解码：{fp}"
+    return entry, ""
+
+
+def _rotation_for(trust_dir: Path, old_fp: str) -> tuple[dict | None, Path | None, str]:
+    """找并从签名上验一条轮换记录（不看条目里的路径，避免被指向伪造文件）。"""
+    d = Path(trust_dir) / "rotations"
+    if not d.is_dir():
+        return None, None, "信任根内没有 rotations/ 目录"
+    cands = sorted(d.glob(f"{old_fp}-to-*.json"))
+    if not cands:
+        return None, None, f"没有从 {old_fp} 出发的轮换记录"
+    rot_path = cands[-1]
     raw = rot_path.read_bytes()
-    if sup.get("rotation_sha256") and hashlib.sha256(raw).hexdigest() != sup["rotation_sha256"]:
-        return False, "轮换记录摘要不符（被替换或篡改）"
-    rot = json.loads(raw.decode("utf-8"))
+    try:
+        rot = json.loads(raw.decode("utf-8"))
+    except Exception as exc:                            # noqa: BLE001
+        return None, rot_path, f"轮换记录不可解析：{exc}"
     if rot.get("old_fingerprint") != old_fp:
-        return False, "轮换记录的旧指纹与本条目不符"
-    if rot.get("new_fingerprint") != sup.get("fingerprint"):
-        return False, "轮换记录的新指纹与 superseded_by 不符"
+        return None, rot_path, "轮换记录的旧指纹不符"
     body = {k: v for k, v in rot.items() if k != "signatures"}
     payload = json.dumps(body, ensure_ascii=False, sort_keys=True,
                          separators=(",", ":")).encode("utf-8")
-    for fp, pub_field in ((rot["old_fingerprint"], "old_public_key"),
-                          (rot["new_fingerprint"], "new_public_key")):
+    for fp, pub_field in ((rot.get("old_fingerprint"), "old_public_key"),
+                          (rot.get("new_fingerprint"), "new_public_key")):
         sig_b64 = (rot.get("signatures") or {}).get(fp)
         if not sig_b64:
-            return False, f"轮换记录缺 {fp} 的签名"
-        pub_raw = base64.b64decode(rot[pub_field])
+            return None, rot_path, f"轮换记录缺 {fp} 的签名"
+        try:
+            pub_raw = base64.b64decode(rot[pub_field])
+        except Exception:                               # noqa: BLE001
+            return None, rot_path, f"{pub_field} 不可解码"
         if fingerprint(pub_raw) != fp:
-            return False, f"{pub_field} 实算指纹与 {fp} 不符"
+            return None, rot_path, f"{pub_field} 实算指纹与 {fp} 不符"
         try:
             Ed25519PublicKey.from_public_bytes(pub_raw).verify(
                 base64.b64decode(sig_b64), payload)
         except Exception:                               # noqa: BLE001
-            return False, f"{fp} 的轮换签名验不过"
-    return True, "ok"
+            return None, rot_path, f"{fp} 的轮换签名验不过"
+    return rot, rot_path, ""
 
 
 def verify_rotation_chain(trust_dir: Path, start_fp: str,
                           max_hops: int = 8) -> tuple[bool, str]:
-    """沿 superseded_by 逐跳核验，直到 active 条目。防环、限长。
+    """沿轮换记录逐跳核验到 active 条目。
 
-    每一跳都要：记录在信任根内、摘要一致、双签可验、指纹实算一致。
-    一跳坏 = 整链不可信（信任不能靠"大部分跳是对的"）。
+    八条硬约束（REC-068）：
+    - 下一跳取自**已签名**记录的 `new_fingerprint`，不取条目里的 `superseded_by`；
+    - `superseded_by.fingerprint` 与之不一致 → 截断/替换，整链不可信；
+    - `prev_rotation_sha256` 必须等于上一跳记录的摘要（防拼接、回滚）；
+    - `effective_at` 必须严格递增（防倒签）；
+    - `name` 必须全程一致（防信任洗白）；
+    - 终点为 `revoked` → 不可信（revoked 不是合法终点）；
+    - 终点为 `active` 但目录里仍有从它出发的轮换记录 → 状态冲突；
+    - 成环用已访问路径判定，超限报出跳数与停点。
     """
-    seen: set[str] = set()
+    path: list[str] = []
     fp = start_fp
+    prev_sha = ""
+    prev_effective = ""
+    prev_name: str | None = None
     hops = 0
+
     while True:
-        if fp in seen:
-            return False, f"轮换链成环：{fp}"
-        seen.add(fp)
-        entry_path = Path(trust_dir) / f"{fp}.json"
-        if not entry_path.is_file():
-            return False, f"链上缺条目：{fp}"
-        entry = json.loads(entry_path.read_text(encoding="utf-8"))
-        if entry.get("status") != "superseded":
-            return True, f"ok（{hops} 跳，末端 {fp} 为 {entry.get('status', 'active')}）"
+        if fp in path:
+            return False, f"轮换链成环：{' -> '.join(path + [fp])}"
+        path.append(fp)
+        entry, err = _load_entry(trust_dir, fp)
+        if entry is None:
+            return False, f"{err}（路径 {' -> '.join(path)}）"
+
+        status = (entry.get("status") or "active").lower()
+        if status == "revoked":
+            return False, f"链终点 {fp} 为 revoked，整链不可信"
+        if status != "superseded":
+            leftover = (Path(trust_dir) / "rotations").glob(f"{fp}-to-*.json") \
+                if (Path(trust_dir) / "rotations").is_dir() else []
+            if any(leftover):
+                return False, (f"E_CHAIN_STATUS_CONFLICT：{fp} 标为 {status or 'active'}，"
+                               "但信任根内存在从它出发的轮换记录——状态被截断或篡改")
+            return True, f"ok（{hops} 跳，末端 {fp}）"
+
+        rot, rot_path, rot_err = _rotation_for(trust_dir, fp)
+        if rot is None:
+            return False, f"第 {hops + 1} 跳不可信（{fp}）：{rot_err}"
+        if (rot.get("prev_rotation_sha256") or "") != prev_sha:
+            return False, (f"第 {hops + 1} 跳的 prev_rotation_sha256 与上一跳不符"
+                           "（链被拼接或回滚）")
+        eff = rot.get("effective_at") or ""
+        if prev_effective and eff <= prev_effective:
+            return False, f"第 {hops + 1} 跳 effective_at 非递增：{prev_effective} -> {eff}"
+        if prev_name is not None and rot.get("name") != prev_name:
+            return False, f"第 {hops + 1} 跳改了 name：{prev_name!r} -> {rot.get('name')!r}"
+
+        signed_next = rot.get("new_fingerprint") or ""
+        claimed_next = (entry.get("superseded_by") or {}).get("fingerprint") or ""
+        if claimed_next and claimed_next != signed_next:
+            return False, (f"E_CHAIN_STATUS_CONFLICT：条目声明下一跳 {claimed_next}，"
+                           f"而已签名记录写的是 {signed_next}")
+        if not signed_next:
+            return False, f"第 {hops + 1} 跳记录缺 new_fingerprint"
+
         hops += 1
-        if hops > max_hops:
-            return False, f"轮换链超过 {max_hops} 跳，拒绝"
-        ok, reason = verify_rotation(Path(trust_dir), fp)
-        if not ok:
-            return False, f"第 {hops} 跳不可信（{fp}）：{reason}"
-        nxt = (entry.get("superseded_by") or {}).get("fingerprint")
-        if not nxt:
-            return False, f"第 {hops} 跳缺 superseded_by.fingerprint"
-        fp = nxt
+        prev_sha = hashlib.sha256(rot_path.read_bytes()).hexdigest()
+        prev_effective, prev_name = eff, rot.get("name")
+        fp = signed_next
+        if hops >= max_hops:
+            return False, f"轮换链超过 {max_hops} 跳（已到 {fp}）"
 
 
 def verify(record: dict, base: Path | None = None,
@@ -383,6 +436,21 @@ def rotate(base: Path | None, trust_dir: Path | None = None,
         if prevs:
             prev = hashlib.sha256(prevs[-1].read_bytes()).hexdigest()
 
+    # effective_at 必须严格递增：同一秒内连转两次时自动顺延 1 秒，
+    # 否则链校验会把它当成倒签（这是真实场景，不是测试构造）
+    effective = _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0)
+    if prev:
+        prev_files = sorted(rot_dir.glob("*-to-*.json"))
+        if prev_files:
+            try:
+                last_eff = json.loads(prev_files[-1].read_text(encoding="utf-8")).get("effective_at")
+                if last_eff:
+                    last_dt = _dt.datetime.fromisoformat(last_eff)
+                    if effective <= last_dt:
+                        effective = last_dt + _dt.timedelta(seconds=1)
+            except Exception:                           # noqa: BLE001
+                pass
+
     body = {
         "schema": "govrule/identity-rotation/v2",
         "old_fingerprint": old_fp,
@@ -391,7 +459,7 @@ def rotate(base: Path | None, trust_dir: Path | None = None,
         "new_public_key": base64.b64encode(new_pub_raw).decode(),
         "name": name or (json.loads((d / "public.json").read_text(encoding="utf-8")).get("name", "")
                          if (d / "public.json").is_file() else ""),
-        "effective_at": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
+        "effective_at": effective.isoformat(timespec="seconds"),
         "prev_rotation_sha256": prev,
     }
     payload = json.dumps(body, ensure_ascii=False, sort_keys=True,

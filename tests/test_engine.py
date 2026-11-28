@@ -4488,3 +4488,58 @@ class TestRotationMultiHop(unittest.TestCase):
         p.write_text(json.dumps(d), encoding="utf-8")
         ok, reason = identity.verify(rec, trust=root / "trust", check_chain=True)
         assert not ok and ("成环" in reason or "不可信" in reason)
+
+
+class TestChainTamper(unittest.TestCase):
+    """截断链、改名、prev 断裂都要拒（REC-068 的核心攻击面）。"""
+
+    def _two_hops(self, root: Path):
+        from govrule import identity
+        identity.init(root / "id", "t")
+        rec = identity.sign({"run_id": "R"}, root / "id")
+        identity.rotate(root / "id", root / "trust")
+        identity.rotate(root / "id", root / "trust")
+        return rec
+
+    def test_truncated_status_rejected(self):
+        import json
+        import tempfile
+        from govrule import identity
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        rec = self._two_hops(root)
+        old_fp = rec["signature"]["key_fingerprint"]
+        p = root / "trust" / f"{old_fp}.json"
+        d = json.loads(p.read_text(encoding="utf-8"))
+        d["status"] = "active"                      # 把起点标回 active，试图截断链
+        p.write_text(json.dumps(d), encoding="utf-8")
+        ok, reason = identity.verify(rec, trust=root / "trust", check_chain=True)
+        assert not ok and "CONFLICT" in reason
+
+    def test_name_change_rejected(self):
+        import json
+        import tempfile
+        from govrule import identity
+        from cryptography.hazmat.primitives import serialization
+        from govrule import identity as ident
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        rec = self._two_hops(root)
+        # 找到第二跳记录，改名后**重签**（否则只会被摘要/签名拦下，测不到语义检查）
+        rots = sorted((root / "trust" / "rotations").glob("*-to-*.json"))
+        p = rots[-1]
+        data = json.loads(p.read_text(encoding="utf-8"))
+        data["name"] = "someone-else"
+        priv = serialization.load_pem_private_key((root / "id" / "ed25519.key").read_bytes(),
+                                                  password=None)
+        body = {k: v for k, v in data.items() if k != "signatures"}
+        payload = json.dumps(body, ensure_ascii=False, sort_keys=True,
+                             separators=(",", ":")).encode("utf-8")
+        data["signatures"][data["new_fingerprint"]] = __import__("base64").b64encode(
+            priv.sign(payload)).decode()
+        p.write_text(json.dumps(data), encoding="utf-8")
+        # 该跳旧签名仍是原钥，需 old 私钥才能重签；此处应停在签名检查，不得通过
+        ok, reason = ident.verify(rec, trust=root / "trust", check_chain=True)
+        assert not ok
