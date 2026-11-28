@@ -78,13 +78,19 @@ def sign(record: dict, base: Path | None = None) -> dict:
     return out
 
 
-def verify(record: dict, base: Path | None = None) -> tuple[bool, str]:
+def verify(record: dict, base: Path | None = None,
+           trust: Path | None = None) -> tuple[bool, str]:
+    """验签。`trust` 指向**验证者持有**的公钥登记表。
+
+    不传 `trust` 时退回签名者的 identity 目录——那等于让被验证方自带信任根，
+    只够本机自测。正式验证必须由验证者提供登记表（ssh allowedSigners 同款模型）。
+    """
     sig = record.get("signature") or {}
     if not sig.get("sig"):
         return False, "无签名"
-    pub_path = _dir(base) / "public.json"
+    pub_path = Path(trust) if trust else (_dir(base) / "public.json")
     if not pub_path.is_file():
-        return False, "无公钥登记"
+        return False, f"无公钥登记：{pub_path}"
     pub_doc = json.loads(pub_path.read_text(encoding="utf-8"))
     if sig.get("key_fingerprint") != pub_doc.get("fingerprint"):
         return False, "公钥指纹不符"
@@ -103,6 +109,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dir", type=Path, default=None)
     ap.add_argument("--name", default="")
     ap.add_argument("--record", type=Path, default=None, help="verify 的 run record 文件")
+    ap.add_argument("--trust", type=Path, default=None,
+                    help="验证者持有的公钥登记表（不传则用签名者目录，仅限自测）")
     args = ap.parse_args(argv)
     d = _dir(args.dir)
 
@@ -119,6 +127,9 @@ def main(argv: list[str] | None = None) -> int:
     if not args.record or not args.record.is_file():
         print("verify 需要 --record", file=sys.stderr)
         return 2
-    ok, reason = verify(json.loads(args.record.read_text(encoding="utf-8")), args.dir)
+    if args.trust is None:
+        print("WARN 未指定 --trust：正在用签名者自己的公钥目录验签，只证明「自洽」不证明「可信」",
+              file=sys.stderr)
+    ok, reason = verify(json.loads(args.record.read_text(encoding="utf-8")), args.dir, args.trust)
     print(("OK " if ok else "FAIL ") + reason)
     return 0 if ok else 1

@@ -3726,11 +3726,12 @@ class TestFlowLedger(unittest.TestCase):
         assert first["added"] == 2 and second["added"] == 0 and second["skipped"] == 2
         events = flow.load(out)
         kinds = sorted(e["kind"] for e in events)
-        assert kinds == ["consume", "produce"]
+        assert kinds == ["consume", "report"], "run record 是报告，不是产出物"
         consume = next(e for e in events if e["kind"] == "consume")
         assert consume["target"] == {"path": "docs/a.md", "revision": "abc123"}
-        produce = next(e for e in events if e["kind"] == "produce")
-        assert produce["verdict"] == "pass" and len(produce["target"]["revision"]) == 12
+        assert consume["evidence_level"] == "declared"
+        report = next(e for e in events if e["kind"] == "report")
+        assert report["verdict"] == "pass" and len(report["target"]["revision"]) == 12
 
     def test_no_quantity_fields(self):
         """知识不守恒：流水里不允许出现数量/结存字段。"""
@@ -3744,7 +3745,8 @@ class TestFlowLedger(unittest.TestCase):
         runs = root / "runs"
         runs.mkdir()
         (runs / "R.json").write_text(json.dumps({
-            "run_id": "R", "inputs": {"materials": []}, "outputs": {"verdict": "pass"},
+            "run_id": "R", "inputs": {"materials": [], "read": []},
+            "outputs": {"verdict": "pass", "produced": []},
         }), encoding="utf-8")
         out = root / "f.jsonl"
         flow.build(runs, out)
@@ -3796,3 +3798,54 @@ class TestIdentity(unittest.TestCase):
         rec["outputs"]["verdict"] = "fail"                 # 事后改结论
         ok, reason = identity.verify(rec, root / "id")
         assert not ok
+
+
+class TestFlowObservedVsDeclared(unittest.TestCase):
+    """调研缺口：声明用了什么 ≠ 真的读了什么；产出物不是报工单。"""
+
+    def test_observed_beats_declared_and_produce_is_explicit(self):
+        import json
+        import tempfile
+        from govrule import flow
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        runs = root / "runs"
+        runs.mkdir()
+        (runs / "R.json").write_text(json.dumps({
+            "run_id": "R", "order_id": "WO-1", "finished_at": "2026-11-28T00:00:00+00:00",
+            "inputs": {"materials": [{"path": "docs/a.md", "digest": "d1"}],
+                       "read": [{"path": "docs/a.md", "digest": "d1"},
+                                {"path": "docs/b.md", "digest": "d2"}]},
+            "outputs": {"verdict": "pass", "produced": [{"path": "dist/pkg.whl", "digest": "w1"}]},
+        }), encoding="utf-8")
+        out = root / "f.jsonl"
+        flow.build(runs, out)
+        events = flow.load(out)
+        consumes = {e["target"]["path"]: e for e in events if e["kind"] == "consume"}
+        assert set(consumes) == {"docs/a.md", "docs/b.md"}
+        assert consumes["docs/b.md"]["evidence_level"] == "observed", "读过的文件必须靠观测记，不靠声明"
+        produces = [e for e in events if e["kind"] == "produce"]
+        assert [e["target"]["path"] for e in produces] == ["dist/pkg.whl"]
+        assert not any(e["kind"] == "produce" and "run-record/" in e["target"]["path"] for e in events)
+
+
+class TestTrustRoot(unittest.TestCase):
+    """信任根必须在验证者手里：换一套公钥不能自证。"""
+
+    def test_other_trust_anchor_rejects(self):
+        import tempfile
+        from govrule import identity
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        identity.init(root / "a", "alice")
+        identity.init(root / "b", "bob")
+        rec = identity.sign({"actor": {"id": "alice"}, "outputs": {"verdict": "pass"}},
+                            root / "a")
+        ok, _ = identity.verify(rec, root / "a", trust=root / "a" / "public.json")
+        assert ok
+        ok, reason = identity.verify(rec, root / "b", trust=root / "b" / "public.json")
+        assert not ok and "指纹" in reason

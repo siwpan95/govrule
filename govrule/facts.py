@@ -69,6 +69,9 @@ class Repo:
     #: None = 未注入 → 断言 SKIP（判不了不等于没违规）；空列表 = 注入了「无删除」。
     deletions: list[dict] | None = None
     _files: list[str] | None = field(default=None, repr=False)
+    #: 实际读取过的文件（观测事实，不是调用方声明）。run record 用它填 inputs.read[]，
+    #: 流水据此记 consume——「声明用了什么」和「真的读了什么」必须分开。
+    read_log: list[str] = field(default_factory=list, repr=False)
 
     def files(self, pattern: str, exclude: tuple[str, ...] = ()) -> list[str]:
         rx = glob_to_regex(pattern)
@@ -123,6 +126,10 @@ class Repo:
         return acc
 
     def read(self, rel: str) -> str | None:
+        if rel not in self.read_log:
+            self.read_log.append(rel)
+        if rel not in self.read_log:
+            self.read_log.append(rel)
         full = self.root / rel
         try:
             if full.stat().st_size > MAX_BYTES:

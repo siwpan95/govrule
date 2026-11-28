@@ -1,5 +1,23 @@
 # CHANGELOG
 
+## 0.102.0 —— 2026-11-28
+
+### 调研实测出的三处缺陷，逐个修
+REC-056 读了代码并实测，指出上一版三处问题——全成立。
+
+1. **produce 产出的是报工单，不是制品**：`flow` 把 run record 自身当 produce，
+   等于「报工产出的是报工单」。现拆为 `report`（run 自身）与 `produce`（`--produce` 显式声明的制品）；
+2. **consume 只记声明、不记实际**：`--material` 是命令行声明的，漏传即静默少记且事后无法补。
+   `Repo.read()` 现在记录真实读过的文件，run record 增加 `inputs.read[]`；
+   flow 的 consume 优先用 `evidence_level=observed`（read），声明值才退回 `declared`；
+3. **验签信任根在签名者手里**：`identity verify` 新增 `--trust`（验证者持有的公钥登记表），
+   不传则用签名者目录并显式 WARN「只证明自洽，不证明可信」。换一套公钥验旧签名会因指纹不符被拒。
+
+另：flow 事件加 `event_id`/`emitter`/`evidence_level`；同一 run 同一目标换 revision 时
+新事件带 `invalidates` 指向旧事件（append-only，不改旧行）。
+
+259 → 261 测试。
+
 ## 0.101.0 —— 2026-11-28
 
 ### 本地执行身份：actor.verified 不再恒为 false

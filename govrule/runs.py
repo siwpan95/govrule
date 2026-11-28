@@ -55,7 +55,9 @@ def _file_digest(path: Path) -> str:
 def build(kind: str, root: Path, rules_dir: Path, results, code: int,
           verdict: str, started: str, actor: str = "",
           order_id: str = "", parent_run_id: str = "",
-          materials: list[str] | None = None) -> dict:
+          materials: list[str] | None = None,
+          read_paths: list[str] | None = None,
+          produced: list[str] | None = None) -> dict:
     findings = sum(len(r.findings) for r in results)
     return {
         "schema": SCHEMA,
@@ -79,12 +81,19 @@ def build(kind: str, root: Path, rules_dir: Path, results, code: int,
             # 物料引用 = 被检的文档/规则文件 + 内容摘要；「用了什么」不能只留路径
             "materials": [{"path": m, "digest": _file_digest(Path(root) / m)}
                           for m in (materials or [])],
+            # 观测 vs 声明：materials 是命令行声明的，read 是判据真正读过的。
+            # 流水只能拿 read 当「实际消费」，否则漏传即静默少记（调研实测缺口）。
+            "read": [{"path": m, "digest": _file_digest(Path(root) / m)}
+                     for m in (read_paths or [])],
         },
         "outputs": {
             "verdict": verdict,
             "exit": code,
             "findings": findings,
             "status": "confirmed" if verdict in {"pass", "fail"} else "incomplete",
+            # 产出物只记 --produce 显式声明的制品；run record 自己是「报告」，不是产品。
+            "produced": [{"path": m, "digest": _file_digest(Path(root) / m)}
+                         for m in (produced or [])],
             "rules": [{"rule": r.rule_id, "verdict": r.verdict.value,
                        "scanned": r.scanned, "findings": len(r.findings)} for r in results],
         },

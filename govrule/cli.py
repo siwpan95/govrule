@@ -70,7 +70,8 @@ def _resolve_hostname(hostname: str | None) -> str:
 
 def run_rules(rules_dir: Path, root: Path, platform: str = "nt", allow_exec: bool = False,
               include_experimental: bool = False, hostname: str | None = None,
-              revision: str = "HEAD", revision_range: str = "") -> list[RuleResult]:
+              revision: str = "HEAD", revision_range: str = "",
+              read_log: list[str] | None = None) -> list[RuleResult]:
     rules = load_rules(rules_dir)
     if not include_experimental:
         rules = [r for r in rules if getattr(r, "status", "active") != "experimental"]
@@ -79,7 +80,8 @@ def run_rules(rules_dir: Path, root: Path, platform: str = "nt", allow_exec: boo
     deletions = None
     if any(getattr(getattr(r, "assertion", None), "name", None) == "deletion_evidence" for r in rules):
         deletions = collect_deletions(root, revision, revision_range)
-    repo = Repo(root, hostname=_resolve_hostname(hostname), deletions=deletions)
+    repo = Repo(root, hostname=_resolve_hostname(hostname), deletions=deletions,
+                read_log=read_log if read_log is not None else [])
     return [evaluate(r, repo, platform, allow_exec) for r in rules]
 
 
@@ -1202,7 +1204,9 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--ci", action="store_true", help="CI 模式：人手开关一律 exit 2")
     run.add_argument("--order-id", default="", help="执行的是哪张单（work_order / production_order 的 id）")
     run.add_argument("--parent-run-id", default="", help="返工时指向上一张 run（可追溯的返工链）")
-    run.add_argument("--material", action="append", default=[], help="本次用到的物料路径（可重复，记内容摘要）")
+    run.add_argument("--material", action="append", default=[], help="本次**声明**用到的物料（可重复）")
+    run.add_argument("--produce", action="append", default=[],
+                     help="本次**产出**的制品路径（可重复；没有就是没产出，不拿报工单冒充）")
     run.add_argument("--sign", action="store_true",
                      help="用本地 Ed25519 私钥签记录（actor.verified 仅在签名后为 true）")
     run.add_argument("--identity-dir", type=Path, default=None, help="身份目录（默认 evidence/identity）")
@@ -1223,6 +1227,7 @@ def main(argv: list[str] | None = None) -> int:
     idp.add_argument("--dir", type=Path, default=None)
     idp.add_argument("--name", default="")
     idp.add_argument("--record", type=Path, default=None)
+    idp.add_argument("--trust", type=Path, default=None)
 
     fl = sub.add_parser("flow", allow_abbrev=False,
                         help="制品流水：从 run record 派生消费/产出事件（幂等）")
@@ -1415,10 +1420,10 @@ def main(argv: list[str] | None = None) -> int:
                 print("CI 下不允许 --allow-growth（人手开关不能进无人值守）", file=sys.stderr)
                 return EXIT_TOOL_ERROR
             results = run_rules(args.rules, args.root, args.platform, _allow_exec(args),
-                            getattr(args, "include_experimental", False),
-                            getattr(args, "hostname", None),
-                            getattr(args, "rev", None) or "HEAD",
-                            getattr(args, "range", None) or "")
+                                getattr(args, "include_experimental", False),
+                                getattr(args, "hostname", None),
+                                getattr(args, "rev", None) or "HEAD",
+                                getattr(args, "range", None) or "")
             cur = _keys(results, _granularity(args.rules))
             if not cur and not args.allow_empty:
                 # 「写了 0 个键」几乎总是参数或路径出错（实测：--rule 被当成 --rules 的缩写，
@@ -1464,10 +1469,10 @@ def main(argv: list[str] | None = None) -> int:
                     print(verdict.render())
                 return EXIT_OK if verdict.ok else EXIT_BLOCKING
             results = run_rules(args.rules, args.root, args.platform, _allow_exec(args),
-                            getattr(args, "include_experimental", False),
-                            getattr(args, "hostname", None),
-                            getattr(args, "rev", None) or "HEAD",
-                            getattr(args, "range", None) or "")
+                                getattr(args, "include_experimental", False),
+                                getattr(args, "hostname", None),
+                                getattr(args, "rev", None) or "HEAD",
+                                getattr(args, "range", None) or "")
             if args.rule:
                 results = [r for r in results if r.rule_id in args.rule]
             # 超时口径（失败记账 §5 建议 5）：显式 --timeout 时按类别/样本定阈值并落库；
@@ -1579,7 +1584,8 @@ def main(argv: list[str] | None = None) -> int:
             return _identity.main([args.action,
                                    *(["--dir", str(args.dir)] if args.dir else []),
                                    *(["--name", args.name] if args.name else []),
-                                   *(["--record", str(args.record)] if args.record else [])])
+                                   *(["--record", str(args.record)] if args.record else []),
+                                   *(["--trust", str(args.trust)] if args.trust else [])])
 
         if args.cmd == "flow":
             from . import flow as _flow
@@ -1623,11 +1629,13 @@ def main(argv: list[str] | None = None) -> int:
             return EXIT_OK
         started_at = __import__("datetime").datetime.now(
             __import__("datetime").timezone.utc).isoformat(timespec="seconds")
+        read_log: list[str] = []
         results = run_rules(args.rules, args.root, args.platform, _allow_exec(args),
                             getattr(args, "include_experimental", False),
                             getattr(args, "hostname", None),
                             getattr(args, "rev", None) or "HEAD",
-                            getattr(args, "range", None) or "")
+                            getattr(args, "range", None) or "",
+                            read_log=read_log)
         if getattr(args, "rule", None):
             results = [r for r in results if r.rule_id in args.rule]
         if not getattr(args, "include_experimental", False):
@@ -1713,7 +1721,9 @@ def main(argv: list[str] | None = None) -> int:
                           verdict.value, started_at,
                           order_id=getattr(args, "order_id", ""),
                           parent_run_id=getattr(args, "parent_run_id", ""),
-                          materials=getattr(args, "material", []) or [])
+                          materials=getattr(args, "material", []) or [],
+                          read_paths=read_log,
+                          produced=getattr(args, "produce", []) or [])
         if getattr(args, "sign", False):
             from . import identity as _identity
             rec = _identity.sign(rec, getattr(args, "identity_dir", None))

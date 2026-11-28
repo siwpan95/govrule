@@ -21,8 +21,8 @@ from pathlib import Path
 SCHEMA = "govrule/flow/v1"
 
 
-def _key(e: dict) -> tuple:
-    return (e["run_id"], e["kind"], e["target"]["path"], e["target"].get("revision", ""))
+def _identity(e: dict) -> tuple:
+    return (e["run_id"], e["kind"], e["target"]["path"])
 
 
 def load(path: Path) -> list[dict]:
@@ -42,31 +42,56 @@ def load(path: Path) -> list[dict]:
 
 
 def events_from_run(record: dict) -> list[dict]:
+    """run record → 事件。三类：
+
+    - consume（observed）：inputs.read[]——判据真的读过的文件；
+    - consume（declared）：inputs.materials[]——命令行声明用到的；
+    - report：run record 自身（报工单），**不是** produce；
+    - produce：outputs.produced[]——显式声明的制品。
+    """
     run_id = str(record.get("run_id") or "")
     if not run_id:
         return []
     at = str(record.get("finished_at") or "")
     order_id = str(record.get("order_id") or "")
     evs = []
-    for m in (record.get("inputs") or {}).get("materials") or []:
+    seen_paths: set[str] = set()
+    for level, key in (("observed", "read"), ("declared", "materials")):
+        for m in (record.get("inputs") or {}).get(key) or []:
+            path = m.get("path", "")
+            if not path or path in seen_paths:
+                continue
+            seen_paths.add(path)
+            evs.append({
+                "schema": SCHEMA, "kind": "consume", "run_id": run_id, "order_id": order_id,
+                "target": {"path": path, "revision": m.get("digest", "")},
+                "evidence_level": level, "emitter": "govrule", "at": at,
+            })
+    for m in (record.get("outputs") or {}).get("produced") or []:
         evs.append({
-            "schema": SCHEMA, "kind": "consume", "run_id": run_id, "order_id": order_id,
+            "schema": SCHEMA, "kind": "produce", "run_id": run_id, "order_id": order_id,
             "target": {"path": m.get("path", ""), "revision": m.get("digest", "")},
-            "at": at, "source": "run.inputs.materials",
+            "evidence_level": "observed", "emitter": "govrule", "at": at,
         })
     payload = json.dumps(record, ensure_ascii=False, sort_keys=True).encode("utf-8")
     evs.append({
-        "schema": SCHEMA, "kind": "produce", "run_id": run_id, "order_id": order_id,
+        "schema": SCHEMA, "kind": "report", "run_id": run_id, "order_id": order_id,
         "target": {"path": f"run-record/{run_id}.json",
                    "revision": hashlib.sha256(payload).hexdigest()[:12]},
-        "at": at, "source": "run-record",
+        "evidence_level": "observed", "emitter": "govrule", "at": at,
         "verdict": (record.get("outputs") or {}).get("verdict", ""),
     })
+    for e in evs:
+        e["event_id"] = hashlib.sha256(
+            json.dumps([e["run_id"], e["kind"], e["target"]["path"], e["target"]["revision"]])
+            .encode("utf-8")).hexdigest()[:16]
     return evs
 
 
 def build(runs_dir: Path, out: Path) -> dict:
-    seen = {_key(e) for e in load(out)}
+    existing = load(out)
+    seen = {e.get("event_id") for e in existing}
+    current = {_identity(e): e for e in existing if not e.get("invalidated_by")}
     added = skipped = 0
     p = Path(out)
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -77,11 +102,15 @@ def build(runs_dir: Path, out: Path) -> dict:
             except Exception:                           # noqa: BLE001
                 continue
             for e in events_from_run(rec):
-                k = _key(e)
-                if k in seen:
+                if e["event_id"] in seen:
                     skipped += 1
                     continue
-                seen.add(k)
+                prev = current.get(_identity(e))
+                if prev is not None and prev.get("target", {}).get("revision") != e["target"]["revision"]:
+                    # 同一 run 同一目标的旧版本：追加失效指针，不改旧事件（append-only）
+                    e["invalidates"] = prev["event_id"]
+                current[_identity(e)] = e
+                seen.add(e["event_id"])
                 fh.write(json.dumps(e, ensure_ascii=False) + "\n")
                 added += 1
     return {"added": added, "skipped": skipped, "out": str(p)}
