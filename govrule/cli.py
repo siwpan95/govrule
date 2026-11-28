@@ -1224,6 +1224,26 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--rev", default="HEAD", help="g08 删除留证：判哪个提交（缺省 HEAD）")
     run.add_argument("--range", default=None, help="g08 删除留证：判提交范围 A..B（覆盖 --rev）")
 
+    rs = sub.add_parser("receipt", allow_abbrev=False,
+                        help="交付回执：record / list / verify（制品摘要 + 验证输出）")
+    _rsub = rs.add_subparsers(dest="action", required=True)
+    _rr = _rsub.add_parser("record")
+    _rr.add_argument("--package", required=True)
+    _rr.add_argument("--version", required=True)
+    _rr.add_argument("--artifact", action="append", default=[], type=Path)
+    _rr.add_argument("--index", default="pypi")
+    _rr.add_argument("--url", default="")
+    _rr.add_argument("--verify-cmd", default="")
+    _rr.add_argument("--sign", action="store_true")
+    _rr.add_argument("--identity-dir", type=Path, default=None)
+    _rr.add_argument("--dir", type=Path, default=None)
+    _rl = _rsub.add_parser("list")
+    _rl.add_argument("--dir", type=Path, default=None)
+    _rv = _rsub.add_parser("verify")
+    _rv.add_argument("--receipt", type=Path, required=True)
+    _rv.add_argument("--artifacts-dir", action="append", default=[], type=Path)
+    _rv.add_argument("--trust", type=Path, default=None)
+
     idp = sub.add_parser("identity", allow_abbrev=False,
                          help="本地执行身份：init / show / verify（Ed25519）")
     idp.add_argument("action", choices=["init", "show", "verify"])
@@ -1581,6 +1601,32 @@ def main(argv: list[str] | None = None) -> int:
                   + (" retry-pass" if rec.passed_after_retry else ""))
             print(f"ledger: {args.ledger}")
             return EXIT_OK
+
+        if args.cmd == "receipt":
+            from . import receipt as _receipt
+            argv = [args.action]
+            if args.action == "record":
+                argv += ["--package", args.package, "--version", args.version,
+                         "--index", args.index, "--url", args.url,
+                         "--verify-cmd", args.verify_cmd]
+                for a in args.artifact:
+                    argv += ["--artifact", str(a)]
+                if args.sign:
+                    argv.append("--sign")
+                if args.identity_dir:
+                    argv += ["--identity-dir", str(args.identity_dir)]
+                if args.dir:
+                    argv += ["--dir", str(args.dir)]
+            elif args.action == "list":
+                if args.dir:
+                    argv += ["--dir", str(args.dir)]
+            else:
+                argv += ["--receipt", str(args.receipt)]
+                for d in args.artifacts_dir:
+                    argv += ["--artifacts-dir", str(d)]
+                if args.trust:
+                    argv += ["--trust", str(args.trust)]
+            return _receipt.main(argv)
 
         if args.cmd == "identity":
             from . import identity as _identity

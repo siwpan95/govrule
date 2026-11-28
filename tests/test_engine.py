@@ -3849,3 +3849,46 @@ class TestTrustRoot(unittest.TestCase):
         assert ok
         ok, reason = identity.verify(rec, root / "b", trust=root / "b" / "public.json")
         assert not ok and "指纹" in reason
+
+
+class TestReceipt(unittest.TestCase):
+    """交付回执：摘要从字节算、验证记实际输出、换制品即失败。"""
+
+    def test_receipt_verify_and_tamper(self):
+        import tempfile
+        from govrule import identity, receipt
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        dist = root / "dist"
+        dist.mkdir()
+        art = dist / "pkg-1.0.0.whl"
+        art.write_bytes(b"wheel-bytes")
+        identity.init(root / "id", "tester")
+
+        r = receipt.build("pkg", "1.0.0", [art], "pypi",
+                          verify_cmd=f'"{__import__("sys").executable}" -c "print(\'pkg 1.0.0\')"')
+        r = identity.sign(r, root / "id")
+        assert r["verification"]["ok"] is True
+        assert r["subject"]["artifacts"][0]["sha256"]
+
+        ok, problems = receipt.verify_artifacts(r, [dist])
+        assert ok and not problems
+
+        # 换掉制品字节：摘要必须不符
+        art.write_bytes(b"tampered")
+        ok, problems = receipt.verify_artifacts(r, [dist])
+        assert not ok and any("摘要不符" in p for p in problems)
+
+    def test_missing_artifact_rejected(self):
+        import tempfile
+        from govrule import receipt
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        try:
+            receipt.build("pkg", "1.0.0", [Path(tmp.name) / "nope.whl"], "pypi")
+        except FileNotFoundError:
+            return
+        raise AssertionError("缺制品必须拒绝，不能造空回执")
