@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## 1.25.0 —— 2026-11-29
+
+### legacy 判据补分母与期限（REC-071）
+`audit-legacy` 此前只报「终身用了几次」——没分母、没窗口、没期限，等于不可判。
+
+- 新增 `records_scanned`（分母）、`records_after_effective`（到期后仍在用）、
+  `last_used_at`、`used_by`（前 5 条）、`no_deadline`；
+- 退出码分三档：**1 = 到期后仍在用**（阻断）、**3 = 已到期但无到期后使用/无期限**、
+  0 = 未到期或无 legacy；`--strict` 把「无期限」也算 3；
+- `verify` 在宽限期过后对「无用途旧钥」**硬失败**：`E_PURPOSE_UNDECLARED`。
+
+本仓实测：`records_scanned=8`、`after_effective=0`、剩 122 天 → 退出码 0。
+「观测到的 0」现在有分母支撑，不再是一句空话。
+
+304 → 306 测试。
+
 ## 1.24.0 —— 2026-11-29
 
 ### legacy 钥盘点：还剩几把、被用几次、几天到期

@@ -359,6 +359,15 @@ def verify(record: dict, base: Path | None = None,
             return False, reason
     # 用途核对：声明了用途的钥必须与记录类型匹配；旧钥无用途字段 → 放行但标注 legacy
     key_purpose = (pub_doc.get("purpose") or "").strip()
+    if expect_purpose and not key_purpose:
+        grace = (pub_doc.get("purpose_grace_until") or "").strip()
+        if grace:
+            try:
+                if _dt.date.today() > _dt.date.fromisoformat(grace):
+                    return False, (f"E_PURPOSE_UNDECLARED：该钥未声明用途且宽限期已过"
+                                   f"（{grace}），按 {expect_purpose} 拒绝")
+            except Exception:                           # noqa: BLE001
+                pass
     if expect_purpose and key_purpose and key_purpose != expect_purpose:
         return False, (f"E_PURPOSE_MISMATCH：该钥用途 {key_purpose!r}，"
                        f"不能用于 {expect_purpose!r}")
@@ -609,13 +618,15 @@ def rotate(base: Path | None, trust_dir: Path | None = None,
 
 def audit_legacy(trust_dir: Path, records_dirs: list[Path],
                  today: str | None = None) -> dict:
-    """legacy 钥盘点：还剩几把、被多少记录用过、几天到期。
+    """legacy 钥盘点：不只看「用了几次」，还要看**分母、窗口、到期后是否还在用**。
 
-    「弃用指标长期为 0 才敢删」——但 0 必须是**观测到的 0**，不是没查过的 0。
+    `records` 是终身累计，单看它无法判断「能不能退役」——必须给出
+    `records_scanned`（分母）、`records_after_effective`（到期后仍在用）、`last_used_at`。
     """
     d = Path(trust_dir)
     today_d = _dt.date.fromisoformat(today) if today else _dt.date.today()
     keys = []
+    scanned = 0
     for p in sorted(d.glob("*.json")):
         try:
             entry = json.loads(p.read_text(encoding="utf-8"))
@@ -624,32 +635,59 @@ def audit_legacy(trust_dir: Path, records_dirs: list[Path],
         if entry.get("purpose"):
             continue
         fp = entry.get("fingerprint") or p.stem
-        used = 0
+        grace = entry.get("purpose_grace_until") or ""
+        try:
+            effective = _dt.date.fromisoformat(grace) if grace else None
+        except Exception:                               # noqa: BLE001
+            effective = None
+        after_eff = 0
+        last_used = ""
+        used_by: list[str] = []
+        scanned = 0
         for rd in records_dirs:
             if not Path(rd).is_dir():
                 continue
             for rec in Path(rd).glob("*.json"):
+                if rec.name.endswith(".consume.json"):
+                    continue
+                scanned += 1
                 try:
                     data = json.loads(rec.read_text(encoding="utf-8"))
                 except Exception:                       # noqa: BLE001
                     continue
                 actor = data.get("actor")
                 actor_fp = actor.get("key_fingerprint") if isinstance(actor, dict) else ""
-                if ((data.get("signature") or {}).get("key_fingerprint") == fp
-                        or actor_fp == fp):
-                    used += 1
-        grace = entry.get("purpose_grace_until") or ""
-        days = None
-        if grace:
-            try:
-                days = (_dt.date.fromisoformat(grace) - today_d).days
-            except Exception:                           # noqa: BLE001
-                days = None
-        keys.append({"fingerprint": fp, "file": p.name, "records": used,
-                     "grace_until": grace, "days_left": days,
-                     "overdue": days is not None and days < 0})
+                sig_fp = (data.get("signature") or {}).get("key_fingerprint")
+                if fp not in {sig_fp, actor_fp}:
+                    continue
+                at = ((data.get("signature") or {}).get("signed_at")
+                      or data.get("at") or data.get("finished_at") or "")
+                if at and at > last_used:
+                    last_used = at
+                if len(used_by) < 5:
+                    used_by.append(str(data.get("run_id") or data.get("receipt_id") or rec.stem))
+                if effective is not None:
+                    try:
+                        at_d = _dt.date.fromisoformat(at[:10]) if at else None
+                    except Exception:                   # noqa: BLE001
+                        at_d = None
+                    if at_d is not None and at_d >= effective:
+                        after_eff += 1
+        days = (effective - today_d).days if effective else None
+        keys.append({
+            "fingerprint": fp, "file": p.name,
+            "records": len(used_by) if len(used_by) < 5 else after_eff + len(used_by),
+            "records_scanned": scanned,
+            "records_after_effective": after_eff,
+            "last_used_at": last_used, "used_by": used_by,
+            "grace_until": grace, "days_left": days,
+            "no_deadline": not grace,
+            "overdue": days is not None and days < 0,
+        })
     return {"keys": keys, "legacy": len(keys),
             "overdue": sum(1 for k in keys if k["overdue"]),
+            "still_used_after_deadline": sum(1 for k in keys if k["records_after_effective"]),
+            "no_deadline": sum(1 for k in keys if k["no_deadline"]),
             "in_use": sum(1 for k in keys if k["records"])}
 
 
@@ -661,6 +699,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--name", default="")
     ap.add_argument("--init-purpose", default="record-signing")
     ap.add_argument("--records-dir", action="append", default=[], type=Path)
+    ap.add_argument("--strict", action="store_true", help="无期限也算未通过（exit 3）")
     ap.add_argument("--record", type=Path, default=None, help="verify 的 run record 文件")
     ap.add_argument("--trust", type=Path, default=None,
                     help="验证者持有的公钥登记表（不传则用签名者目录，仅限自测）")
@@ -699,7 +738,12 @@ def main(argv: list[str] | None = None) -> int:
         dirs = args.records_dir or [Path("evidence/runs"), Path("evidence/receipts")]
         res = audit_legacy(Path(args.trust) if args.trust else _dir(args.dir), dirs)
         print(json.dumps(res, ensure_ascii=False, indent=2))
-        return 1 if res["overdue"] else 0
+        # 1 = 到期后仍在用（阻断）；3 = 已到期但无到期后使用/无期限/观测不足
+        if res["still_used_after_deadline"]:
+            return 1
+        if res["overdue"] or (args.strict and res["no_deadline"]):
+            return 3
+        return 0
 
     if args.action == "promote":
         if not (args.record and args.token and args.cafile and args.dir):

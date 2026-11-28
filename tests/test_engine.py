@@ -4696,3 +4696,46 @@ class TestLegacyAudit(unittest.TestCase):
         trust, dirs = self._mk(root, "2020-01-01")
         res = audit_legacy(trust, dirs, today="2026-11-29")
         assert res["overdue"] == 1
+
+
+class TestLegacyDeadline(unittest.TestCase):
+    """宽限期到期后：验签硬失败；audit 拆出「到期后仍在用」。"""
+
+    def test_verify_rejects_after_grace(self):
+        import json
+        import tempfile
+        from govrule import identity
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        identity.init(root / "id", "t")
+        rec = identity.sign({"run_id": "R"}, root / "id")
+        p = root / "id" / "public.json"
+        d = json.loads(p.read_text(encoding="utf-8"))
+        d.pop("purpose", None)
+        d["purpose_grace_until"] = "2020-01-01"
+        p.write_text(json.dumps(d), encoding="utf-8")
+        ok, reason = identity.verify(rec, trust=root / "id",
+                                     expect_purpose="record-signing")
+        assert not ok and "E_PURPOSE_UNDECLARED" in reason
+
+    def test_audit_counts_after_effective(self):
+        import json
+        import tempfile
+        from govrule.identity import audit_legacy
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        trust = root / "trust"; trust.mkdir()
+        (trust / "aaaa.json").write_text(json.dumps({
+            "fingerprint": "aaaa", "public_key": "x",
+            "purpose_grace_until": "2026-01-01"}), encoding="utf-8")
+        runs = root / "runs"; runs.mkdir()
+        (runs / "r1.json").write_text(json.dumps({
+            "run_id": "R1",
+            "signature": {"key_fingerprint": "aaaa", "signed_at": "2026-06-01T00:00:00+00:00"},
+        }), encoding="utf-8")
+        res = audit_legacy(trust, [runs], today="2026-11-29")
+        assert res["still_used_after_deadline"] == 1
+        assert res["keys"][0]["records_after_effective"] == 1
+        assert res["keys"][0]["overdue"] is True
