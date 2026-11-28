@@ -11,3 +11,7 @@ baseline*.txt
 .env
 *.pem
 *.key
+
+# 本地执行身份：私钥绝不入库，公钥登记可入库
+evidence/identity/ed25519.key
+evidence/identity/*.key

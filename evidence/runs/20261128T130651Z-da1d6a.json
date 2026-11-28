@@ -1,0 +1,105 @@
+{
+  "schema": "govrule/run-record/v2",
+  "run_id": "20261128T130651Z-da1d6a",
+  "kind": "run",
+  "order_id": "WO-2026-11-28-02",
+  "parent_run_id": "",
+  "actor": {
+    "id": "unknown",
+    "version": "",
+    "verified": true,
+    "key_fingerprint": "847a57879b89df74"
+  },
+  "started_at": "2026-11-28T13:06:50+00:00",
+  "finished_at": "2026-11-28T13:06:51+00:00",
+  "root": ".",
+  "inputs": {
+    "rules_digest": "5d57bfae514c6ec1",
+    "git_head": "e7db44c",
+    "rule_count": 10,
+    "materials": [
+      {
+        "path": "docs/INDEX.md",
+        "digest": "8c6583d8354d"
+      }
+    ]
+  },
+  "outputs": {
+    "verdict": "pass",
+    "exit": 0,
+    "findings": 0,
+    "status": "confirmed",
+    "rules": [
+      {
+        "rule": "agent.entrypoint",
+        "verdict": "pass",
+        "scanned": 1,
+        "findings": 0
+      },
+      {
+        "rule": "g01.dead-root",
+        "verdict": "pass",
+        "scanned": 163,
+        "findings": 0
+      },
+      {
+        "rule": "g03.credentials",
+        "verdict": "pass",
+        "scanned": 217,
+        "findings": 0
+      },
+      {
+        "rule": "g05.big-file",
+        "verdict": "pass",
+        "scanned": 218,
+        "findings": 0
+      },
+      {
+        "rule": "g13.docs-ext",
+        "verdict": "pass",
+        "scanned": 70,
+        "findings": 0
+      },
+      {
+        "rule": "g15.index-bijection",
+        "verdict": "pass",
+        "scanned": 1,
+        "findings": 0
+      },
+      {
+        "rule": "g19.command-targets",
+        "verdict": "pass",
+        "scanned": 75,
+        "findings": 0
+      },
+      {
+        "rule": "g19.links-resolve",
+        "verdict": "pass",
+        "scanned": 70,
+        "findings": 0
+      },
+      {
+        "rule": "py.syntax",
+        "verdict": "pass",
+        "scanned": 36,
+        "findings": 0
+      },
+      {
+        "rule": "registry.observed",
+        "verdict": "skip",
+        "scanned": 0,
+        "findings": 0
+      }
+    ]
+  },
+  "environment": {
+    "python": "3.13.14",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "hostname": "desktop-8rsv60v"
+  },
+  "signature": {
+    "alg": "ed25519",
+    "key_fingerprint": "847a57879b89df74",
+    "sig": "XbYmQIQ00vLjWQ67YIzwR7x1MqRFNvXc9uIgstXySsZEEJBQy53/REaOaB4JkmPBSiQrqfmM4S0a36p3msUDBA=="
+  }
+}
