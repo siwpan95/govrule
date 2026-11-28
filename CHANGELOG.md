@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## 0.99.0 —— 2026-11-28
+
+### 订单状态机：吃掉 zhuangtaiji，不自研
+「发布区有状态机项目，有用就吃掉，只保留 PyPI」——照做：
+`govrule order open|move|list` 直接依赖 **zhuangtaiji 1.1.1** 的配置驱动 FSM
+（零第三方依赖、装配期 fail-loud 校验非法 target）。
+
+状态表：draft →(approve)→ approved →(start)→ in_progress →(submit)→ submitted
+→(verify_pass / verify_fail 退回)→ verified →(deliver)→ delivered →(close)→ closed；
+reject / cancel 为旁路。
+
+两条纪律：状态从 history 推出（不信任文件里的 state 字段）；非法迁移状态不变、exit 1。
+
+依赖变化：`dependencies = ["zhuangtaiji>=1.1"]`——不再是零依赖，这是「吃掉」的代价。
+
 ## 0.98.0 —— 2026-11-28
 
 ### 修正 REC-054 的错误：文档不是物料库存，是物料**定义**

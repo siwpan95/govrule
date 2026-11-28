@@ -1214,6 +1214,17 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--rev", default="HEAD", help="g08 删除留证：判哪个提交（缺省 HEAD）")
     run.add_argument("--range", default=None, help="g08 删除留证：判提交范围 A..B（覆盖 --rev）")
 
+    od = sub.add_parser("order", allow_abbrev=False,
+                        help="订单状态机（意图）：open / move / list")
+    od.add_argument("action", choices=["open", "move", "list"])
+    od.add_argument("--dir", type=Path, default=None)
+    od.add_argument("--title", default="")
+    od.add_argument("--type", dest="order_type", default="work_order",
+                    choices=["work_order", "production_order"])
+    od.add_argument("--id", dest="order_id", default="")
+    od.add_argument("--event", default="")
+    od.add_argument("--note", default="")
+
     bw = sub.add_parser("baseline-write", allow_abbrev=False, help="把当下命中写成基线（纯增长会被拒绝）")
     bw.add_argument("--rules", required=True, type=Path)
     bw.add_argument("--root", required=True, type=Path)
@@ -1545,6 +1556,16 @@ def main(argv: list[str] | None = None) -> int:
                   + (" retry-pass" if rec.passed_after_retry else ""))
             print(f"ledger: {args.ledger}")
             return EXIT_OK
+
+        if args.cmd == "order":
+            from . import orders as _orders
+            return _orders.main([args.action, *(
+                ["--dir", str(args.dir)] if args.dir else []),
+                *(["--title", args.title] if args.title else []),
+                *(["--type", args.order_type] if args.order_type else []),
+                *(["--id", args.order_id] if getattr(args, "order_id", "") else []),
+                *(["--event", args.event] if args.event else []),
+                *(["--note", args.note] if args.note else [])])
 
         if args.cmd == "check":
             _require_rules(args.rules)

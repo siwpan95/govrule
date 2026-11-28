@@ -3659,3 +3659,42 @@ class TestRunRecordV2(unittest.TestCase):
         assert rec["actor"]["verified"] is False, "身份未验证必须显式写出来"
         assert rec["inputs"]["materials"][0]["digest"], "物料必须带内容摘要"
         assert rec["outputs"]["status"] == "confirmed"
+
+
+class TestOrderStateMachine(unittest.TestCase):
+    """订单状态机：非法迁移不改状态，历史可重放。"""
+
+    def test_legal_and_illegal_move(self):
+        import tempfile
+        from govrule import orders
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        rec = orders.open_order("修订 §13 文档", root, order_type="production_order")
+        assert rec["state"] == "draft"
+
+        ok, moved = orders.move(rec["order_id"], "approve", root)
+        assert ok and moved["state"] == "approved"
+        ok, msg = orders.move(rec["order_id"], "deliver", root)
+        assert not ok and "非法迁移" in msg
+        # 非法迁移后状态不变，历史不追加
+        cur = orders.list_orders(root)[0]
+        assert cur["state"] == "approved" and len(cur["history"]) == 1
+
+    def test_replay_history_overrides_state_field(self):
+        import json
+        import tempfile
+        from govrule import orders
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        rec = orders.open_order("t", root)
+        orders.move(rec["order_id"], "approve", root)
+        p = root / f"{rec['order_id']}.json"
+        data = json.loads(p.read_text(encoding="utf-8"))
+        data["state"] = "delivered"          # 手改状态字段
+        p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        ok, _ = orders.move(rec["order_id"], "start", root)
+        assert ok, "状态必须由 history 决定，而不是文件里的 state 字段"
