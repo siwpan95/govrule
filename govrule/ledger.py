@@ -17,7 +17,8 @@ import json
 import re
 from pathlib import Path
 
-MEMORY_GLOB = "*/.workbuddy/memory/*.md"
+MEMORY_GLOB = "**/.workbuddy/memory/*.md"
+LEDGER_DATE = re.compile(r"^##\s+(\d{4}-\d{2}-\d{2})", re.M)
 # 同时接受反斜杠与正斜杠：日志里两种写法都出现过
 REPO_PAT = re.compile(r"[A-Za-z]:[\\/]repos[\\/]([A-Za-z0-9_.-]+)")
 COMMIT_PAT = re.compile(r"\b[0-9a-f]{7,40}\b")
@@ -38,7 +39,8 @@ def _sections(text: str) -> list[dict]:
 
 
 def scan(source: Path, month: str) -> dict:
-    files = sorted(Path(source).glob(MEMORY_GLOB))
+    files = [f for f in sorted(Path(source).glob(MEMORY_GLOB))
+             if f.name != "MEMORY.md"]
     by_date: dict[str, list[dict]] = {}
     for f in files:
         m = DATE_IN_NAME.search(f.name)
@@ -89,14 +91,17 @@ def scan(source: Path, month: str) -> dict:
         "month": month, "source": str(source),
         "days": days, "day_count": len(days),
         "entry_count": sum(d["sources"] for d in days),
-        "duplicates": sum(d["duplicates"] for d in days),
+        "duplicates": sum(d["duplicates"] for d in days),  # 重复的**章节**数
         "commits": len({c for d in days for c in d["commits"]}),
         "repos": sorted(repos_count.items(), key=lambda x: -x[1]),
     }
 
 
 def render(data: dict) -> str:
-    lines = [f"# 月账草稿 · {data['month']}", ""]
+    title = f"# 月账草稿 · {data['month']}"
+    if data.get("host"):
+        title = f"# {data['host']} 月账草稿 · {data['month']}"
+    lines = [title, ""]
     lines.append(f"> 来源：`{data['source']}`（`*/.workbuddy/memory/*.md`）")
     lines.append(f"> 覆盖 {data['day_count']} 天、{data['entry_count']} 条日志"
                  f"（去重 {data['duplicates']} 条）、涉及 {len(data['repos'])} 个仓库、"
@@ -122,6 +127,14 @@ def render(data: dict) -> str:
             more = f" 等 {len(d['commits'])} 个" if len(d["commits"]) > 6 else ""
             lines.append(f"- 提交：{shown}{more}")
         lines.append("")
+    if data.get("ledger"):
+        lines += ["## 与现有月账的差", "",
+                  f"> 对照：`{data['ledger']}`",
+                  f"> 已入账 {len(data.get('covered', []))} 天；"
+                  f"有日报但未入账 **{len(data.get('unbooked', []))}** 天", ""]
+        if data.get("unbooked"):
+            lines.append("- 未入账日期：" + "、".join(data["unbooked"]))
+            lines.append("")
     lines += ["## 待补（草稿不代替判断）", "",
               "- [ ] 本月的阻塞与决策（日报里通常只有结果，没有取舍）",
               "- [ ] 跨日任务的归并（同一任务连续多天出现）",
@@ -130,8 +143,22 @@ def render(data: dict) -> str:
     return "\n".join(lines)
 
 
-def write(source: Path, month: str, out: Path) -> dict:
+def ledger_dates(ledger: Path) -> set[str]:
+    if not Path(ledger).is_file():
+        return set()
+    text = Path(ledger).read_text(encoding="utf-8", errors="replace")
+    return set(LEDGER_DATE.findall(text))
+
+
+def write(source: Path, month: str, out: Path, ledger: Path | None = None,
+          host: str = "") -> dict:
     data = scan(source, month)
+    if ledger:
+        covered = ledger_dates(ledger)
+        data["ledger"] = str(ledger)
+        data["covered"] = sorted(d for d in covered if d.startswith(month))
+        data["unbooked"] = [d["date"] for d in data["days"]
+                            if d["date"] not in covered]
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(render(data) + "\n", encoding="utf-8")
@@ -146,11 +173,13 @@ def main(argv: list[str] | None = None) -> int:
     dr.add_argument("--month", required=True)
     dr.add_argument("--source", type=Path, default=Path.home() / "WorkBuddy")
     dr.add_argument("--out", type=Path, required=True)
+    dr.add_argument("--ledger", type=Path, default=None, help="现有月账，用于对照未入账日期")
+    dr.add_argument("--host", default="")
     dr.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
 
     if args.action == "draft":
-        data = write(args.source, args.month, args.out)
+        data = write(args.source, args.month, args.out, args.ledger, args.host)
         if args.json:
             print(json.dumps({k: v for k, v in data.items() if k != "days"},
                              ensure_ascii=False, indent=2))

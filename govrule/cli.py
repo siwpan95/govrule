@@ -1306,6 +1306,8 @@ def main(argv: list[str] | None = None) -> int:
     _lgd.add_argument("--month", required=True)
     _lgd.add_argument("--source", type=Path, default=Path.home() / "WorkBuddy")
     _lgd.add_argument("--out", type=Path, required=True)
+    _lgd.add_argument("--ledger", type=Path, default=None)
+    _lgd.add_argument("--host", default="")
     _lgd.add_argument("--json", action="store_true")
 
     kb = sub.add_parser("kb", allow_abbrev=False, help="知识库：build / search / list（给 agent 用）")
@@ -1772,7 +1774,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "monthly":
             from . import ledger as _ledger
             argv = ["draft", "--month", args.month, "--source", str(args.source),
-                    "--out", str(args.out)]
+                    "--out", str(args.out), "--host", args.host]
+            if args.ledger:
+                argv += ["--ledger", str(args.ledger)]
             if args.json:
                 argv.append("--json")
             return _ledger.main(argv)

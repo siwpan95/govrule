@@ -4858,3 +4858,25 @@ class TestMonthlyLedger(unittest.TestCase):
         assert data["entry_count"] == 2 and data["duplicates"] == 1
         assert data["days"][0]["repos"] == ["allin"]
         assert data["days"][0]["commits"] == ["3755c4c"]
+
+
+class TestLedgerGap(unittest.TestCase):
+    """对照现有月账：列出「有日报但未入账」的日期。"""
+
+    def test_unbooked_dates(self):
+        import tempfile
+        from govrule.ledger import write
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        for day in ("2026-11-01", "2026-11-02"):
+            d = root / "s" / ".workbuddy" / "memory"
+            d.mkdir(parents=True, exist_ok=True)
+            (d / f"{day}.md").write_text(f"## 事项\n- {day} 做了事\n", encoding="utf-8")
+        ledger = root / "ledger.md"
+        ledger.write_text("## 2026-11-01 · 已记\n", encoding="utf-8")
+        out = root / "draft.md"
+        data = write(root, "2026-11", out, ledger=ledger)
+        assert data["covered"] == ["2026-11-01"]
+        assert data["unbooked"] == ["2026-11-02"]
+        assert "未入账 **1** 天" in out.read_text(encoding="utf-8")
