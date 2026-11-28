@@ -14,6 +14,47 @@ skip_rules:
 # 否则本仓自己的 g01/g03 会把夹具当违规（实测过：假凭证与假盘符都被命中）。
 
 cases:
+  # 契约判据的三态：边界自洽 / 自相矛盾 / 禁止面为空。
+  # 2026-11-29 起不再要求固定短语（各仓禁止面本就不同），只判 owns 与 forbids 是否相交。
+  - id: agent-contract-ok
+    rule: agent.entrypoint
+    expect: pass
+    files:
+      agent.contract.yml: |
+        schema: agent-entry-contract/v1
+        repo: demo
+        role: 演示仓
+        entrypoint: README.md
+        controlled_by: agent
+        owns: 事实源/文档枢纽
+        forbids: 会话总控/判据 DSL
+
+  - id: agent-contract-overlap
+    rule: agent.entrypoint
+    expect: F-AGENT-CONTRACT
+    files:
+      agent.contract.yml: |
+        schema: agent-entry-contract/v1
+        repo: demo
+        role: 演示仓
+        entrypoint: README.md
+        controlled_by: agent
+        owns: 判据 DSL/交付
+        forbids: 判据 DSL
+
+  - id: agent-contract-forbids-empty
+    rule: agent.entrypoint
+    expect: F-AGENT-CONTRACT
+    files:
+      agent.contract.yml: |
+        schema: agent-entry-contract/v1
+        repo: demo
+        role: 演示仓
+        entrypoint: README.md
+        controlled_by: agent
+        owns: 事实源
+        forbids: ""
+
   - id: g01-dead-root
     rule: g01.dead-root
     expect: F-DEAD-ROOT
