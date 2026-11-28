@@ -1203,6 +1203,9 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--order-id", default="", help="执行的是哪张单（work_order / production_order 的 id）")
     run.add_argument("--parent-run-id", default="", help="返工时指向上一张 run（可追溯的返工链）")
     run.add_argument("--material", action="append", default=[], help="本次用到的物料路径（可重复，记内容摘要）")
+    run.add_argument("--sign", action="store_true",
+                     help="用本地 Ed25519 私钥签记录（actor.verified 仅在签名后为 true）")
+    run.add_argument("--identity-dir", type=Path, default=None, help="身份目录（默认 evidence/identity）")
     run.add_argument("--record-dir", type=Path, default=None,
                      help="把本次判定写成执行记录（ERP 式可追溯：who/inputs/outputs/when）")
     run.add_argument("--rule", action="append", default=[],
@@ -1213,6 +1216,13 @@ def main(argv: list[str] | None = None) -> int:
                      help="g20 SELF-IDENTITY 的显式 input：当前主机名（缺省取本机 platform.node()）")
     run.add_argument("--rev", default="HEAD", help="g08 删除留证：判哪个提交（缺省 HEAD）")
     run.add_argument("--range", default=None, help="g08 删除留证：判提交范围 A..B（覆盖 --rev）")
+
+    idp = sub.add_parser("identity", allow_abbrev=False,
+                         help="本地执行身份：init / show / verify（Ed25519）")
+    idp.add_argument("action", choices=["init", "show", "verify"])
+    idp.add_argument("--dir", type=Path, default=None)
+    idp.add_argument("--name", default="")
+    idp.add_argument("--record", type=Path, default=None)
 
     fl = sub.add_parser("flow", allow_abbrev=False,
                         help="制品流水：从 run record 派生消费/产出事件（幂等）")
@@ -1564,6 +1574,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"ledger: {args.ledger}")
             return EXIT_OK
 
+        if args.cmd == "identity":
+            from . import identity as _identity
+            return _identity.main([args.action,
+                                   *(["--dir", str(args.dir)] if args.dir else []),
+                                   *(["--name", args.name] if args.name else []),
+                                   *(["--record", str(args.record)] if args.record else [])])
+
         if args.cmd == "flow":
             from . import flow as _flow
             return _flow.main([args.action, "--runs-dir", str(args.runs_dir),
@@ -1697,6 +1714,9 @@ def main(argv: list[str] | None = None) -> int:
                           order_id=getattr(args, "order_id", ""),
                           parent_run_id=getattr(args, "parent_run_id", ""),
                           materials=getattr(args, "material", []) or [])
+        if getattr(args, "sign", False):
+            from . import identity as _identity
+            rec = _identity.sign(rec, getattr(args, "identity_dir", None))
         print(f"run-record: {_runs.write(record_dir, rec)}", file=sys.stderr)
 
     if getattr(args, "format", "text") == "sarif":

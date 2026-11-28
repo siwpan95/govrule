@@ -3750,3 +3750,49 @@ class TestFlowLedger(unittest.TestCase):
         flow.build(runs, out)
         for e in flow.load(out):
             assert not ({"qty", "balance", "stock"} & set(e))
+
+
+class TestIdentity(unittest.TestCase):
+    """本地身份：签名可验；改一个字节即失败；未签名时 verified 必须为 false。"""
+
+    def _signed(self, root: Path) -> dict:
+        from govrule import identity, runs
+        from govrule.values import Verdict
+
+        class R:
+            rule_id = "x.demo"
+            verdict = Verdict.PASS
+            scanned = 1
+            findings: list = []
+
+        identity.init(root / "id", "tester")
+        rules_dir = root / "rules"
+        rules_dir.mkdir(exist_ok=True)
+        (rules_dir / "r.rule").write_text("rule x.demo\n", encoding="utf-8")
+        rec = runs.build("run", root, rules_dir, [R()], 0, "pass", "2026-11-28T00:00:00+00:00")
+        assert rec["actor"]["verified"] is False
+        return identity.sign(rec, root / "id")
+
+    def test_sign_and_verify(self):
+        import tempfile
+        from govrule import identity
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        rec = self._signed(root)
+        assert rec["actor"]["verified"] is True
+        ok, reason = identity.verify(rec, root / "id")
+        assert ok, reason
+
+    def test_tamper_detected(self):
+        import tempfile
+        from govrule import identity
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        rec = self._signed(root)
+        rec["outputs"]["verdict"] = "fail"                 # 事后改结论
+        ok, reason = identity.verify(rec, root / "id")
+        assert not ok

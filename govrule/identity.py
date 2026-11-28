@@ -1,0 +1,124 @@
+"""本地执行身份：Ed25519 签名（无 OIDC/CA 环境下的最低成本）。
+
+威胁模型（必须说清，不吹）：
+- 能防：事后改 run record、换文件冒充、把 A 的产出记到 B 名下（需要 A 的私钥）；
+- 不能防：私钥泄露、签名者本人撒谎、时间戳伪造（无可信时间源）。
+
+所以 `actor.verified=true` 只表示「这条记录由持有该公钥对应私钥的人签过」，
+不表示「这个人是谁」——身份到人的映射仍需外部目录（未建）。
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import stat
+import sys
+from pathlib import Path
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+
+SCHEMA = "govrule/identity/v1"
+
+
+def _dir(base: Path | None) -> Path:
+    return Path(base) if base else Path("evidence/identity")
+
+
+def fingerprint(pub: bytes) -> str:
+    return hashlib.sha256(pub).hexdigest()[:16]
+
+
+def init(base: Path | None = None, name: str = "") -> dict:
+    d = _dir(base)
+    d.mkdir(parents=True, exist_ok=True)
+    key_path = d / "ed25519.key"
+    if key_path.exists():
+        raise FileExistsError(f"{key_path} 已存在：身份不覆盖，避免历史签名失效")
+    priv = Ed25519PrivateKey.generate()
+    pem = priv.private_bytes(serialization.Encoding.PEM,
+                             serialization.PrivateFormat.PKCS8,
+                             serialization.NoEncryption())
+    key_path.write_bytes(pem)
+    if os.name != "nt":
+        key_path.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    pub = priv.public_key().public_bytes(serialization.Encoding.Raw,
+                                         serialization.PublicFormat.Raw)
+    doc = {"schema": SCHEMA, "alg": "ed25519", "name": name,
+           "public_key": base64.b64encode(pub).decode(),
+           "fingerprint": fingerprint(pub)}
+    (d / "public.json").write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n",
+                                   encoding="utf-8")
+    return doc
+
+
+def _canonical(record: dict) -> bytes:
+    body = {k: v for k, v in record.items() if k != "signature"}
+    return json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def sign(record: dict, base: Path | None = None) -> dict:
+    d = _dir(base)
+    key_path = d / "ed25519.key"
+    if not key_path.is_file():
+        raise FileNotFoundError(f"{key_path} 不存在：先跑 identity init")
+    priv = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
+    pub = priv.public_key().public_bytes(serialization.Encoding.Raw,
+                                         serialization.PublicFormat.Raw)
+    # 先把 actor.verified 置为最终值，再签——否则签的是「改之前」的内容，必然验不过
+    out = dict(record)
+    if isinstance(out.get("actor"), dict):
+        out["actor"] = dict(out["actor"], verified=True, key_fingerprint=fingerprint(pub))
+    sig = priv.sign(_canonical(out))
+    out["signature"] = {"alg": "ed25519", "key_fingerprint": fingerprint(pub),
+                        "sig": base64.b64encode(sig).decode()}
+    return out
+
+
+def verify(record: dict, base: Path | None = None) -> tuple[bool, str]:
+    sig = record.get("signature") or {}
+    if not sig.get("sig"):
+        return False, "无签名"
+    pub_path = _dir(base) / "public.json"
+    if not pub_path.is_file():
+        return False, "无公钥登记"
+    pub_doc = json.loads(pub_path.read_text(encoding="utf-8"))
+    if sig.get("key_fingerprint") != pub_doc.get("fingerprint"):
+        return False, "公钥指纹不符"
+    pub = Ed25519PublicKey.from_public_bytes(base64.b64decode(pub_doc["public_key"]))
+    try:
+        pub.verify(base64.b64decode(sig["sig"]), _canonical(record))
+        return True, "ok"
+    except Exception as exc:                            # noqa: BLE001
+        return False, f"验签失败：{exc}"
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+    ap = argparse.ArgumentParser(prog="identity", description="本地执行身份（Ed25519）")
+    ap.add_argument("action", choices=["init", "show", "verify"])
+    ap.add_argument("--dir", type=Path, default=None)
+    ap.add_argument("--name", default="")
+    ap.add_argument("--record", type=Path, default=None, help="verify 的 run record 文件")
+    args = ap.parse_args(argv)
+    d = _dir(args.dir)
+
+    if args.action == "init":
+        print(json.dumps(init(args.dir, args.name), ensure_ascii=False, indent=2))
+        return 0
+    if args.action == "show":
+        p = d / "public.json"
+        if not p.is_file():
+            print("尚未初始化（identity init）", file=sys.stderr)
+            return 2
+        print(p.read_text(encoding="utf-8"))
+        return 0
+    if not args.record or not args.record.is_file():
+        print("verify 需要 --record", file=sys.stderr)
+        return 2
+    ok, reason = verify(json.loads(args.record.read_text(encoding="utf-8")), args.dir)
+    print(("OK " if ok else "FAIL ") + reason)
+    return 0 if ok else 1

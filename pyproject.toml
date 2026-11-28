@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "govrule"
-version = "0.100.0"
+version = "0.101.0"
 description = "治理规则 DSL：四值判据 + 证据 + 基线棘轮（离线、零第三方依赖）"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -23,7 +23,7 @@ classifiers = [
 
 # 运行期零第三方依赖：这是从 allin-governance 继承的产品不变量，
 # 不是「暂时没用到」。加依赖要先证明「不加就做不到」。
-dependencies = ["zhuangtaiji>=1.1"]
+dependencies = ["zhuangtaiji>=1.1", "cryptography>=41"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]

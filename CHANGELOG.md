@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## 0.101.0 —— 2026-11-28
+
+### 本地执行身份：actor.verified 不再恒为 false
+`govrule identity init|show|verify` + `run --sign`：Ed25519 本地密钥（`cryptography`），
+签名覆盖规范化后的整条记录（除 signature 自身）。
+
+- 签名前先把 `actor.verified` 置为最终值再签——**首版顺序写反了，验签必失败**，已修；
+- 改一个字节（例如把 verdict 从 pass 改成 fail）验签即失败，测试守着；
+- 威胁模型写进模块注释：**能防事后篡改，不能防私钥泄露/签名者撒谎/时间戳伪造**。
+  `verified=true` 只表示「由该公钥对应私钥签过」，不等于「这个人是谁」。
+
+依赖新增 `cryptography>=41`（第二个非标准库依赖，代价记账）。
+
+257 → 259 测试。
+
 ## 0.100.0 —— 2026-11-28
 
 ### 制品流水：引用事件，不是库存
