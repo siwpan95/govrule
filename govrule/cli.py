@@ -1214,6 +1214,13 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--rev", default="HEAD", help="g08 删除留证：判哪个提交（缺省 HEAD）")
     run.add_argument("--range", default=None, help="g08 删除留证：判提交范围 A..B（覆盖 --rev）")
 
+    fl = sub.add_parser("flow", allow_abbrev=False,
+                        help="制品流水：从 run record 派生消费/产出事件（幂等）")
+    fl.add_argument("action", choices=["build", "list"])
+    fl.add_argument("--runs-dir", type=Path, default=Path("evidence/runs"))
+    fl.add_argument("--out", type=Path, default=Path("evidence/flows.jsonl"))
+    fl.add_argument("--json", action="store_true")
+
     od = sub.add_parser("order", allow_abbrev=False,
                         help="订单状态机（意图）：open / move / list")
     od.add_argument("action", choices=["open", "move", "list"])
@@ -1556,6 +1563,11 @@ def main(argv: list[str] | None = None) -> int:
                   + (" retry-pass" if rec.passed_after_retry else ""))
             print(f"ledger: {args.ledger}")
             return EXIT_OK
+
+        if args.cmd == "flow":
+            from . import flow as _flow
+            return _flow.main([args.action, "--runs-dir", str(args.runs_dir),
+                               "--out", str(args.out)] + (["--json"] if args.json else []))
 
         if args.cmd == "order":
             from . import orders as _orders

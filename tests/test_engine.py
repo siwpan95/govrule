@@ -3698,3 +3698,55 @@ class TestOrderStateMachine(unittest.TestCase):
         p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         ok, _ = orders.move(rec["order_id"], "start", root)
         assert ok, "状态必须由 history 决定，而不是文件里的 state 字段"
+
+
+class TestFlowLedger(unittest.TestCase):
+    """制品流水：引用事件，append-only，幂等。"""
+
+    def test_build_is_idempotent(self):
+        import json
+        import tempfile
+        from govrule import flow
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        runs = root / "runs"
+        runs.mkdir()
+        rec = {
+            "run_id": "R1", "order_id": "WO-1", "finished_at": "2026-11-28T00:00:00+00:00",
+            "inputs": {"materials": [{"path": "docs/a.md", "digest": "abc123"}]},
+            "outputs": {"verdict": "pass", "exit": 0},
+        }
+        (runs / "R1.json").write_text(json.dumps(rec), encoding="utf-8")
+        out = root / "flows.jsonl"
+
+        first = flow.build(runs, out)
+        second = flow.build(runs, out)
+        assert first["added"] == 2 and second["added"] == 0 and second["skipped"] == 2
+        events = flow.load(out)
+        kinds = sorted(e["kind"] for e in events)
+        assert kinds == ["consume", "produce"]
+        consume = next(e for e in events if e["kind"] == "consume")
+        assert consume["target"] == {"path": "docs/a.md", "revision": "abc123"}
+        produce = next(e for e in events if e["kind"] == "produce")
+        assert produce["verdict"] == "pass" and len(produce["target"]["revision"]) == 12
+
+    def test_no_quantity_fields(self):
+        """知识不守恒：流水里不允许出现数量/结存字段。"""
+        import json
+        import tempfile
+        from govrule import flow
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        runs = root / "runs"
+        runs.mkdir()
+        (runs / "R.json").write_text(json.dumps({
+            "run_id": "R", "inputs": {"materials": []}, "outputs": {"verdict": "pass"},
+        }), encoding="utf-8")
+        out = root / "f.jsonl"
+        flow.build(runs, out)
+        for e in flow.load(out):
+            assert not ({"qty", "balance", "stock"} & set(e))

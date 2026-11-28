@@ -1,5 +1,22 @@
 # CHANGELOG
 
+## 0.100.0 —— 2026-11-28
+
+### 制品流水：引用事件，不是库存
+对象链的最后一环补上。`govrule flow build` 从 run record 派生：
+
+- **consume**：`run.inputs.materials[]` → (path, revision/digest) 的引用事件；
+- **produce**：run record 自身作为产出物（run_id + 内容摘要 + verdict）。
+
+三条纪律：
+1. **append-only**：同一 `(run_id, kind, target, revision)` 只写一次，重跑 build 幂等；
+2. **可重算**：流水是 run record 的派生，源头是 record——record 变了流水可重建；
+3. **无数量**：不记 qty/结存/余额（知识被引用不减损），测试守着这条。
+
+CLI：`govrule flow build|list --runs-dir --out`。
+
+255 → 257 测试。
+
 ## 0.99.0 —— 2026-11-28
 
 ### 订单状态机：吃掉 zhuangtaiji，不自研
