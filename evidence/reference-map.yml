@@ -17,7 +17,7 @@ rules:
     #: GATE_SELF_FIXTURE（门禁脚本内自测样例里的路径字面量）。
     #: 理由：豁免要靠「这行是不是示例」这种语义判断，行级正则判不准；
     #: 宁可多报（人工用 gov-paths: allow 标注），也不放过真实路径。
-    known_over_classes: [DOCSTRING_SAMPLE, GATE_SELF_FIXTURE]
+    known_over_classes: [DOCSTRING_SAMPLE, GATE_SELF_FIXTURE, DSL_DATAFILE_PATHS]
     note: >-
       参照的判据是 parent_missing ∪ machine_bound（读 g01_paths.py 当前快照得出）：
       父目录不存在，**或**路径绑定到具体机器（非 C 盘，或 C 盘下的具体用户目录；

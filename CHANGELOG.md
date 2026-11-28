@@ -1,5 +1,26 @@
 # CHANGELOG
 
+## 0.83.3 —— 2026-11-28
+
+### 9 条真死根 + DSL_DATAFILE_PATHS 类 + REC-041
+
+g01 的 3 条 only_dsl 分歧逐条人工核实，**全部是真缺陷**（G 盘 2026-09-24 已物理移除、
+`C:\chrome_profiles` 实测不存在）：
+
+- radio_special_instruments ×7（demo yaml sample_path ×5、download_all.py 模板 ×1、
+  sfx_to_pool.py env 缺省 ×1，全指向 `G:/music`、`G:/tools`）
+- image-scraper ×2（browser.py chrome profile 目录、vendor/cordis.lock provenance 指向 G:/repos）
+- d20-table-link ×1（注释惯例描述「通常是 G:\repos」）
+
+参照漏判机制：`.lock` 在其 SKIP_EXTENSIONS、yaml 样例行按 report-only 豁免、注释行豁免。
+**处理**：判据不放宽（收窄等于把漏网制度化）；按 gitleaks 惯例（宽扫 + 仓级 allowlist，
+REC-041），修复责任在受影响仓——用自己的 `.govrule.yml` 豁免或改路径（env 化/迁盘是
+运行时决策，须仓主拍板，不代修）。台账新类 **DSL_DATAFILE_PATHS**（方向"本仓更宽"），
+同步进 reference-map g01 的 known_over_classes。
+
+**归因终态**：130 条分歧 → **129 已解释**；write-agent 复跑遇参照 ENV 瞬态挂（记 void
+待干净复跑）、weor 空单元注记待落。**M2 仍 HOLD**。216 测试；本仓 0 阻断。
+
 ## 0.83.2 —— 2026-11-28
 
 ### g19 分歧归因闭合 + 两个差异类登记 + REC-040
