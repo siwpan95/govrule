@@ -1,5 +1,24 @@
 # CHANGELOG
 
+## 0.84.0 —— 2026-11-28
+
+### g19.command-targets 新增「最近包根」解析基准（判据能力，非放宽）
+
+all_resolve 的存在性判定从三基准扩到四基准：仓根 → 文档目录 → **最近包根（新）** → 后缀匹配。
+从文档所在目录向上找最近的包清单（pyproject / package.json / Cargo.toml / setup.py /
+setup.cfg / go.mod），目标相对该包根解析——文档常以「包根为 cwd」写命令
+（`cd localapp && python server.py`），与 ESLint/TS 对最近 package.json 解析的业界惯例同向。
+
+- **实测修正两类误报**：dev-toolkit `src/pom.mjs`（实际在 pomodmer/src/，8→1）、
+  selftest 双例（包根布局 ok/missing 各一，35 例全绿）。
+- **设计保守处**：包根以包清单为准——players-unified 这类无清单仓不触发该基准，
+  裸名歧义仍在（warn 级，DSL_CMD_TARGET_BARENAME 类覆盖）。不为消灭 warn 引入新噪声。
+- **selftest 抓到实现 bug 一个**：rel 是文档目录相对形态，直接拼包根会双重前缀；
+  需先 relpath 还原原始目标再试探——自测机制再次在自家提交前拦住自己。
+
+216 测试 + selftest 35 例全绿。
+
+
 ## 0.83.3 —— 2026-11-28
 
 ### 9 条真死根 + DSL_DATAFILE_PATHS 类 + REC-041

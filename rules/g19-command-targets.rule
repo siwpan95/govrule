@@ -1,9 +1,14 @@
 # 文档代码段里的命令目标必须存在（g19 的另一面）
 # 链接检查只能发现 [x](y) 断了，发现不了「README 让你跑 node src/cli.mjs，而文件早改名了」。
-# 解析基准有三个（逐个试，任一存在即算存在）：
+# 解析基准有四个（逐个试，任一存在即算存在）：
 #   1. 仓根——大多数 README 从根写路径；
 #   2. 文档所在目录——与 GitHub 渲染一致；
-#   3. 后缀匹配——文档常写「子项目内路径」（先 `cd host-js` 再 `node src/index.mjs`）。
+#   3. 最近包根（0.84.0）——从文档目录向上找最近的包清单（pyproject/package.json/...），
+#      目标相对该包根解析。文档常以「包根为 cwd」写命令（`cd localplayer && python server.py`），
+#      与 ESLint/TS 对最近 package.json 解析的业界惯例同向。
+#      实测修正两类误报：players-unified `server.py`（实际在 localplayer/server.py）、
+#      dev-toolkit `src/pom.mjs`（实际在 pomodmer/src/pom.mjs）。
+#   4. 后缀匹配——文档常写「子项目内路径」（先 `cd host-js` 再 `node src/index.mjs`）。
 # 第一版只用了基准 1，而头部写的是基准 2：文档与实现不一致，实测 7 条抽样里 5 条是误报。
 
 rule g19.command-targets

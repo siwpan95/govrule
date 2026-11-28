@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from pathlib import Path
 
 from .astnodes import Call, Rule, Str, StructuredAssert
 from .diagnostics import Diagnostic, DiagnosticError
@@ -234,9 +235,9 @@ def _all_resolve(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
     # 刚写好还没 git add 的文档是真文件，不是断链（实测：新笔记未 add 时报 F-LINK-MISSING）。
     # 枚举（扫哪些文件）用 tracked，存在性用 stat——两者是不同的语义。
     def _exists(rel: str, doc: str = "") -> bool:
-        """目标是否存在。**两个基准都要试**：仓根与文档所在目录。
+        """目标是否存在。**三个基准依次试**：仓根、文档所在目录、最近包根；最后后缀匹配。
 
-        为什么要两个：文档里的 `node src/index.mjs` 往往是相对**子项目目录**写的，
+        为什么要有后两个：文档里的 `node src/index.mjs` 往往是相对**子项目目录**写的，
         只按仓根解析会把它判成断链——实测 bloodmusic 的 `src/index.mjs`
         实际在 `host-js/src/index.mjs`，7 条抽样里有 5 条属于这类误报。
         """
@@ -246,6 +247,30 @@ def _all_resolve(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
             parent = (repo.root / doc).parent
             if (parent / rel).exists():
                 return True
+        # 最近包根基准（0.84.0）：文档常以「包根为 cwd」写命令（`cd localapp && python server.py`）。
+        # 从文档所在目录向上找最近的包清单，目标相对该包根解析——与 ESLint/TS 对最近
+        # package.json 解析的业界惯例同向。注意 rel 已是**文档目录相对**形态
+        # （extract_md_commands 预解析过），所以先还原出「相对文档目录的原始目标」，
+        # 再用「包根 + 原始目标」试探——直接拼 rel 会得到双重前缀（实测 selftest 抓到）。
+        if doc:
+            import posixpath as _pp
+            rel_norm = rel.replace("\\", "/")
+            doc_dir = _pp.dirname(doc.replace("\\", "/"))
+            try:
+                raw = _pp.relpath(rel_norm, doc_dir) if doc_dir else rel_norm
+            except ValueError:
+                raw = rel_norm
+            cur = (repo.root / doc).parent
+            root_p = Path(repo.root)
+            manifests = ("pyproject.toml", "package.json", "Cargo.toml",
+                         "setup.py", "setup.cfg", "go.mod")
+            while True:
+                if any((cur / m).exists() for m in manifests):
+                    if (cur / raw).exists():
+                        return True
+                if cur == root_p or root_p not in cur.parents:
+                    break
+                cur = cur.parent
         # 后缀匹配：文档里的命令常写子项目内路径（README 先 `cd host-js` 再 `node src/index.mjs`）。
         # 只看「同后缀是否存在」会放宽召回，但对比「要求路径必须在仓根」的误报率（实测 5/7），
         # 这个取舍更划算：真正写错的路径（`src/indx.mjs`）依然匹配不到。

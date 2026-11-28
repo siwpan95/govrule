@@ -338,3 +338,38 @@ cases:
     files:
       src/e.py: |
         CONFIG = "aGVsbG8gd29ybGQgZnJvbSBnb3ZydWxlIHRlc3QgZml4dHVyZQ=="
+
+  # ── 最近包根基准（0.84.0）：文档以「包根为 cwd」写命令 ──
+  # docs 嵌在子包里，命令目标是相对包根的裸名；包根有 pyproject.toml。
+  - id: g19-command-target-package-root-ok
+    rule: g19.command-targets
+    expect: pass
+    files:
+      localapp/pyproject.toml: |
+        [project]
+        name = "localapp"
+      localapp/server.py: |
+        print("hi")
+      localapp/docs/USAGE.md: |
+        # 用法
+
+        ```bash
+        python server.py
+        ```
+
+  # 同布局但目标真不存在：包根基准救不了它，必须仍然红。
+  - id: g19-command-target-package-root-missing
+    rule: g19.command-targets
+    expect: F-CMD-TARGET
+    files:
+      localapp/pyproject.toml: |
+        [project]
+        name = "localapp"
+      localapp/server.py: |
+        print("hi")
+      localapp/docs/USAGE.md: |
+        # 用法
+
+        ```bash
+        python vanished.py
+        ```
