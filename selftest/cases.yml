@@ -496,3 +496,56 @@ cases:
 
         > **时点** 2026-11-28
         > @DESKTOP-KQABATS 本机工具链 C:\definitely-not-here-xyz 现已存在
+
+  # ── g08 删除留证（deletion_evidence，0.87.0）──
+  # 判据对象是 git 提交，临时目录非 git 仓 → deletions 显式注入（同 hostname）。
+  - id: g08-deletion-no-evidence
+    rule: g08-deletion-evidence
+    expect: F-DELETION-NO-EVIDENCE
+    files:
+      pyproject.toml: "[project]\n"
+    deletions:
+      - rev: abc1234
+        paths: ["src/legacy.ts"]
+        message: "chore: retire the legacy renderer"
+  - id: g08-deletion-with-table
+    rule: g08-deletion-evidence
+    expect: pass
+    files:
+      pyproject.toml: "[project]\n"
+    deletions:
+      - rev: def5678
+        paths: ["src/legacy.ts"]
+        message: |-
+          chore: retire the legacy renderer
+
+          | 功能面 | 接任者 |
+          | --- | --- |
+          | 渲染推流 | src/renderer.ts |（同一提交内实现）
+          | 排程 | src/scheduler.ts |（既有）
+  - id: g08-deletion-allow-trailer
+    rule: g08-deletion-evidence
+    expect: pass
+    files:
+      pyproject.toml: "[project]\n"
+    deletions:
+      - rev: aaa1111
+        paths: ["src/typo-placeholder.ts"]
+        message: |-
+          chore: drop an empty placeholder file
+
+          gov-deletion: allow
+  - id: g08-deletion-surface-only
+    rule: g08-deletion-evidence
+    expect: F-DELETION-NO-EVIDENCE
+    files:
+      pyproject.toml: "[project]\n"
+    deletions:
+      - rev: bbb2222
+        paths: ["src/old.ts"]
+        message: |-
+          chore: retire
+
+          | 功能面 | 去向 |
+          | --- | --- |
+          | 渲染 | src/renderer.ts |

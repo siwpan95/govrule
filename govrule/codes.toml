@@ -295,3 +295,9 @@ title = "本机分区文件引用了本机不存在的绝对路径（他机路�
 kind = "finding"
 severity = "error"
 since = "0.86.0"
+
+[codes.F-DELETION-NO-EVIDENCE]
+title = "提交删除了文件却没有给出「功能面 × 接任者」删除留证（也无显式豁免注解）"
+kind = "finding"
+severity = "error"
+since = "0.87.0"

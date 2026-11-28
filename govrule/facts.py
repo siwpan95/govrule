@@ -63,6 +63,11 @@ class Repo:
     #: 由调用方注入；CLI 用 --hostname 覆盖，缺省回落 platform.node().lower()）。
     #: 空串 = 未注入，ownership 半边跳过（他机文件在本机判路径属于「拿错盘」）。
     hostname: str = ""
+    #: 删除事件——g08 DELETION-EVIDENCE 的**显式 input**，与 hostname 同构：
+    #: 判据本身不读 git 历史，由调用方（CLI / selftest）注入。
+    #: 每条 = {"rev": 短hash, "paths": [删除路径], "message": 完整提交信息}。
+    #: None = 未注入 → 断言 SKIP（判不了不等于没违规）；空列表 = 注入了「无删除」。
+    deletions: list[dict] | None = None
     _files: list[str] | None = field(default=None, repr=False)
 
     def files(self, pattern: str, exclude: tuple[str, ...] = ()) -> list[str]:
@@ -410,3 +415,56 @@ EXTRACTORS = {
     "filename": extract_filenames,
     "file-meta": extract_file_meta,
 }
+
+
+# ------------------------------------------------------------------ git 历史（g08 显式 input）
+
+def collect_deletions(root: Path, revision: str = "HEAD", revision_range: str = "") -> list[dict] | None:
+    """采集提交里的删除事件，作为 g08 断言的显式 input。
+
+    判据（参照 tools/gate/governance/gates/g08_deletion_evidence.py）判的是提交历史，
+    不是工作树文件——所以不能走 `Repo.files()`。按 OPA 教训，采集在调用方做、
+    判据只读注入的事实，正好与 hostname 同构。
+
+    - `revision_range`（A..B）覆盖 `revision`；空 range 时只判一个提交。
+    - 只保留**有删除**的提交（无删除提交在参照里 exempt，不进判定域）。
+    - 非 git 仓 / git 不可用 → 返回 None（未注入 → SKIP，不虚报 PASS）。
+    """
+    import subprocess
+
+    if not (root / ".git").exists():
+        return None
+
+    def git(args: list[str]) -> subprocess.CompletedProcess | None:
+        try:
+            cp = subprocess.run(["git", *args], cwd=str(root),
+                                capture_output=True, timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return cp if cp.returncode == 0 else None
+
+    if revision_range:
+        cp = git(["rev-list", "--reverse", revision_range])
+        if cp is None:
+            return None
+        revs = cp.stdout.decode("utf-8", "replace").split()
+    else:
+        revs = [revision]
+
+    out: list[dict] = []
+    for rev in revs:
+        dt = git(["diff-tree", "--no-commit-id", "--name-status", "-r", "--no-renames", rev])
+        if dt is None:
+            return None                      # 任一提交读不出来 = 判不全，宁可 SKIP
+        deleted = [f.split("\t", 1)[1] for f in dt.stdout.decode("utf-8", "replace").splitlines()
+                   if "\t" in f and f.split("\t", 1)[0].strip() == "D"]
+        if not deleted:
+            continue
+        cp = git(["log", "-1", "--format=%B", rev])
+        if cp is None:
+            return None
+        short = git(["rev-parse", "--short", rev])
+        rev_short = short.stdout.decode("utf-8", "replace").strip() if short else rev
+        out.append({"rev": rev_short, "paths": deleted,
+                    "message": cp.stdout.decode("utf-8", "replace")})
+    return out

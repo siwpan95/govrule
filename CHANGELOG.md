@@ -1,3 +1,23 @@
+## 0.87.0 —— 2026-11-28
+
+### 删除留证：deletion_evidence 条件蕴含（g08 ✗ → ✅）
+
+ROADMAP §6 的 B 方向（git 历史）落地（REC-044），最后一道 ✗ 门禁转为可表达：
+
+- **操作性定义**（参照 `g08_deletion_evidence` 的 DSL 化）：提交删除了路径 ⇒ 提交信息须带
+  「功能面 × 接任者」表格（两标记词 + ≥2 行表格行），或显式 git trailer `gov-deletion: allow`；
+  无删除提交不判。定义与 Conventional Commits（footer=git trailer）及 Nygard/MADR
+  （`superseded by` 指向接任者）两条一手同构。
+- **删除事件做显式 input**（与 hostname 同构，OPA 教训）：`Repo.deletions` 是判据唯一入口，
+  CLI 用只读 `git diff-tree --name-status` + `git log -1` 懒采集（仅当规则集含
+  `deletion_evidence` 断言时才起 git 子进程，默认路径零开销），`--rev` / `--range` 控制范围；
+  selftest 用 `deletions:` 字段声明式注入（临时目录非 git 仓）。未注入 → SKIP，不虚报 PASS。
+- 新断言 `deletion_evidence(/功能面/, /接任者/, 最少表格行, /豁免注解/)`：四参数全写在规则里，
+  改口径改规则不改引擎；新码 `F-DELETION-NO-EVIDENCE` 入闭集。
+- **对照参照逐提交实测对齐**：HEAD 0 / b5523ed 1 / 26fd5ed 1 / range `26fd5ed^..b5523ed` 2 findings，
+  双方 finding 集合一致（扫描面口径不同：DSL 只留删除提交，参照计入无删除提交后 exempt）。
+- selftest +4 例（51 例全绿）；216 引擎测试通过。g08 规则标 experimental，待 M2 影子零分歧后进默认门禁。
+
 ## 0.86.0 —— 2026-11-28
 
 ### 主机名注入：self_identity 补齐 g20 最后半边（g20 ◐ → ✅）

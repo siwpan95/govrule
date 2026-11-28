@@ -163,6 +163,7 @@ def check(rule: Rule) -> list[Diagnostic]:
                           "command_ok", "command_fails",
                           "python_ok", "imports_resolve",
                           "yaml_ok", "expiry_ok", "capture_exists", "capture_count", "self_identity",
+                          "deletion_evidence",
                           "yaml_fields", "yaml_expiry",
                           "yaml_expect", "covers",
                           "same_block", "path_exists"}:
@@ -195,6 +196,18 @@ def check(rule: Rule) -> list[Diagnostic]:
             if not ok:
                 out.append(_err("E-TYPE-ASSERT", rule.line, "yaml_expect 需要 (字符串, 字符串, 正则)",
                                 'yaml_expect("f.yml", "a.b[0]", /re/)', str(len(a.args))))
+            return out
+        if a.name == "deletion_evidence":
+            ok = (len(a.args) == 4 and isinstance(a.args[0], Regex)
+                  and isinstance(a.args[1], Regex) and isinstance(a.args[2], Int)
+                  and isinstance(a.args[3], Regex))
+            if not ok:
+                out.append(_err("E-TYPE-ASSERT", rule.line,
+                                "deletion_evidence 需要 (/功能面/, /接任者/, 最少表格行, /豁免注解/)",
+                                "/re/, /re/, Int, /re/", str(len(a.args))))
+            elif a.args[2].value < 1:
+                out.append(_err("E-TYPE-ASSERT", rule.line, "表格最少行数须 ≥1", ">= 1",
+                                str(a.args[2].value)))
             return out
         if a.name in {"yaml_fields", "yaml_expiry"}:
             if len(a.args) != 3 or not all(isinstance(x, Str) for x in a.args):

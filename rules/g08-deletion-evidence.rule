@@ -1,0 +1,24 @@
+# 删除留证：一个提交删了文件，就必须在提交信息里给出「功能面 × 接任者」对照（g08）
+#
+# 与参照 g08_deletion_evidence 的对齐口径：
+#   - 判据对象是 git 提交历史，不是工作树文件——所以走 Repo.deletions 显式 input，
+#     由 CLI 的 collect_deletions（只读 git diff-tree + log -1）采集，判据本身不读 git。
+#   - 条件蕴含：有删除 ⇒ 必须有证据。无删除提交在参照里 exempt，不进判定域。
+#   - 证据三要素（与参照 has_evidence 同构）：功能面标记 + 接任者标记 + ≥2 行表格
+#     （表头 / 分隔 / ≥1 数据行）。显式 git trailer「gov-deletion: allow」可豁免。
+#   - Nygard/MADR 的 superseded 惯例：删除不是抹掉，是标明接任者（见 REC-044）。
+#   - 四个参数全是规则声明的显式口径：改标记词/阈值要改规则，不是改引擎。
+#
+# 本规则 status=experimental：git 历史语义重，待 M2 影子零分歧后进默认门禁。
+
+rule g08-deletion-evidence
+status experimental
+code    F-DELETION-NO-EVIDENCE
+scope   repo ".git/HEAD"
+select  each file
+assert  deletion_evidence(/功能面|capability surface|function surface|surface:/, /接任者|successor|successor:|taken over by|接任/, 2, /gov-deletion: allow/)
+severity blocking
+applies platforms=[nt, posix]
+
+# 不设豁免：参照的豁免是提交信息里的显式 trailer（gov-deletion: allow），
+# 留在证据链里可审计；规则层再开豁免等于把留证判据绕过。

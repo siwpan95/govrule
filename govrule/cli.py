@@ -28,7 +28,7 @@ from . import shadow as shadow_mod
 from . import typeck as tc
 from .diagnostics import Diagnostic, DiagnosticError
 from .evaluator import RuleResult, evaluate
-from .facts import Repo
+from .facts import Repo, collect_deletions
 from .parser import parse
 from .values import (EXIT_BLOCKING, EXIT_INCOMPLETE, EXIT_OK, EXIT_TOOL_ERROR,
                      Verdict, aggregate_verdicts)
@@ -68,11 +68,17 @@ def _resolve_hostname(hostname: str | None) -> str:
 
 
 def run_rules(rules_dir: Path, root: Path, platform: str = "nt", allow_exec: bool = False,
-              include_experimental: bool = False, hostname: str | None = None) -> list[RuleResult]:
+              include_experimental: bool = False, hostname: str | None = None,
+              revision: str = "HEAD", revision_range: str = "") -> list[RuleResult]:
     rules = load_rules(rules_dir)
-    repo = Repo(root, hostname=_resolve_hostname(hostname))
     if not include_experimental:
         rules = [r for r in rules if getattr(r, "status", "active") != "experimental"]
+    # g08 的显式 input 懒采集：只有规则集真的含 deletion_evidence 时才起 git 子进程，
+    # 默认路径零开销（g08 规则本身标 experimental）。
+    deletions = None
+    if any(getattr(getattr(r, "assertion", None), "name", None) == "deletion_evidence" for r in rules):
+        deletions = collect_deletions(root, revision, revision_range)
+    repo = Repo(root, hostname=_resolve_hostname(hostname), deletions=deletions)
     return [evaluate(r, repo, platform, allow_exec) for r in rules]
 
 
@@ -1132,6 +1138,8 @@ def main(argv: list[str] | None = None) -> int:
                      help="连 status=experimental 的规则一起跑（默认跳过）")
     run.add_argument("--hostname", default=None,
                      help="g20 SELF-IDENTITY 的显式 input：当前主机名（缺省取本机 platform.node()）")
+    run.add_argument("--rev", default="HEAD", help="g08 删除留证：判哪个提交（缺省 HEAD）")
+    run.add_argument("--range", default=None, help="g08 删除留证：判提交范围 A..B（覆盖 --rev）")
 
     bw = sub.add_parser("baseline-write", allow_abbrev=False, help="把当下命中写成基线（纯增长会被拒绝）")
     bw.add_argument("--rules", required=True, type=Path)
@@ -1144,6 +1152,8 @@ def main(argv: list[str] | None = None) -> int:
     bw.add_argument("--ci", action="store_true")
     bw.add_argument("--platform", default="nt", choices=["nt", "posix"])
     bw.add_argument("--hostname", default=None, help="g20 显式 input：当前主机名（缺省取本机）")
+    bw.add_argument("--rev", default="HEAD", help="g08 显式 input：判哪个提交")
+    bw.add_argument("--range", default=None, help="g08 显式 input：判提交范围 A..B")
 
     sh = sub.add_parser("shadow", allow_abbrev=False, help="影子运行：与参照实现比对并记账（M2 切换判据）")
     sh.add_argument("--rules", required=True, type=Path)
@@ -1156,6 +1166,8 @@ def main(argv: list[str] | None = None) -> int:
     sh.add_argument("--rule", action="append", default=[], help="只比较这些规则（默认全部）")
     sh.add_argument("--note", default="", help="给这条台账记录加备注（差异类写作 class:<ID>）")
     sh.add_argument("--hostname", default=None, help="g20 显式 input：当前主机名（缺省取本机）")
+    sh.add_argument("--rev", default="HEAD", help="g08 显式 input：判哪个提交")
+    sh.add_argument("--range", default=None, help="g08 显式 input：判提交范围 A..B")
 
     chk = sub.add_parser("check", allow_abbrev=False, help="静态检查（不读仓，只判规则本身）")
     chk.add_argument("--rules", required=True, type=Path)
@@ -1268,7 +1280,9 @@ def main(argv: list[str] | None = None) -> int:
                 return EXIT_TOOL_ERROR
             results = run_rules(args.rules, args.root, args.platform, _allow_exec(args),
                             getattr(args, "include_experimental", False),
-                            getattr(args, "hostname", None))
+                            getattr(args, "hostname", None),
+                            getattr(args, "rev", None) or "HEAD",
+                            getattr(args, "range", None) or "")
             cur = _keys(results, _granularity(args.rules))
             if not cur and not args.allow_empty:
                 # 「写了 0 个键」几乎总是参数或路径出错（实测：--rule 被当成 --rules 的缩写，
@@ -1296,7 +1310,9 @@ def main(argv: list[str] | None = None) -> int:
                 return EXIT_OK if ok else EXIT_BLOCKING
             results = run_rules(args.rules, args.root, args.platform, _allow_exec(args),
                             getattr(args, "include_experimental", False),
-                            getattr(args, "hostname", None))
+                            getattr(args, "hostname", None),
+                            getattr(args, "rev", None) or "HEAD",
+                            getattr(args, "range", None) or "")
             if args.rule:
                 results = [r for r in results if r.rule_id in args.rule]
             code, out = shadow_mod.run_reference(args.reference_cmd, args.root)
@@ -1378,7 +1394,9 @@ def main(argv: list[str] | None = None) -> int:
             return EXIT_OK
         results = run_rules(args.rules, args.root, args.platform, _allow_exec(args),
                             getattr(args, "include_experimental", False),
-                            getattr(args, "hostname", None))
+                            getattr(args, "hostname", None),
+                            getattr(args, "rev", None) or "HEAD",
+                            getattr(args, "range", None) or "")
         if getattr(args, "rule", None):
             results = [r for r in results if r.rule_id in args.rule]
         if not getattr(args, "include_experimental", False):

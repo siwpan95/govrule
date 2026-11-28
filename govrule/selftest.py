@@ -55,6 +55,9 @@ class Case:
     platform: str = "nt"
     #: g20 SELF-IDENTITY 的显式 input：本用例假设的当前主机名（文件名 stem 与它相等才是「本机文件」）
     hostname: str = ""
+    #: g08 DELETION-EVIDENCE 的显式 input：删除事件列表，每项 {rev, paths, message}。
+    #: 临时目录不是 git 仓，判据对象（提交）必须声明式注入，同 hostname。
+    deletions: list[dict] | None = None
     line: int = 0
     #: 已知边界：这条样例期望**不**被检出，用来把判据的边界写下来。
     #: 它不是「通过」，也不该被当成通过——单独统计、单独列。
@@ -114,6 +117,7 @@ def load_manifest(path: Path) -> Manifest:
             rules_dir=str(item.get("rules_dir") or "rules"),
             platform=str(item.get("platform") or "nt"),
             hostname=str(item.get("hostname") or ""),
+            deletions=item.get("deletions"),
             line=int(item.get("line") or 0),
             known_gap=bool(item.get("known_gap")),
         ))
@@ -158,7 +162,8 @@ def run_case(case: Case, rules_root: Path) -> CaseResult:
                 for k, v in SUBSTITUTIONS.items():
                     body = body.replace(k, v)
                 p.write_text(body, encoding="utf-8")
-        result = evaluate(target, Repo(root, hostname=case.hostname), case.platform)
+        result = evaluate(target, Repo(root, hostname=case.hostname,
+                                       deletions=case.deletions), case.platform)
 
     if result.scanned <= 0:
         return CaseResult(case, False, "not-run", "scanned=0：样例空跑，判据没看任何对象")

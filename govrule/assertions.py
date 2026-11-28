@@ -29,6 +29,7 @@ SUPPORTED = {"bijection", "paired_shape", "all_resolve", "all_match",
              "command_ok", "command_fails",
              "python_ok", "imports_resolve",
              "yaml_ok", "expiry_ok", "capture_exists", "capture_count", "self_identity",
+             "deletion_evidence",
              "yaml_fields", "yaml_expiry", "yaml_expect", "covers", "same_block", "path_exists"}
 EXTRACTOR_ARITY = {"files": 1, "md-links": 1, "md-commands": 0}
 
@@ -120,6 +121,8 @@ def evaluate(rule: Rule, repo: Repo, scope_files: list[str], allow_exec: bool = 
         return _capture_count(rule, repo, scope_files)
     if a.name == "self_identity":
         return _self_identity(rule, repo, scope_files)
+    if a.name == "deletion_evidence":
+        return _deletion_evidence(rule, repo)
     if a.name in {"yaml_fields", "yaml_expiry"}:
         return _ledger(rule, repo)
     if a.name in {"command_ok", "command_fails"}:
@@ -505,6 +508,86 @@ def _self_identity(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult
     verdict = Verdict.FAIL if findings else Verdict.PASS
     return RuleResult(rule.rule_id, verdict, len(scope_files), findings=findings,
                       matched=matched, extracted=matched)
+
+
+def _deletion_evidence(rule: Rule, repo: Repo) -> RuleResult:
+    """条件蕴含（g08）：提交里有删除 ⇒ message 必须带「功能面 × 接任者」证据。
+
+    这是参照 g08_deletion_evidence.has_evidence 的 DSL 化：
+
+    ```
+    deletion_evidence(/功能面|capability surface|surface:/,
+                      /接任者|successor|接任/,
+                      2,                       # 表格行最少行数（表头 + 分隔 + ≥1 数据行）
+                      /gov-deletion: allow/)   # 显式豁免注解（git trailer）
+    ```
+
+    四个参数全是显式输入——标记词、阈值、豁免词都由规则声明，判据本身不藏口径
+    （Conventional Commits 教训：footer 是 git trailer，机器可读；改口径要改规则，不是改引擎）。
+
+    - `repo.deletions is None`（未注入 / 非 git 仓）→ SKIP：判不了不等于没违规。
+    - 注入了但列表空（无删除提交）→ PASS，scanned=0（参照：无删除 commit 自动 exempt）。
+    - 每条删除提交：命中 allow 注解 → 豁免；兼具两标记 + 表格行数达标 → 通过；否则出码。
+    """
+    from .astnodes import Int as _I
+    from .astnodes import Regex as _R
+
+    a = rule.assertion
+    assert isinstance(a, StructuredAssert)
+    if repo.deletions is None:
+        return RuleResult(rule.rule_id, Verdict.SKIP, 0,
+                          note="删除事件未注入（非 git 仓或未采集）；判不了不等于没违规")
+    if len(a.args) != 4 or not all(isinstance(x, (_R, _I)) for x in a.args):
+        raise DiagnosticError(Diagnostic(
+            "E-TYPE-ASSERT", "<rule>", rule.line, 1,
+            "deletion_evidence 需要 (/功能面/, /接任者/, 最少表格行, /豁免注解/)",
+            "Regex, Regex, Int, Regex", str(len(a.args))))
+    surface, successor, min_rows, allow = a.args
+    if not isinstance(surface, _R) or not isinstance(successor, _R) or not isinstance(allow, _R):
+        raise DiagnosticError(Diagnostic(
+            "E-TYPE-ASSERT", "<rule>", rule.line, 1,
+            "deletion_evidence 的第 1/2/4 参必须是正则", "Regex, Regex, Int, Regex", "类型不符"))
+    assert isinstance(min_rows, _I)
+    try:
+        sx = re.compile(surface.pattern)
+        nx = re.compile(successor.pattern)
+        ax = re.compile(allow.pattern)
+    except re.error as e:
+        raise DiagnosticError(Diagnostic("E-TYPE-ASSERT", "<rule>", rule.line, 1,
+                                         f"deletion_evidence 正则非法：{e}", "合法正则", ""))
+
+    row_rx = re.compile(r"^\s*\|.*\|\s*$")
+    findings: list[Diagnostic] = []
+    exempted: Counter = Counter()
+    matched = 0
+    for ev in repo.deletions:
+        rev = str(ev.get("rev", "?"))
+        paths = ev.get("paths") or []
+        msg = str(ev.get("message") or "")
+        if ax.search(msg):
+            exempted["gov-deletion: allow"] += 1
+            continue
+        surface_hit = bool(sx.search(msg))
+        successor_hit = bool(nx.search(msg))
+        rows = sum(1 for line in msg.splitlines() if row_rx.match(line))
+        if surface_hit and successor_hit and rows >= min_rows.value:
+            matched += 1
+            continue
+        missing = []
+        if not surface_hit:
+            missing.append("功能面")
+        if not successor_hit:
+            missing.append("接任者")
+        if rows < min_rows.value:
+            missing.append(f"功能面×接任者表格行 {rows}<{min_rows.value}")
+        findings.append(Diagnostic(
+            "F-DELETION-NO-EVIDENCE", rev, 1, 1,
+            f"提交删除 {len(paths)} 个文件却未给出删除留证（缺：{'、'.join(missing)}）；"
+            f"首个删除：{paths[0] if paths else '?'}",
+            expected="功能面×接任者表格或显式豁免注解", found=msg.strip()[:200]))
+    verdict = Verdict.FAIL if findings else Verdict.PASS
+    return RuleResult(rule.rule_id, verdict, len(repo.deletions), findings=findings,
+                      matched=matched, exempted=exempted)
 
 
 def _capture_count(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
