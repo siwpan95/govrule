@@ -28,7 +28,7 @@ from .values import Verdict
 SUPPORTED = {"bijection", "paired_shape", "all_resolve", "all_match",
              "command_ok", "command_fails",
              "python_ok", "imports_resolve",
-             "yaml_ok", "expiry_ok", "capture_exists", "capture_count",
+             "yaml_ok", "expiry_ok", "capture_exists", "capture_count", "self_identity",
              "yaml_fields", "yaml_expiry", "yaml_expect", "covers", "same_block", "path_exists"}
 EXTRACTOR_ARITY = {"files": 1, "md-links": 1, "md-commands": 0}
 
@@ -118,6 +118,8 @@ def evaluate(rule: Rule, repo: Repo, scope_files: list[str], allow_exec: bool = 
         return _capture_exists(rule, repo, scope_files)
     if a.name == "capture_count":
         return _capture_count(rule, repo, scope_files)
+    if a.name == "self_identity":
+        return _self_identity(rule, repo, scope_files)
     if a.name in {"yaml_fields", "yaml_expiry"}:
         return _ledger(rule, repo)
     if a.name in {"command_ok", "command_fails"}:
@@ -375,6 +377,131 @@ def _capture_exists(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResul
             elif pos and not exists:
                 findings.append(Diagnostic("F-PATH-MISSING", f, lineno, 1,
                                            "机器事实要求的路径在本机不存在", expected="存在", found=target))
+    verdict = Verdict.FAIL if findings else Verdict.PASS
+    return RuleResult(rule.rule_id, verdict, len(scope_files), findings=findings,
+                      matched=matched, extracted=matched)
+
+
+def _header_scope(text: str) -> tuple[list[tuple[int, str]], str]:
+    """取「最新时点块」的 (行号, 行) 列表 + 时点串——镜像参照 g20_facts.header_scope。
+
+    为什么必须有这一层：分区文件里「本机」满地都是（标题、历史叙述），不按时点块
+    收敛会把整篇历史卷进来，误报成灾（REC-042 的极性门控是同一类教训）。参照只判
+    带最新 `> **时点**` 的块，更早的是历史、判它等于逼人改历史。
+
+    - 无时点标记：取第一个 `## ` 之前的行（对无结构的小样例 = 全文）。
+    - 有标记：取日期最新的那些块（同一天多块都留），每块到下一个时点标记或 `## `。
+    """
+    import re as _re
+    lines = text.splitlines()
+    starts = [i for i, ln in enumerate(lines) if ln.startswith(">") and "**时点**" in ln]
+    if not starts:
+        end = next((i for i, ln in enumerate(lines) if ln.startswith("## ")), len(lines))
+        return [(i + 1, ln) for i, ln in enumerate(lines[:end])], ""
+    blocks: list[tuple[tuple[int, ...], int, int, str]] = []
+    for idx, start in enumerate(starts):
+        stop = starts[idx + 1] if idx + 1 < len(starts) else len(lines)
+        for j in range(start + 1, stop):
+            if lines[j].startswith("## "):
+                stop = j
+                break
+        chunk = "\n".join(lines[start:stop])
+        found = _re.search(r"20\d\d[-/年]\d{1,2}[-/月]\d{1,2}", chunk)
+        key = tuple(int(x) for x in _re.findall(r"\d+", found.group(0))[:3]) if found else (0, 0, 0)
+        blocks.append((key, start, stop, found.group(0) if found else ""))
+    newest = max(b[0] for b in blocks)
+    out: list[tuple[int, str]] = []
+    stamp = ""
+    for key, start, stop, found in blocks:
+        if key == newest:
+            out.extend((i + 1, ln) for i, ln in enumerate(lines[start:stop], start))
+            stamp = found
+    return out, stamp
+
+
+def _self_identity(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
+    """g20 的 SELF-IDENTITY 半边：本机行须带机器名（anchor）+ 本机文件的本机行路径须在本机存在（ownership）。
+
+    `self_identity(files(...), /self-ref/, /机器名模式/, /绝对路径捕获/)`。
+
+    两半严格镜像参照 g20_facts.check_self_identity：
+      * **anchor**：行命中 `/self-ref/`（本机/这台机/该机）时，同行须有机器名
+        —— 通用模式 `/机器名模式/` 命中，**或**含注入的 `repo.hostname`（大小写不敏感）。
+        每个分区文件都以「本机」自称，裸「本机」不指明是哪台机（机器分区索引 §0 规则 3）。
+        注入的 hostname 也认作锚点，是为了让正则没覆盖到的机器名（如 MacBook-Pro）
+        不误报——这是「显式 input 参与判定」而非「引擎硬编码机器名」。
+      * **ownership**：**仅当文件 stem（小写）== 注入的 hostname** 时，本机行捕获的
+        绝对路径须在本机存在。他机文件在本机不判——拿本机磁盘判他机路径是「拿错盘」。
+        `repo.hostname` 为空 = 未注入 → ownership 半边整体跳过（保守：不拿错盘）。
+
+    判定域与参照 collect_machine_docs 对齐：只认顶层 `<机器名>.md` 与
+    `<机器名>/<机器名>.md`（子目录 md 的 stem 须等于父目录名）；README/附属/
+    月账等不是分区文件，一概不判。他机文件 exempt（参照：各机自验）。
+    host 为空 = 无可判定对象，落 SKIP 而非 PASS（「没量到」不等于「没问题」）。
+    """
+    import re as _re
+    from .astnodes import Regex as _R
+    a = rule.assertion
+    assert isinstance(a, StructuredAssert)
+    if len(a.args) != 4 or not isinstance(a.args[0], Call) or \
+            not all(isinstance(a.args[i], _R) for i in range(1, 4)):
+        raise DiagnosticError(Diagnostic("E-TYPE-ASSERT", "<rule>", rule.line, 1,
+                                         "self_identity 需要 (抽取, /本机正则/, /机器名正则/, /路径捕获正则/)",
+                                         'self_identity(files("docs/事实源/机器/**/*.md"), /本机/, /DESKTOP-[A-Za-z0-9]+|SIWPAN/, /[A-Za-z]:[\\\\\\/][^`\\s]*/)', ""))
+    self_rx = _re.compile(a.args[1].pattern)
+    mach_rx = _re.compile(a.args[2].pattern, _re.IGNORECASE)
+    path_rx = _re.compile(a.args[3].pattern)
+    host = (repo.hostname or "").strip().lower()
+    findings: list[Diagnostic] = []
+    matched = 0
+    # 判定域收敛（镜像参照 collect_machine_docs）：顶层 <机器名>.md 或
+    # <机器名>/<机器名>.md；只判 stem == 注入 hostname 的本机文件，他机 exempt。
+    if not host:
+        return RuleResult(rule.rule_id, Verdict.SKIP, 0,
+                          note="未注入 hostname（--hostname / selftest 用例字段）——无可判定对象")
+    prefix = "docs/事实源/机器/"
+    own_files: list[str] = []
+    for f in scope_files:
+        rel = f[len(prefix):] if f.startswith(prefix) else f
+        parts = rel.split("/")
+        stem = Path(parts[-1]).stem.lower()
+        if stem != host:
+            continue  # README / 月账 / 附属 / 他机分区 —— 非本机主文档，exempt
+        if len(parts) == 1:
+            own_files.append(f)          # 顶层 <机器名>.md
+        elif len(parts) == 2 and parts[0].lower() == stem:
+            own_files.append(f)          # <机器名>/<机器名>.md
+        # 更深层级（月账/附属/…）与 README 等均非主文档，跳过
+    if not own_files:
+        return RuleResult(rule.rule_id, Verdict.SKIP, len(scope_files),
+                          note=f"注入 hostname={host} 在机器事实目录下无同名分区文件——无可判定对象")
+    for f in own_files:
+        text = repo.read(f)
+        if text is None:
+            continue
+        is_own = True
+        scoped, _stamp = _header_scope(text)
+        for lineno, line in scoped:
+            if not self_rx.search(line):
+                continue
+            matched += 1
+            # anchor：同行须有机器名（通用模式 或 注入的 hostname）
+            if not mach_rx.search(line) and not (host and host in line.lower()):
+                findings.append(Diagnostic("F-SELF-ANCHOR", f, lineno, 1,
+                                           "本机自述未标明机器名 —— 各机分区文件都以「本机」自称，"
+                                           "裸「本机」无法判定指哪台机器（见 机器分区索引.md §0）",
+                                           expected="同行机器名", found=line.strip()[:60]))
+            # ownership：仅本机文件，本机行的绝对路径须在本机存在
+            if is_own:
+                for raw in path_rx.findall(line):
+                    target = raw.rstrip("`.,;:)]}'\"、）。】")
+                    if len(target) < 4:
+                        continue
+                    if not Path(target).exists():
+                        findings.append(Diagnostic("F-SELF-OWNERSHIP", f, lineno, 1,
+                                                   f"本机自述引用了本机不存在的路径：{target}"
+                                                   f"（该文件属于 {host}；他机路径不得写成本机事实）",
+                                                   expected="存在", found=target))
     verdict = Verdict.FAIL if findings else Verdict.PASS
     return RuleResult(rule.rule_id, verdict, len(scope_files), findings=findings,
                       matched=matched, extracted=matched)

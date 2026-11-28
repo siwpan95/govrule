@@ -1,0 +1,23 @@
+# 机器事实：本机自述须带机器名锚点，且本机分区文件的本机路径须在本机存在（g20 SELF-IDENTITY）
+#
+# 与参照 g20_facts.check_self_identity 的对齐口径：
+#   - anchor：行带「本机/这台机/该机」时，同行须有机器名（通用 DESKTOP-*/SIWPAN 模式）
+#     或注入的 hostname。各机分区文件都以「本机」自称，裸「本机」无法判定指哪台机器。
+#   - ownership：仅判文件名 stem == 注入 hostname 的分区文件——他机文件在本机判路径
+#     等于「拿本机磁盘判他机事实」，是拿错盘。本机行的绝对路径须在本机存在。
+#   - hostname 是**显式 input**：CLI --hostname 传入，selftest 用例的 hostname 字段注入；
+#     缺省回落 platform.node().lower()。判据本身只读 Repo.hostname，不隐式 gethostname。
+#   - 已知差异：参照只判最新时点块，本规则扫全文（DSL 无时点块抽取器，见 REC-043）。
+#
+# 本规则 status=experimental：与 g20-facts / g20-counts 同批，待 M2 影子对齐后再进默认门禁。
+
+rule g20-identity
+status experimental
+code    F-SELF-ANCHOR
+scope   repo "docs/事实源/机器/**/*.md"
+select  each file
+assert  self_identity(files("docs/事实源/机器/**/*.md"), /本机|这台机|该机/, /DESKTOP-[A-Za-z0-9]+|SIWPAN/, /[A-Za-z]:[\\\/][^`\s，。、；：（）【】「」]*/)
+severity blocking
+applies platforms=[nt, posix]
+
+# 不设豁免：与 g20-facts 同理，机器事实的例外应写进分区文件本身（补机器名 / 改「他机」）。

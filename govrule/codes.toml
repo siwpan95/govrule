@@ -283,3 +283,15 @@ title = "机器事实声称的目录条目数与实际不符"
 kind = "finding"
 severity = "error"
 since = "0.85.0"
+
+[codes.F-SELF-ANCHOR]
+title = "本机自述未标明机器名（裸「本机」无法判定指哪台机器）"
+kind = "finding"
+severity = "error"
+since = "0.86.0"
+
+[codes.F-SELF-OWNERSHIP]
+title = "本机分区文件引用了本机不存在的绝对路径（他机路径不得写成本机事实）"
+kind = "finding"
+severity = "error"
+since = "0.86.0"

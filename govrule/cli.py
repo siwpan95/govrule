@@ -55,10 +55,22 @@ def load_rules(rules_dir: Path) -> list:
     return rules
 
 
+def _resolve_hostname(hostname: str | None) -> str:
+    """g20 的显式 input：调用方传 -> 用它；没传 -> 本机 platform.node()。
+
+    对齐 OPA 教训：策略不自己读环境，由调用方注入；CLI 缺省把「本机」解析成
+    hostname 只是便利入口，判据本身只认 Repo.hostname 这个显式字段。
+    """
+    if hostname:
+        return hostname.strip().lower()
+    import platform as _plat
+    return _plat.node().lower()
+
+
 def run_rules(rules_dir: Path, root: Path, platform: str = "nt", allow_exec: bool = False,
-              include_experimental: bool = False) -> list[RuleResult]:
+              include_experimental: bool = False, hostname: str | None = None) -> list[RuleResult]:
     rules = load_rules(rules_dir)
-    repo = Repo(root)
+    repo = Repo(root, hostname=_resolve_hostname(hostname))
     if not include_experimental:
         rules = [r for r in rules if getattr(r, "status", "active") != "experimental"]
     return [evaluate(r, repo, platform, allow_exec) for r in rules]
@@ -1118,6 +1130,8 @@ def main(argv: list[str] | None = None) -> int:
                      help="只跑指定规则（可重复），用于单规则统计")
     run.add_argument("--include-experimental", action="store_true",
                      help="连 status=experimental 的规则一起跑（默认跳过）")
+    run.add_argument("--hostname", default=None,
+                     help="g20 SELF-IDENTITY 的显式 input：当前主机名（缺省取本机 platform.node()）")
 
     bw = sub.add_parser("baseline-write", allow_abbrev=False, help="把当下命中写成基线（纯增长会被拒绝）")
     bw.add_argument("--rules", required=True, type=Path)
@@ -1129,6 +1143,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="允许写入空基线（默认拒绝：0 个键多半是参数写错）")
     bw.add_argument("--ci", action="store_true")
     bw.add_argument("--platform", default="nt", choices=["nt", "posix"])
+    bw.add_argument("--hostname", default=None, help="g20 显式 input：当前主机名（缺省取本机）")
 
     sh = sub.add_parser("shadow", allow_abbrev=False, help="影子运行：与参照实现比对并记账（M2 切换判据）")
     sh.add_argument("--rules", required=True, type=Path)
@@ -1140,6 +1155,7 @@ def main(argv: list[str] | None = None) -> int:
     sh.add_argument("--platform", default="nt", choices=["nt", "posix"])
     sh.add_argument("--rule", action="append", default=[], help="只比较这些规则（默认全部）")
     sh.add_argument("--note", default="", help="给这条台账记录加备注（差异类写作 class:<ID>）")
+    sh.add_argument("--hostname", default=None, help="g20 显式 input：当前主机名（缺省取本机）")
 
     chk = sub.add_parser("check", allow_abbrev=False, help="静态检查（不读仓，只判规则本身）")
     chk.add_argument("--rules", required=True, type=Path)
@@ -1251,7 +1267,8 @@ def main(argv: list[str] | None = None) -> int:
                 print("CI 下不允许 --allow-growth（人手开关不能进无人值守）", file=sys.stderr)
                 return EXIT_TOOL_ERROR
             results = run_rules(args.rules, args.root, args.platform, _allow_exec(args),
-                            getattr(args, "include_experimental", False))
+                            getattr(args, "include_experimental", False),
+                            getattr(args, "hostname", None))
             cur = _keys(results, _granularity(args.rules))
             if not cur and not args.allow_empty:
                 # 「写了 0 个键」几乎总是参数或路径出错（实测：--rule 被当成 --rules 的缩写，
@@ -1278,7 +1295,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(("PROMOTE " if ok else "HOLD    ") + why)
                 return EXIT_OK if ok else EXIT_BLOCKING
             results = run_rules(args.rules, args.root, args.platform, _allow_exec(args),
-                            getattr(args, "include_experimental", False))
+                            getattr(args, "include_experimental", False),
+                            getattr(args, "hostname", None))
             if args.rule:
                 results = [r for r in results if r.rule_id in args.rule]
             code, out = shadow_mod.run_reference(args.reference_cmd, args.root)
@@ -1359,7 +1377,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{r.describe()}  platforms={','.join(r.platforms)}")
             return EXIT_OK
         results = run_rules(args.rules, args.root, args.platform, _allow_exec(args),
-                            getattr(args, "include_experimental", False))
+                            getattr(args, "include_experimental", False),
+                            getattr(args, "hostname", None))
         if getattr(args, "rule", None):
             results = [r for r in results if r.rule_id in args.rule]
         if not getattr(args, "include_experimental", False):

@@ -1,3 +1,24 @@
+## 0.86.0 —— 2026-11-28
+
+### 主机名注入：self_identity 补齐 g20 最后半边（g20 ◐ → ✅）
+
+机器事实的最后半边 SELF-IDENTITY（本机行须带机器名 + 主机名作用域）落地（REC-043）：
+
+- **主机名做成显式 input**（对齐 OPA 官方对 `opa.runtime()` 的 danger 警告：策略不读环境，
+  用显式 input）：`Repo.hostname` 是判据唯一入口，CLI `--hostname` 显式给值、
+  selftest 用例 `hostname` 字段注入假设身份，不给时 CLI 层回落 `platform.node().lower()`。
+- 新断言 `self_identity(files(...), /本机正则/, /机器名正则/, /路径捕获正则/)` 两半：
+  **anchor**——含「本机/这台机/该机」的行须有机器名（通用模式或注入的 hostname）；
+  **ownership**——只判 `stem == hostname` 的同名主文档，其本机行绝对路径须在本机存在，
+  他机文件/README/月账/附属一概不判。新码 `F-SELF-ANCHOR` / `F-SELF-OWNERSHIP` 入闭集。
+- **时点块作用域**：镜像参照 `header_scope` 只判最新 `> **时点**` 块——allin `SIWPAN.md`
+  全文 23 处「本机」全在旧块，判全文会把历史卷进来。
+- **实战对齐**：allin 仓 DSL（hostname=siwpan）与参照 `g20_facts.scan()` 同为 0 finding；
+  scanned 口径（13 扫描面 vs 4 判定对象）不同如实登记，不影响 (path,line) 比对。
+- g20-identity 标 **experimental**（与 g20-facts/counts 同批），待 M2 影子零分歧后进场。
+
+selftest 47 例（+6 self-identity 红绿用例）/ 216 引擎测试 / 本仓门禁全绿。
+
 ## 0.85.0 —— 2026-11-28
 
 ### 逐捕获求值：capture_exists / capture_count（g20 ✗ → ◐）

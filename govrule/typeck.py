@@ -162,7 +162,7 @@ def check(rule: Rule) -> list[Diagnostic]:
         if a.name not in {"bijection", "paired_shape", "all_resolve", "all_match",
                           "command_ok", "command_fails",
                           "python_ok", "imports_resolve",
-                          "yaml_ok", "expiry_ok", "capture_exists", "capture_count",
+                          "yaml_ok", "expiry_ok", "capture_exists", "capture_count", "self_identity",
                           "yaml_fields", "yaml_expiry",
                           "yaml_expect", "covers",
                           "same_block", "path_exists"}:
@@ -227,6 +227,17 @@ def check(rule: Rule) -> list[Diagnostic]:
                 out.append(_err("E-TYPE-ASSERT", rule.line,
                                 f"{a.name} 需要 (抽取, /正则/[, /否定正则|口径字符串/])",
                                 "files(...) + Regex/Str", got))
+                continue
+            # self_identity：首参抽取调用，其余三个全是正则（本机/机器名/路径捕获）
+            if a.name == "self_identity":
+                if idx == 0 and isinstance(arg, Call) and arg.name in {"files", "md-links", "md-commands"}:
+                    continue
+                if idx >= 1 and isinstance(arg, Regex):
+                    continue
+                got = arg.name if isinstance(arg, Call) else type(arg).__name__
+                out.append(_err("E-TYPE-ASSERT", rule.line,
+                                "self_identity 需要 (抽取, /本机正则/, /机器名正则/, /路径捕获正则/)",
+                                "files(...) + 3 个 Regex", got))
                 continue
             if ok_regex:
                 continue

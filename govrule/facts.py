@@ -59,6 +59,10 @@ class Item:
 @dataclass
 class Repo:
     root: Path
+    #: 当前主机名——g20 SELF-IDENTITY 的**显式 input**（OPA 教训：策略不读环境，
+    #: 由调用方注入；CLI 用 --hostname 覆盖，缺省回落 platform.node().lower()）。
+    #: 空串 = 未注入，ownership 半边跳过（他机文件在本机判路径属于「拿错盘」）。
+    hostname: str = ""
     _files: list[str] | None = field(default=None, repr=False)
 
     def files(self, pattern: str, exclude: tuple[str, ...] = ()) -> list[str]:

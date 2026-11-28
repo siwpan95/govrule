@@ -429,3 +429,70 @@ cases:
         # 本机事实
 
         - data 目录 **5** 项
+
+  # ── g20 SELF-IDENTITY（self_identity，0.86.0）──
+  - id: g20-self-anchor-missing
+    rule: g20-identity
+    expect: F-SELF-ANCHOR
+    hostname: siwpan
+    files:
+      docs/事实源/机器/SIWPAN.md: |
+        # 机器事实（分区）
+
+        > **时点** 2026-11-28
+        > 本机发布区在 D:\projects\repos
+  - id: g20-self-anchor-ok-byname
+    rule: g20-identity
+    expect: pass
+    hostname: siwpan
+    files:
+      docs/事实源/机器/SIWPAN.md: |
+        # 机器事实（分区）
+
+        > **时点** 2026-11-28
+        > @SIWPAN 本机发布区在 D:\projects\repos
+  - id: g20-self-anchor-ok-byhost
+    rule: g20-identity
+    expect: pass
+    hostname: siwpan
+    files:
+      docs/事实源/机器/SIWPAN.md: |
+        # 机器事实（分区）
+
+        > **时点** 2026-11-28
+        > 本机发布区在 D:\projects\repos（@`SIWPAN` 自述）
+  - id: g20-self-ownership-missing
+    rule: g20-identity
+    expect: F-SELF-OWNERSHIP
+    hostname: siwpan
+    files:
+      docs/事实源/机器/SIWPAN.md: |
+        # 机器事实（分区）
+
+        > **时点** 2026-11-28
+        > @SIWPAN 本机工具链 C:\definitely-not-here-xyz 现已存在
+  - id: g20-self-ownership-ok
+    rule: g20-identity
+    expect: pass
+    hostname: siwpan
+    files:
+      docs/事实源/机器/SIWPAN.md: |
+        # 机器事实（分区）
+
+        > **时点** 2026-11-28
+        > @SIWPAN 本机系统盘 C:\Windows 现已存在
+  - id: g20-self-ownership-foreign-file
+    rule: g20-identity
+    expect: pass
+    hostname: siwpan
+    files:
+      docs/事实源/机器/SIWPAN.md: |
+        # 机器事实（分区）
+
+        > **时点** 2026-11-28
+        > @SIWPAN 本机系统盘 C:\Windows 现已存在
+      docs/事实源/机器/DESKTOP-KQABATS.md: |
+        # 他机分区
+
+        > **时点** 2026-11-28
+        > @DESKTOP-KQABATS 本机工具链 C:\definitely-not-here-xyz 现已存在

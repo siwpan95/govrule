@@ -65,9 +65,10 @@
 | g14 preset 结构 | ◐ | `yaml_expect(...)` 路径查询：id 与 20 个插件 id 已判；与 bundle 的逐字一致性未做 |
 | g17 登记完备 | ✅ | `covers(..., siblings())`：78 个工作树全覆盖，与公共核「78 已登记」一致 |
 | g16 副本一致 | ✅ | `same_block(...)`：源 ⇄ bundle ⇄ 归档，68 行逐行一致 |
-| g20 机器事实 | ◐ | PATH-EXISTS + COUNT 已由 `capture_exists` / `capture_count` 覆盖（0.85.0，逐捕获求值）；SELF-IDENTITY（本机行须带机器名 + 主机名作用域）仍 ✗——需把当前主机名注入 DSL，属事实源输入问题 |
+| g20 机器事实 | ✅ | PATH-EXISTS + COUNT 由 `capture_exists` / `capture_count` 覆盖（0.85.0）；SELF-IDENTITY 由 `self_identity` + 显式 `--hostname` 注入覆盖（0.86.0，REC-043）——anchor/ownership 双半与参照对齐，allin 实战 0 finding 一致 |
 
-**结论**：14/20 可表达，其中 g09 为部分覆盖（单文件面）。
+**结论**：14/20 可表达，其中 g09 为部分覆盖（单文件面）。g20 三判据（path-exists / count / self-identity）
+已全部可表达（0.86.0，REC-042 + REC-043）；其 DSL 规则仍标 experimental，待 M2 影子零分歧后进默认门禁。
 YAML 子集解析器对三个仓的 **278 份真实 YAML 全部解析成功**；与 PyYAML 差分：
 264 份取值完全一致，6 份差异**全部**是 PyYAML 按 YAML 1.1 把 `on:` 解成 `True`（我们按 1.2 保持字符串），
 8 份 PyYAML 拒收（其中 5 份用了 `!!js` 自定义标签）。
@@ -106,6 +107,8 @@ g14 / g16 / g17（字段级 schema 比对）、g20（机器事实）。
 | 2026-11-27 | 0.10.0 | `same_block` + `path_exists`；g16 落地；README 重写；覆盖率 16→17 |
 | 2026-11-27 | 0.11.0 | `selftest` 反例harness：12 例证明判据会红；修 `siblings()` 误用隐患 |
 | 2026-11-27 | 0.13.0 | 修影子比对两处自欺（ENV 记成零分歧、退出码恒 0）；加 `ledger` 判据与差异类登记 |
+| 2026-11-28 | 0.85.0 | `capture_exists` / `capture_count` 逐捕获求值（g20 PATH-EXISTS + COUNT，极性门控） |
+| 2026-11-28 | 0.86.0 | `self_identity` + 显式 `--hostname` 注入（g20 SELF-IDENTITY，anchor/ownership 双半；REC-043）|
 
 ## 6. 分叉决议（2026-11-27：选 A）
 
