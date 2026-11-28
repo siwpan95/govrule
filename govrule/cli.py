@@ -1370,12 +1370,14 @@ def main(argv: list[str] | None = None) -> int:
                 rec.diverged = False
                 rec.note = (f"参照自称 blocking {reported} 条，实际解析出 {matched_lines} 条："
                             "输出格式可能已变，本次不作数")
+                shadow_mod.sync_status(rec)
             if truncated:
                 rec.control_ok = False
                 rec.void_reason = "truncated"
                 rec.only_dsl = rec.only_ref = rec.agree = 0
                 rec.diverged = False
                 rec.note = "参照输出被截断（渲染上限 20 行，--list-all 无效）：只能作废"
+                shadow_mod.sync_status(rec)
             if getattr(args, "note", ""):
                 rec.note = args.note
             shadow_mod.append(args.ledger, rec)

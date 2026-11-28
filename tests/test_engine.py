@@ -434,6 +434,104 @@ class TestShadow(unittest.TestCase):
             self.assertEqual(per["g.b"].valid, 0)
 
 
+class TestRunStatusTaxonomy(unittest.TestCase):
+    """五值地基（失败记账 §5 建议 1，0.89.0）：status 六态 + exit_owner。
+
+    核心不变量：引入 status **不改变任何既有判据结果**——旧记录反推后与
+    control_ok 逐条等价；新记录 status 与作废决定同步。
+    """
+
+    def test_classify_status_six_states(self):
+        from govrule.shadow import classify_status
+        cases = {
+            0: "PASS", 1: "FAIL", 2: "CONFIG", 3: "INTERNAL", 4: "CONFIG",
+            64: "CONFIG", 78: "CONFIG", 69: "ENV", 124: "TIMEOUT",
+            125: "ENV", 126: "ENV", 127: "ENV", 999: "INTERNAL", None: "INTERNAL",
+        }
+        for code, want in cases.items():
+            self.assertEqual(classify_status(code), want, f"exit={code}")
+        # exit 3 双语义（参照 EXIT_ENV vs 截断伪装）都归 INTERNAL 大类，
+        # 细分靠 void_reason，不能让裸 3 冒充两种分类。
+        self.assertEqual(classify_status(3, void_reason="truncated"), "INTERNAL")
+        self.assertEqual(classify_status(3, void_reason="env"), "INTERNAL")
+        self.assertEqual(classify_status(124, void_reason="timeout"), "TIMEOUT")
+
+    def test_backfill_equivalent_to_control_ok(self):
+        """真实台账 1709 条：load() 反推的 status 与旧 control_ok 逐条等价。"""
+        from govrule import shadow
+        from pathlib import Path as _P
+        ledger = _P(__file__).resolve().parent.parent / "evidence" / "shadow-ledger.jsonl"
+        if not ledger.exists():
+            self.skipTest("台账未随仓分发")
+        rows = shadow.load(ledger)
+        self.assertGreater(len(rows), 1000)
+        for r in rows:
+            self.assertTrue(r.status, f"缺 status: {r.rid}")
+            self.assertEqual(r.status in shadow.VALID_STATUSES, r.control_ok,
+                             f"反推分叉 rid={r.rid} exit={(r.control or {}).get('exit')} status={r.status}")
+            self.assertEqual(r.exit_owner, "ref")
+        # 台账实绩：exit=3 全 45 条是 truncated，status 统一 INTERNAL（不再裸数字冒充 ENV）
+        e3 = [r for r in rows if (r.control or {}).get("exit") == 3]
+        self.assertTrue(e3)
+        self.assertTrue(all(r.status == "INTERNAL" and r.void_reason == "truncated" for r in e3))
+
+    def test_compare_records_status_and_exit_owner(self):
+        from govrule import shadow
+        from govrule.evaluator import RuleResult
+        # 参照真跑完：exit 1 → FAIL，owner=ref
+        rec = shadow.compare([], 1, {("a.py", 1)}, None, "dig", candidate_code=1)
+        self.assertEqual(rec.status, "FAIL")
+        self.assertEqual(rec.exit_owner, "ref")
+        self.assertTrue(rec.control_ok)
+        # 参照没跑成：exit 125 → ENV，owner=ref
+        void = shadow.compare([], 125, set(), None, "dig", candidate_code=0)
+        self.assertEqual(void.status, "ENV")
+        self.assertFalse(void.control_ok)
+        # 候选侧退出码未知 → note 标记仍在（status 只看参照侧）
+        unk = shadow.compare([], 0, set(), None, "dig", candidate_code=None)
+        self.assertEqual(unk.status, "PASS")
+        self.assertIn("candidate_exit_unknown", unk.note)
+
+    def test_status_drives_verdict(self):
+        """新记录用 status 判分母；PASS/FAIL 有效，INTERNAL/CONFIG 等作废。"""
+        from govrule import shadow
+        from govrule.shadow import RULE_DIGEST_VERSION as V, ShadowRecord
+        import tempfile as _tf
+        D = "dig"
+        def rec(status, control_ok, **kw):
+            base = dict(at="2026-11-28T00:00:00+08:00", root="repo", rules_digest=D,
+                        candidate={"exit": 0, "findings": 0}, control={"exit": 0, "findings": 0},
+                        only_dsl=0, only_ref=0, agree=0, diverged=False, rule="g01.dead-root",
+                        void_reason="", control_ok=control_ok, empty=False, universe="tracked",
+                        rid="x", digest_version=V, replay="replayable", replayable=True,
+                        commit="abc", status=status, exit_owner="ref")
+            base.update(kw); return ShadowRecord(**base)
+        with _tf.TemporaryDirectory() as td:
+            p = Path(td) / "l.jsonl"
+            # 20 条 status=INTERNAL 但 control_ok=True 的「假有效」——旧口径会 PROMOTE
+            p.write_text("\n".join(rec("INTERNAL", True).to_json() for _ in range(20)) + "\n",
+                         encoding="utf-8")
+            v = shadow.promotion_detail(p, 20, D)
+            self.assertFalse(v.ok, "status=INTERNAL 不得冒充有效证据")
+            self.assertEqual(v.valid, 0)
+            # 20 条 status=PASS 真零分歧 → PROMOTE
+            p.write_text("\n".join(rec("PASS", True).to_json() for _ in range(20)) + "\n",
+                         encoding="utf-8")
+            self.assertTrue(shadow.promotion_detail(p, 20, D).ok)
+
+    def test_sync_status_on_late_void(self):
+        from govrule import shadow
+        from govrule.shadow import RULE_DIGEST_VERSION as V, ShadowRecord
+        r = ShadowRecord(at="x", root="r", rules_digest="d", candidate={"exit": 1, "findings": 2},
+                         control={"exit": 1, "findings": 2}, only_dsl=0, only_ref=0, agree=2,
+                         diverged=False, status="FAIL", control_ok=True, exit_owner="ref")
+        r.control_ok = False
+        r.void_reason = "truncated"
+        shadow.sync_status(r)
+        self.assertEqual(r.status, "INTERNAL")
+        self.assertEqual(r.void_reason, "truncated")  # 细分原因不丢
+
+
 class TestBijection(unittest.TestCase):
     def _repo(self, files):
         tmp = tempfile.TemporaryDirectory()

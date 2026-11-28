@@ -35,6 +35,55 @@ from .evaluator import RuleResult
 #: 目前台账里还没有 exit 3 的记录，这是提前堵住的洞。
 VOID_CODES = {2: "usage", 3: "env", 124: "timeout", 125: "env"}
 
+#: 运行结果的六态（PASS + 失败记账笔记 §5 建议 1 的五值失败枚举）。
+#:
+#: 为什么非要显式枚举、不能拿裸 exit 当分类（2026-11-28 本仓实证 + 联网一手）：
+#:   - 同一个 exit 3：参照 allin-governance 的 govlib.py 定义成 EXIT_ENV，本仓 CLI
+#:     把「参照输出被截断」也强行改写成 3 借道作废，台账 45 条 exit=3 全是 truncated。
+#:     裸数字 3 同时表示「环境失败」和「输出截断」两种语义，靠 void_reason 事后打补丁。
+#:   - pytest ExitCode：0=OK / 1=TESTS_FAILED / 2=INTERRUPTED / 3=INTERNAL_ERROR /
+#:     4=USAGE_ERROR / 5=NO_TESTS；本仓参照把 3 定义成 ENV，与 pytest 的 INTERNAL 撞车。
+#:   - sysexits(3) 官方明写 "This interface has been deprecated... Its use is discouraged"、
+#:     BUGS 段 "The choice of an appropriate exit value is often ambiguous"——
+#:     数字到语义的映射本来就不唯一，必须有显式 status + exit_owner。
+#:
+#: 五值失败口径抄失败记账笔记 §5 建议 1（sysexits + GitLab retry:when + pytest ExitCode）：
+#: FAIL=被测对象真报错；CONFIG=调用方/配置错；TIMEOUT=超时；ENV=依赖不可用；
+#: INTERNAL=内部兜底（含 exit 3、输出截断）。PASS 是成功态，与前五者互斥。
+VALID_STATUSES = frozenset({"PASS", "FAIL"})
+VOID_STATUSES = frozenset({"CONFIG", "TIMEOUT", "ENV", "INTERNAL"})
+STATUSES = VALID_STATUSES | VOID_STATUSES
+
+#: 谁产生的退出码（笔记建议 1 的 exit_owner）：
+#: ref=参照实现；dsl=本仓候选实现；runner=跑参照的外壳（CLI/subprocess）。
+EXIT_OWNERS = frozenset({"ref", "dsl", "runner"})
+
+
+def classify_status(exit_code: int | None, *, void_reason: str = "") -> str:
+    """退出码 → 六态 status。数值口径集中在此，不许各处散落 if exit==N。
+
+    `void_reason` 只做细分消歧，不改变大类：exit 3 无论 env 还是 truncated 都归
+    INTERNAL（笔记 §5 建议 1 明定 exit 3 = INTERNAL 兜底），细分原因留在 void_reason。
+    未知非 0 码一律 INTERNAL——「不知道」不能塞进 PASS/FAIL 冒充有效证据。
+    """
+    if exit_code is None:
+        return "INTERNAL"
+    if exit_code == 0:
+        return "PASS"
+    if exit_code == 1:
+        return "FAIL"
+    # exit 3 必须在 void_reason 判定之前拦截：笔记 §5 建议 1 明定 exit 3 = INTERNAL
+    # 兜底，参照 ENV 与截断伪装两种语义都归它，大类不让 void_reason 改写（细分留 reason）。
+    if exit_code == 3:
+        return "INTERNAL"
+    if exit_code in {2, 4, 64, 78}:        # CPython usage / pytest USAGE / sysexits USAGE+CONFIG
+        return "CONFIG"
+    if exit_code == 124 or void_reason == "timeout":
+        return "TIMEOUT"
+    if exit_code in {125, 126, 127, 69} or void_reason == "env":  # sysexits UNAVAILABLE
+        return "ENV"
+    return "INTERNAL"                      # 未知非 0 码兜底，绝不冒充 PASS/FAIL
+
 #: 参照实现的输出会**截断**：默认只列 20 条，尾部写 "... and N more"。
 #: 按 stdout 数行会把「25 条」记成「20 条」，only_ref 随之偏小——
 #: 这类污染不报错，只是让账本安静地少算。见到标记就整条作废。
@@ -95,6 +144,11 @@ class ShadowRecord:
     replayable: bool = False
     #: tracked 口径下的 commit；缺它就是不可重放。
     commit: str = ""
+    #: 这次运行到底发生了什么（六态枚举，失败记账 §5 建议 1）。
+    #: 旧台账无此字段 → load() 时从 control.exit + void_reason 反推，判据不变。
+    status: str = ""
+    #: 退出码是谁产生的：ref / dsl / runner（禁止只存裸数字）。
+    exit_owner: str = ""
 
     def to_json(self) -> str:
         return json.dumps(self.__dict__, ensure_ascii=False, sort_keys=True)
@@ -219,6 +273,10 @@ def compare(candidate: list[RuleResult], ref_code: int, ref_lines: set[tuple[str
         rule=rule,
         void_reason=void_reason,
         control_ok=control_ok,
+        # 五值地基：status 独立按六态分类，不再靠裸 exit / control_ok 布尔。
+        # exit_owner=ref：这里的 ref_code 是参照侧退出码；候选侧另记在 candidate.exit。
+        status=classify_status(ref_code, void_reason=void_reason),
+        exit_owner="ref",
         empty=(not cur and not ref),
         universe=("tracked" if root is not None and (Path(root) / ".git").exists() else "walk"),
         rid=__import__("uuid").uuid4().hex[:16],
@@ -243,6 +301,15 @@ def load(ledger: Path) -> list[ShadowRecord]:
         if not line:
             continue
         d = json.loads(line)
+        # 向后兼容：0.89.0 前的记录没有 status/exit_owner，按 control.exit + void_reason
+        # 反推。关键是**不改变判据结果**：旧 control_ok 的真实含意就是 exit 不在 VOID_CODES
+        # （即 {0,1} 有效），而 classify_status 把 {0,1} 判成 {PASS,FAIL}⊆VALID_STATUSES，
+        # 其余全部 VOID——两个口径逐条等价（见 test_status_backfill_equivalent_to_control_ok）。
+        if not d.get("status"):
+            exit_code = (d.get("control") or {}).get("exit")
+            d["status"] = classify_status(exit_code, void_reason=d.get("void_reason", ""))
+        if not d.get("exit_owner"):
+            d["exit_owner"] = "ref"     # 旧台账的 control.exit 全部来自参照侧
         out.append(ShadowRecord(**d))
     return out
 
@@ -288,6 +355,33 @@ class PromotionVerdict:
                 f"末尾连续 {self.streak}/{self.need}")
 
 
+def sync_status(rec: ShadowRecord) -> ShadowRecord:
+    """改了 control_ok / void_reason 之后同步 status（CLI 事后作废时用）。
+
+    作废时大类取 INTERNAL，细分原因留在 void_reason（truncated/parse_mismatch），
+    这样「为什么作废」可机读、「哪一类失败」不丢。
+    """
+    if not rec.control_ok and rec.status in VALID_STATUSES:
+        rec.status = "INTERNAL"
+    elif rec.control_ok and rec.status in VOID_STATUSES:
+        rec.status = classify_status((rec.control or {}).get("exit"), void_reason=rec.void_reason)
+    return rec
+
+
+def _is_valid(rec: ShadowRecord) -> bool:
+    """这条参照是否真跑成了。status 优先（0.89.0 五值地基）；
+    旧式合成记录只有 control_ok 没有 status 时回落到布尔，保持向后兼容。"""
+    if rec.status:
+        return rec.status in VALID_STATUSES
+    return rec.control_ok
+
+
+def _is_void(rec: ShadowRecord) -> bool:
+    if rec.status:
+        return rec.status in VOID_STATUSES
+    return not rec.control_ok
+
+
 def _verdict_from_records(recs: list[ShadowRecord], need: int,
                           *, rule: str = "", scope: str = "同摘要") -> PromotionVerdict:
     """判定核心（0.88.0 抽出）：全局与逐规则判据共用这一份，口径不许分叉。
@@ -302,7 +396,7 @@ def _verdict_from_records(recs: list[ShadowRecord], need: int,
     - **真分歧打断连续**：`diverged` 不剔除，streak 归零，必须重新攒够 need 个。
     """
     total = len(recs)
-    valid = sum(1 for r in recs if r.control_ok)
+    valid = sum(1 for r in recs if _is_valid(r))
     void = total - valid
     empty = diverged = real = 0
     # 只看**末尾**连续段，不取历史最大值：中途攒够 20 之后又出现分歧，
@@ -318,18 +412,20 @@ def _verdict_from_records(recs: list[ShadowRecord], need: int,
     if rate < MIN_VALID_RATE:
         reasons: dict[str, int] = {}
         for r in recs:
-            if not r.control_ok:
-                k = r.void_reason or "unknown"
+            if _is_void(r):
+                # status 是分类（为什么作废），void_reason 是细分（哪一类失败）。
+                # 两者都点名：status 让分母构成可机读，void_reason 保留历史口径。
+                k = f"{r.status}/{r.void_reason}" if r.status else (r.void_reason or "unknown")
                 reasons[k] = reasons.get(k, 0) + 1
         detail = "、".join(f"{k}×{n}" for k, n in sorted(reasons.items(), key=lambda x: -x[1]))
-        v.empty = sum(1 for r in recs if r.control_ok and r.empty)
-        v.diverged = sum(1 for r in recs if r.control_ok and not r.empty and r.diverged)
+        v.empty = sum(1 for r in recs if _is_valid(r) and r.empty)
+        v.diverged = sum(1 for r in recs if _is_valid(r) and not r.empty and r.diverged)
         v.reason = (f"有效率 {rate:.0%} < {MIN_VALID_RATE:.0%}：{void}/{total} 次参照未跑成"
                     f"（{detail}）——整批作废，不进分母")
         return v
 
     for r in recs:
-        if not r.control_ok:
+        if not _is_valid(r):
             continue
         if r.empty:
             empty += 1
@@ -413,6 +509,14 @@ def promotion_by_rule(ledger: Path, need: int = 20, rules_dir: Path | None = Non
     for r in load(ledger):
         # 以退出码为准，覆盖存下来的 control_ok（同 exposure 0.13.0 的修法）
         r.control_ok = (r.control or {}).get("exit") not in VOID_CODES
+        # status 与归一化后的 control_ok 强制同口径：VOID_CODES={2,3,124,125} 比
+        # classify_status 的 VOID 集小（后者还含 4/69/126/127），边界码上会分叉。
+        # 真实台账 exit 仅 {0,1,2,3,125} 本就一致；此同步只在边界码生效，
+        # 保证引入五值地基后判据结果与 0.88.0 逐条等价（不借机改口径）。
+        if r.status and _is_valid(r) != r.control_ok:
+            r.status = classify_status((r.control or {}).get("exit"), void_reason=r.void_reason)
+            if (r.status in VALID_STATUSES) != r.control_ok:
+                r.status = "PASS" if r.control_ok else "INTERNAL"
         rule = r.rule or "g01.dead-root"   # 0.13.0 前的记录无 rule 字段，全是 g01
         by_rule.setdefault(rule, []).append(r)
 

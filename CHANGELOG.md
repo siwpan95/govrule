@@ -1,3 +1,24 @@
+## 0.89.0 —— 2026-11-28
+
+### 运行分类地基：五值 status + exit_owner（REC-047）
+
+- **漏账盘点**：逐条核对 11-27 影子切换 / 失败记账两份笔记 §5 共 10 条建议的落地状态，
+  确认根因欠账是失败记账建议 1「五值枚举 + exit_owner」——REC-045（分母）/ REC-046
+  （分批）反复打补丁却始终没补的地基。
+- **显式分类**：`ShadowRecord` 加 `status`（PASS + FAIL/CONFIG/TIMEOUT/ENV/INTERNAL 六态）
+  与 `exit_owner`（ref/dsl/runner）；分类集中 `classify_status()`，不许散落裸 `if exit==N`。
+  根治台账里 exit 3 既当参照 EXIT_ENV、又被 CLI 改写成「输出截断」的双语义打补丁。
+- **判据分母由 status 驱动**：`_is_valid()` 取 `status∈{PASS,FAIL}`；`load()` 对 1709 条
+  旧记录按 exit+void_reason 反推，测试断言与旧 `control_ok` 逐条等价；`promotion_by_rule`
+  同步 status/control_ok 口径（边界码 4/69/126 分叉处强制归一，判据零变化）。
+- **事后作废同步**：`sync_status()` 供 CLI 的 truncated / parse_mismatch 分支调用，
+  作废转 INTERNAL、细分原因留 void_reason；verbose 分母点名升级为 `ENV/env×66、
+  INTERNAL/truncated×5`（大类 + 细分）。
+- **一手依据**：pytest ExitCode 官方枚举（2=INTERRUPTED / 3=INTERNAL，与参照 3=ENV 撞车）、
+  sysexits(3) 官方「deprecated / ambiguous」、GitLab `retry:when` 按失败原因分类。
+- 验证（本机 @SIWPAN）：引擎测试 223 passed（+5）/ selftest 51 / conformance 11 /
+  自家门禁 0 blocking；测试自抓 exit 3+env 误归 ENV 的 bug 并修（前置 exit 3 判 INTERNAL）。
+
 ## 0.88.0 —— 2026-11-28
 
 ### M2 判据按 rule_id 分批（REC-046）
