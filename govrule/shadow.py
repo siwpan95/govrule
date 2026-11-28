@@ -268,30 +268,39 @@ class PromotionVerdict:
     real: int = 0           # 正向零分歧单元格（control_ok && !empty && !diverged）
     streak: int = 0         # 末尾连续正向零分歧单元格数
     valid_rate: float = 0.0
+    #: 逐规则判据时标注是哪条规则（全局判据留空）
+    rule: str = ""
+    #: 单规则摘要新鲜度（仅逐规则模式）：新鲜/过期/旧算法/未知
+    fresh: int = 0
+    stale: int = 0
+    legacy: int = 0
+    unknown: int = 0
 
     def render(self) -> str:
-        return (f"  同摘要记录 {self.total}｜参照有效 {self.valid}｜void {self.void}｜"
-                f"empty {self.empty}｜真分歧 {self.diverged}｜正向零分歧 {self.real}\n"
-                f"  有效率 {self.valid_rate:.0%}（阈值 {MIN_VALID_RATE:.0%}）｜"
+        head = f"  [{self.rule}] " if self.rule else "  "
+        fresh = ""
+        if self.rule:
+            fresh = (f"｜摘要 新鲜 {self.fresh}/过期 {self.stale}/旧算法 {self.legacy}"
+                     f"/未知 {self.unknown}")
+        return (f"{head}记录 {self.total}｜参照有效 {self.valid}｜void {self.void}｜"
+                f"empty {self.empty}｜真分歧 {self.diverged}｜正向零分歧 {self.real}{fresh}\n"
+                f"{head}有效率 {self.valid_rate:.0%}（阈值 {MIN_VALID_RATE:.0%}）｜"
                 f"末尾连续 {self.streak}/{self.need}")
 
 
-def promotion_detail(ledger: Path, need: int = 20, rules_digest_value: str = "") -> PromotionVerdict:
-    """切换判据（执行 2026-11-27 两份笔记已登记但未落地的决议）：
+def _verdict_from_records(recs: list[ShadowRecord], need: int,
+                          *, rule: str = "", scope: str = "同摘要") -> PromotionVerdict:
+    """判定核心（0.88.0 抽出）：全局与逐规则判据共用这一份，口径不许分叉。
 
-    - **同摘要**：改了规则旧账作废（防作弊），沿用原口径；
-    - **有效率**：`control_ok` 占同摘要全部记录的比例 < 80% → 整批 HOLD，
-      并点名 void 原因分布。抄 Datadog status corrections「void 不进分母、
-      必填 reason」，阈值取 REC-009 VOID 20% 的补数；
+    - **有效率**：`control_ok` 占比 < 80% → 整批 HOLD，点名 void 原因分布。
+      抄 Datadog status corrections「void 不进分母、必填 reason」，阈值取 REC-009
+      VOID 20% 的补数；
     - **分母只数正向单元格**：`control_ok && !empty && !diverged` 才算一次零分歧。
       `empty`（两侧 0 命中）是 vacuous assertion（mutation testing 的假证据），
       `void`（参照没跑成）按 Scientist「control 异常永远算 mismatch」作废——
       两者都不进分子分母，也不打断连续段；
     - **真分歧打断连续**：`diverged` 不剔除，streak 归零，必须重新攒够 need 个。
     """
-    recs = load(ledger)
-    if rules_digest_value:
-        recs = [r for r in recs if r.rules_digest == rules_digest_value]
     total = len(recs)
     valid = sum(1 for r in recs if r.control_ok)
     void = total - valid
@@ -301,10 +310,10 @@ def promotion_detail(ledger: Path, need: int = 20, rules_digest_value: str = "")
     streak = 0
     rate = (valid / total) if total else 0.0
 
-    v = PromotionVerdict(False, "", need, total, valid, void, valid_rate=rate)
+    v = PromotionVerdict(False, "", need, total, valid, void, valid_rate=rate, rule=rule)
 
     if total == 0:
-        v.reason = f"证据不足：0/{need} 次同规则运行（当前规则摘要无记录）"
+        v.reason = f"证据不足：0/{need} 次运行（{scope}下无记录）"
         return v
     if rate < MIN_VALID_RATE:
         reasons: dict[str, int] = {}
@@ -341,6 +350,80 @@ def promotion_detail(ledger: Path, need: int = 20, rules_digest_value: str = "")
         v.reason = (f"末尾连续正向零分歧 {streak}/{need}——"
                     f"empty {empty}、void {void} 不进分母，真分歧 {diverged} 次打断连续")
     return v
+
+
+def promotion_detail(ledger: Path, need: int = 20, rules_digest_value: str = "") -> PromotionVerdict:
+    """引擎整体判据（兼容入口）：同一份全局 rules_digest，全仓一个结论。
+
+    全局摘要一改（哪怕是新增一条无关规则）全部历史证据作废——这是 ROADMAP §3.1
+    刻意的防作弊。想要「按规则各自掌权」用 ``promotion_by_rule``。
+    """
+    recs = load(ledger)
+    if rules_digest_value:
+        recs = [r for r in recs if r.rules_digest == rules_digest_value]
+    return _verdict_from_records(recs, need)
+
+
+def _fresh_records(rule: str, rows: list[ShadowRecord], rules_dir: Path | None
+                   ) -> tuple[list[ShadowRecord], dict[str, int]]:
+    """单规则摘要新鲜度（口径抄 cli.py 的 exposure，0.13.0 已实战验证）：
+
+    - `digest_version` 不等于当前 → 旧算法，无从比较，过期；
+    - 有 `rule_digest` 但值与当前规则不符 → 规则改过，旧证据作废；
+    - 无 `rule_digest` 但该规则已有带摘要的记录 → 摘要时代之前的产物，过期；
+    - 无 `rule_digest` 且该规则从未有过摘要 → 未知（老记录，不当作过期）。
+    """
+    cur_ver = RULE_DIGEST_VERSION
+    digests = {r.rule_digest for r in rows if r.rule_digest}
+    fresh: list[ShadowRecord] = []
+    counts = {"fresh": 0, "stale": 0, "legacy": 0, "unknown": 0}
+    for r in rows:
+        if int(r.digest_version or 0) != cur_ver:
+            counts["legacy"] += 1
+            continue
+        rd = r.rule_digest
+        if not rd:
+            if digests:
+                counts["stale"] += 1   # 已进入摘要时代，这条是旧产物
+            else:
+                counts["unknown"] += 1
+                fresh.append(r)         # 该规则从未有摘要：计入但标未知
+            continue
+        cur = rule_digest(rules_dir, rule) if rules_dir else ""
+        if cur and rd != cur:
+            counts["stale"] += 1
+            continue
+        fresh.append(r)
+        counts["fresh"] += 1
+    return fresh, counts
+
+
+def promotion_by_rule(ledger: Path, need: int = 20, rules_dir: Path | None = None
+                      ) -> dict[str, PromotionVerdict]:
+    """按 rule_id 分批掌权（执行 2026-11-27 影子切换笔记 §5 建议 4）。
+
+    每条规则独立判：只吃自己那条规则的**新鲜**证据，一条规则改版不会废掉别条的账。
+    理由串里报「哪条规则差几个」，而不是引擎整体一个 HOLD 掩盖进度。
+
+    判定口径与 ``promotion_detail`` 完全同源（同一个 `_verdict_from_records`）；
+    唯一增量是分组 + 新鲜度。control_ok 以退出码归一化——exposure 实测早期版本
+    把 exit 2 记成「有效」，不看退出码会白拉高分母。
+    """
+    by_rule: dict[str, list[ShadowRecord]] = {}
+    for r in load(ledger):
+        # 以退出码为准，覆盖存下来的 control_ok（同 exposure 0.13.0 的修法）
+        r.control_ok = (r.control or {}).get("exit") not in VOID_CODES
+        rule = r.rule or "g01.dead-root"   # 0.13.0 前的记录无 rule 字段，全是 g01
+        by_rule.setdefault(rule, []).append(r)
+
+    out: dict[str, PromotionVerdict] = {}
+    for rule, rows in by_rule.items():
+        fresh, counts = _fresh_records(rule, rows, rules_dir)
+        v = _verdict_from_records(fresh, need, rule=rule, scope=f"规则 {rule} 的新鲜证据")
+        v.fresh, v.stale, v.legacy, v.unknown = (counts["fresh"], counts["stale"],
+                                                  counts["legacy"], counts["unknown"])
+        out[rule] = v
+    return dict(sorted(out.items()))
 
 
 def promotion_status(ledger: Path, need: int = 20, rules_digest_value: str = "") -> tuple[bool, str]:

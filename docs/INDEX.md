@@ -66,6 +66,7 @@
 | REC-043 | [记录/2026-11-28-主机名注入调研笔记.md](记录/2026-11-28-主机名注入调研笔记.md) | 2026-11-28 | OPA 官方「不读 opa.runtime、用显式 input」一手、`--hostname` 注入 + self_identity 双半、g20 三判据齐 |
 | REC-044 | [记录/2026-11-28-删除留证调研笔记.md](记录/2026-11-28-删除留证调研笔记.md) | 2026-11-28 | Conventional Commits footer=git trailer 一手、Nygard/MADR「superseded 指向接任者」、g08 条件蕴含 DSL 化（deletions 显式 input）、与参照逐提交对齐 |
 | REC-045 | [记录/2026-11-28-M2判据分母修复调研笔记.md](记录/2026-11-28-M2判据分母修复调研笔记.md) | 2026-11-28 | Scientist「control 异常永远 mismatch」+ mutation testing「vacuous assertion 是假证据」一手；执行 11-27 已登记未落地的 EMPTY/VOID 不进分母决议；`promotion_detail` + `--verbose` + 5 组合成台账回归 |
+| REC-046 | [记录/2026-11-28-分批掌权调研笔记.md](记录/2026-11-28-分批掌权调研笔记.md) | 2026-11-28 | Stripe「smallest unit / evidence gates / mismatch rate per read path」+ GitHub 1%→100% 全量 24h 一手；执行 11-27 建议 4 按 rule_id 分批；`promotion_by_rule` + `--by-rule`，复用 exposure 单规则摘要新鲜度 |
 
 ## 分层
 

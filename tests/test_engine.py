@@ -380,6 +380,59 @@ class TestShadow(unittest.TestCase):
             self.assertTrue(v.ok, v.reason)
             self.assertEqual((v.real, v.empty, v.void, v.streak), (20, 1, 1, 20))
 
+    def test_promotion_by_rule_isolates_rule_edits(self):
+        """按 rule_id 分批（11-27 建议 4）：一条规则改版只废自己，不牵连别条。"""
+        from govrule import shadow
+        from govrule.shadow import RULE_DIGEST_VERSION, ShadowRecord
+
+        D = "dig"
+        def rec(rule, rd, **kw):
+            base = dict(at="2026-11-28T00:00:00+08:00", root="repo", rules_digest=D,
+                        candidate={"exit": 1, "findings": 2}, control={"exit": 1, "findings": 2},
+                        only_dsl=0, only_ref=0, agree=2, diverged=False, rule=rule,
+                        void_reason="", control_ok=True, empty=False, universe="tracked",
+                        rid="x", rule_digest=rd, digest_version=RULE_DIGEST_VERSION,
+                        replay="replayable", replayable=True, commit="abc")
+            base.update(kw)
+            return ShadowRecord(**base)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rules = root / "rules"
+            rules.mkdir()
+            # 两条规则各写一份，摘要由内容决定
+            (rules / "a.rule").write_text("rule g.a\ncode F-A\n", encoding="utf-8")
+            (rules / "b.rule").write_text("rule g.b\ncode F-B\n", encoding="utf-8")
+            rd_a = shadow.rule_digest(rules, "g.a")
+            rd_b = shadow.rule_digest(rules, "g.b")
+            p = root / "l.jsonl"
+
+            # 两条规则各 20 个正向零分歧单元格 → 都该 PROMOTE
+            p.write_text("\n".join(r.to_json() for r in
+                                   [rec("g.a", rd_a) for _ in range(20)]
+                                   + [rec("g.b", rd_b) for _ in range(20)]) + "\n",
+                         encoding="utf-8")
+            per = shadow.promotion_by_rule(p, 20, rules)
+            self.assertTrue(per["g.a"].ok, per["g.a"].reason)
+            self.assertTrue(per["g.b"].ok, per["g.b"].reason)
+
+            # 改 g.a 的规则内容 → 只有 g.a 的证据过期（stale=20），g.b 仍 PROMOTE
+            (rules / "a.rule").write_text("rule g.a\ncode F-A-2\n", encoding="utf-8")
+            per = shadow.promotion_by_rule(p, 20, rules)
+            self.assertFalse(per["g.a"].ok)
+            self.assertEqual(per["g.a"].stale, 20)
+            self.assertTrue(per["g.b"].ok, "改一条规则不该废掉另一条的证据")
+
+            # exit 2 的假「有效」记录：存下来的 control_ok=True 也必须按退出码归为 void
+            p.write_text("\n".join(r.to_json() for r in
+                                   [rec("g.b", rd_b, control={"exit": 2, "findings": 0},
+                                        control_ok=True, void_reason="usage")
+                                    for _ in range(20)]) + "\n", encoding="utf-8")
+            per = shadow.promotion_by_rule(p, 20, rules)
+            self.assertFalse(per["g.b"].ok)
+            self.assertEqual(per["g.b"].void, 20)
+            self.assertEqual(per["g.b"].valid, 0)
+
 
 class TestBijection(unittest.TestCase):
     def _repo(self, files):

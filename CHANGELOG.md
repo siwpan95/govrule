@@ -1,3 +1,29 @@
+## 0.88.0 —— 2026-11-28
+
+### M2 判据按 rule_id 分批（REC-046）
+
+全局 `rules_digest` 一个摘要管全部：本机加 g20/g08 规则后当前摘要在 1709 行台账里
+0 条记录，全部历史证据同时过期；而 `ShadowRecord.rule_digest` 已有 1392 条覆盖多规则
+多版本，判据却不读它。全局一个 HOLD 也说不出「哪条规则差几个」。
+
+执行 2026-11-27 影子切换笔记 §5 建议 4（**两天未落地**），联网一手补据：
+Stripe「isolate each code path into the smallest possible unit / evidence gates between
+phases / mismatch rate per read path」、GitHub「1%→100% 采样、全量 24h 零分歧后切换」。
+
+- 抽出 `_verdict_from_records()` 为唯一判定核心——全局与逐规则共用，口径不分叉
+  （REC-045 的分母规则、有效率、真分歧打断全部继承）。
+- 新增 `promotion_by_rule(ledger, need, rules_dir)`：按 `rule_id` 分组，每条只吃自己的
+  **新鲜**证据。`_fresh_records()` 复用 `exposure` 0.13.0 已验证口径：旧算法 / 规则改过 /
+  无摘要的旧产物一律作废，control_ok 以退出码归一化（exit 2 的假「有效」不作数）。
+- CLI `shadow --require --by-rule [--verbose]` 输出逐规则 PROMOTE/HOLD 与差几个；
+  全 HOLD 才阻塞，有规则可掌权即 OK（逐条状态已打印）。
+- 全局 `promotion_status` / `promotion_detail` 签名不变。引擎测试 218 passed（+1）。
+
+**边界**：本批只做「判据分批」，没做「掌权分批」——默认门禁仍全有或全无；
+真正让某条规则先掌权需建议 5 的 flag 开关（下一批）。全局摘要设计债保留（刻意的防作弊）。
+本机 @SIWPAN 真实台账 `--by-rule`：0/7 可掌权，但进度可核验——g13.docs-ext 2/20、
+g19.links-resolve 有效率 65% 整批作废（env×66 / truncated×5）、g03b 无证据。
+
 ## 0.87.1 —— 2026-11-28
 
 ### M2 切换判据：empty/void 不再充数（REC-045）

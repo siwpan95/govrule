@@ -1163,6 +1163,8 @@ def main(argv: list[str] | None = None) -> int:
     sh.add_argument("--ledger", type=Path, required=True)
     sh.add_argument("--require", type=int, default=0, help="只查切换判据：最近 N 个连续正向零分歧单元格")
     sh.add_argument("--verbose", action="store_true", help="查判据时打印分母构成（有效/void/empty/分歧各多少）")
+    sh.add_argument("--by-rule", action="store_true",
+                    help="按 rule_id 分批判（每条规则独立 PROMOTE/HOLD，单规则摘要新鲜度生效）")
     sh.add_argument("--platform", default="nt", choices=["nt", "posix"])
     sh.add_argument("--rule", action="append", default=[], help="只比较这些规则（默认全部）")
     sh.add_argument("--note", default="", help="给这条台账记录加备注（差异类写作 class:<ID>）")
@@ -1306,6 +1308,18 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "shadow":
             digest = shadow_mod.rules_digest(args.rules)
             if args.require:
+                if getattr(args, "by_rule", False):
+                    per = shadow_mod.promotion_by_rule(args.ledger, args.require, args.rules)
+                    promoted = [r for r, v in per.items() if v.ok]
+                    print(f"== 分批切换判据 | {len(promoted)}/{len(per)} 条规则可掌权 "
+                          f"（需每条连续 {args.require} 个正向零分歧单元格）")
+                    for rule, v in per.items():
+                        print(("  PROMOTE " if v.ok else "  HOLD    ") + f"{rule} · {v.reason}")
+                        if getattr(args, "verbose", False):
+                            print(v.render())
+                    # 分批语义：只要有规则可掌权就给 OK；全 HOLD 才是阻塞。
+                    # 逐条状态已打印， caller 自行决定放哪条（ROADMAP 建议 4）。
+                    return EXIT_OK if promoted else EXIT_BLOCKING
                 verdict = shadow_mod.promotion_detail(args.ledger, args.require, digest)
                 print(("PROMOTE " if verdict.ok else "HOLD    ") + verdict.reason)
                 if getattr(args, "verbose", False):
