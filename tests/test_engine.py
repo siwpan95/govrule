@@ -3865,7 +3865,7 @@ class TestReceipt(unittest.TestCase):
         dist.mkdir()
         art = dist / "pkg-1.0.0.whl"
         art.write_bytes(b"wheel-bytes")
-        identity.init(root / "id", "tester")
+        identity.init(root / "id", "tester", purpose="receipt-signing")
 
         r = receipt.build("pkg", "1.0.0", [art], "pypi",
                           verify_cmd=f'"{__import__("sys").executable}" -c "print(\'pkg 1.0.0\')"')
@@ -4262,7 +4262,7 @@ class TestConsumeDoesNotMutate(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
-        identity.init(root / "id", "tester")
+        identity.init(root / "id", "tester", purpose="receipt-signing")
         rec = identity.sign({
             "schema": "govrule/receipt/v2", "receipt_id": "r1",
             "subject": {"package": "no-such-pkg-xyz", "version": "0.0.0",
@@ -4626,3 +4626,35 @@ class TestPurposeEnforcement(unittest.TestCase):
         ok, reason = identity.verify(rec, trust=root / "id",
                                      expect_purpose="receipt-signing")
         assert ok and "legacy" in reason
+
+
+class TestWriteSidePurpose(unittest.TestCase):
+    """写侧拦截：用途不符的钥不能签对应类型记录（不能只靠读侧）。"""
+
+    def test_receipt_key_cannot_sign_run(self):
+        import tempfile
+        from govrule import identity
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        identity.init(root / "id", "t", purpose="receipt-signing")
+        try:
+            identity.sign({"run_id": "R1"}, root / "id")
+        except ValueError as exc:
+            assert "E_PURPOSE_MISMATCH" in str(exc)
+            return
+        raise AssertionError("receipt 钥签 run 必须拒绝")
+
+    def test_record_key_cannot_sign_receipt(self):
+        import tempfile
+        from govrule import identity
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        identity.init(root / "id", "t", purpose="record-signing")
+        try:
+            identity.sign({"receipt_id": "X1"}, root / "id")
+        except ValueError as exc:
+            assert "E_PURPOSE_MISMATCH" in str(exc)
+            return
+        raise AssertionError("record 钥签回执必须拒绝")

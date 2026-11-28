@@ -1290,7 +1290,7 @@ def main(argv: list[str] | None = None) -> int:
     idp.add_argument("--trust", type=Path, default=None)
     idp.add_argument("--at", default=None)
     idp.add_argument("--check-chain", action="store_true")
-    idp.add_argument("--expect-purpose", default=None)
+    idp.add_argument("--expect-purpose", default=None, choices=None)
     idp.add_argument("--purpose", default="record-signing")
 
     rl = sub.add_parser("run-list", allow_abbrev=False, help="执行记录列表（--json 供入口层消费）")

@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## 1.23.0 —— 2026-11-28
+
+### 写侧用途校验：不能只靠读侧
+REC-070 指出：`sign()` 完全不读 `purpose`，用回执钥签 run 照样成功，唯一拦截在读侧，
+而 `verify --expect-purpose` 默认不查。
+
+- `sign()` 现在按记录类型判定（有 `receipt_id` → receipt-signing，有 `run_id` → record-signing），
+  钥声明了不同用途 → `E_PURPOSE_MISMATCH` 当场拒绝；
+- `verify --expect-purpose auto`：按记录类型推断，不用调用方每次手写；
+- 旧钥（无 `purpose` 字段）不拦——它们本来就是 legacy，读侧仍标 `legacy key` 放行。
+
+两个旧测试因此暴露并修正：它们用默认 `record-signing` 钥签回执——正是该拦的行为。
+
+300 → 302 测试。
+
 ## 1.22.1 —— 2026-11-28
 
 ### 1.22.0 带红测试发布，补发

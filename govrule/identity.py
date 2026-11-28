@@ -64,11 +64,30 @@ def _canonical(record: dict) -> bytes:
     return json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
-def sign(record: dict, base: Path | None = None) -> dict:
+def _record_kind(record: dict) -> str:
+    """从记录自身判断它是什么：有 receipt_id 是回执，有 run_id 是执行记录。"""
+    if record.get("receipt_id"):
+        return "receipt-signing"
+    if record.get("run_id"):
+        return "record-signing"
+    return "record-signing"
+
+
+def sign(record: dict, base: Path | None = None,
+         expect_purpose: str | None = None) -> dict:
     d = _dir(base)
     key_path = d / "ed25519.key"
     if not key_path.is_file():
         raise FileNotFoundError(f"{key_path} 不存在：先跑 identity init")
+    # 写侧用途校验（REC-070）：用 receipt 钥签 run 必须当场拒绝，不能只靠读侧
+    pub_path = d / "public.json"
+    key_purpose = ""
+    if pub_path.is_file():
+        key_purpose = (json.loads(pub_path.read_text(encoding="utf-8")).get("purpose") or "")
+    want = expect_purpose or _record_kind(record)
+    if key_purpose and key_purpose != want:
+        raise ValueError(f"E_PURPOSE_MISMATCH：该钥用途 {key_purpose!r}，"
+                         f"不能签 {want!r} 类型的记录")
     priv = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
     pub = priv.public_key().public_bytes(serialization.Encoding.Raw,
                                          serialization.PublicFormat.Raw)
@@ -605,7 +624,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--purpose", default="record-signing",
                     help="rotate 的用途：record-signing / receipt-signing / timestamp")
     ap.add_argument("--expect-purpose", default=None,
-                    help="要求密钥用途匹配（record-signing / receipt-signing）")
+                    help="要求密钥用途匹配；auto=按记录类型推断（record/receipt）")
     ap.add_argument("--check-chain", action="store_true",
                     help="记录由 superseded 密钥签名时，核对轮换记录")
     ap.add_argument("--at", default=None,
@@ -646,8 +665,11 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
     rec = json.loads(args.record.read_text(encoding="utf-8"))
     at = args.at or ((rec.get("signature") or {}).get("signed_at"))
+    expect = args.expect_purpose
+    if expect == "auto":
+        expect = _record_kind(rec)
     ok, reason = verify(rec, args.dir, args.trust, at=at,
                         check_chain=args.check_chain,
-                        expect_purpose=args.expect_purpose)
+                        expect_purpose=expect)
     print(("OK " if ok else "FAIL ") + reason)
     return 0 if ok else 1
