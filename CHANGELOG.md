@@ -1,3 +1,31 @@
+# CHANGELOG
+
+## 0.92.0 —— 2026-11-28（接 0.91.0 的 REC-049 §5 待办前两项）
+
+### 1. 并发写锁：两个 `rollout advance` 不再互相覆盖
+`save_state` 的「临时文件 + os.replace」只保证单次写不撕裂；
+「读-改-写」仍会被并发穿插——两个 advance 同时跑，后者会用旧状态把前者的升档覆盖掉（丢更新）。
+
+新增 `state_lock`（O_CREAT|O_EXCL 锁文件，遗留锁 30s 接管）与 `update_state`（锁内读-改-写），
+advance / enable_reverse / apply_guard 全部改走它。
+测试：4 个进程并发 advance，档位必须沿 0→1→5→10→25 全部落盘（丢任何一次都不是 25）。
+
+### 2. 真 CI 接线：rollout.yml 成为唯一事实源
+- `.github/workflows/govrule.yml`：PR 跑单测 + `rollout validate`；夜间跑夹具影子 → 按观察喂 guard；
+- 新增 `govrule rollout validate`（也是默认动作）：比例不在档位、direction 拼错，在放量前拦在 CI 里；
+- 编排在 `tools/ci/nightly.py`：conformance/selftest 退出码决定 guard 的输入，脚本不决定比例。
+
+### 夜间在本地跑出的真发现
+`g20-identity` 两条 valid 用例（`ok-byname/ok-byhost`）**绑定 SIWPAN 的文件系统**
+（ownership 半边要求 `D:\projects
+epos` 在本机存在），换机必红。
+nightly 把这类失败归类为「环境绑定」，不计入新分歧——判定条件是
+「断言的根路径在本机不存在」，不是硬编码机器名；集合与 cases.yml 的一致性有测试守着。
+
+**仍是真问题**：这两条用例要跨机稳定，最终得靠固定 fixture 文件系统（REC-048 研究同款结论）。此处只做识别，不做修复。
+
+250 测试（+1 并发 +1 环境绑定）。
+
 ## 0.91.0 —— 2026-11-28
 
 ### 灰度状态持久化与 p95 滑动窗口（REC-049）

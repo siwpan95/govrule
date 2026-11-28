@@ -1,0 +1,44 @@
+name: govrule
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  schedule:
+    - cron: "0 22 * * *"   # 每天北京时间 06:00（UTC 22:00）跑夜间影子
+
+jobs:
+  tests:
+    # 每个 PR 都跑：单测 + rollout.yml 合法性。
+    # 「rollout.yml 是 source of truth」的前提是它总能被机检——
+    # 比例不在档位、direction 拼错这类问题在放量前就该拦住。
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: 单元测试（含并发锁用例）
+        run: python -m unittest discover -s tests
+      - name: rollout.yml 合法性
+        run: python -m govrule rollout --config rules-exec/rollout.yml
+
+  nightly-shadow:
+    # 夜间：夹具影子 → 按观察结果喂 guard（rollout.yml 是唯一事实源）。
+    # 编排逻辑在 tools/ci/nightly.py；本 job 只负责跑它、留档状态。
+    runs-on: windows-latest
+    needs: tests
+    if: github.event_name == 'schedule'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: 夜间影子 + guarded 回滚
+        run: python tools/ci/nightly.py
+      - name: 留档 rollout 状态
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rollout-state
+          path: rules-exec/rollout.yml

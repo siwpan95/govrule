@@ -3530,3 +3530,51 @@ class TestP95Window(unittest.TestCase):
         self.assertEqual(s.resolve_timeout("small", [], window_days=7,
                                            samples=huge, now=self.NOW),
                          (60, "p95_window"))
+
+
+class TestRolloutLock(unittest.TestCase):
+    """并发写锁：两个进程同时 advance，两次升档都必须落盘（丢更新是灰度事故）。"""
+
+    def test_serialized_updates(self):
+        import multiprocessing
+        import os as _os
+        from govrule import rollout as ro
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        cfg = Path(tmp.name) / "rollout.yml"
+        ro.load_state(cfg)  # 初始化文件
+        # multiprocessing 在 Windows 用 spawn：目标函数必须可导入，故用模块级 worker
+        procs = [multiprocessing.Process(target=_lock_worker, args=(str(cfg),))
+                 for _ in range(4)]
+        for p_ in procs:
+            p_.start()
+        for p_ in procs:
+            p_.join(60)
+        states = ro.load_state(cfg)
+        # 4 次升档沿档位序列推进：0→1→5→10→25。丢任何一次都不会是 25。
+        want = ro.next_step(ro.next_step(ro.next_step(ro.next_step(0))))
+        self.assertEqual(states["x"].percent, want, "并发 advance 丢更新")
+
+
+def _lock_worker(cfg: str):
+    import sys
+    sys.path.insert(0, r"G:\repos\govrule")
+    from pathlib import Path as _P
+    from govrule import rollout as ro
+    ro.advance(_P(cfg), "x", now="2026-11-28T00:00:00+08:00")
+
+
+class TestNightlyOrchestrator(unittest.TestCase):
+    """夜间编排：夹具退出码 → guard 输入的映射必须正确，环境绑定用例不伪装成退步。"""
+
+    def test_env_bound_cases_listed(self):
+        """环境绑定集合必须与 cases.yml 里的用例 id 对得上（防手抄漂移）。"""
+        import re
+        root = Path(__file__).resolve().parent.parent
+        from tools.ci import nightly  # noqa: PLC0415
+        text = (root / "selftest" / "cases.yml").read_text(encoding="utf-8")
+        for case_id in nightly.ENV_BOUND_CASES:
+            self.assertIn(case_id, text, f"{case_id} 不在 cases.yml 里——集合过期了")
+        # 集合里的每个 id 都必须是「valid 期望 + hostname」用例（否则归类逻辑不成立）
+        for m in re.finditer(r"- id: (g20-self-anchor-ok-\w+)\n\s+rule: g20-identity\n\s+expect: pass", text):
+            self.assertIn(m.group(1), nightly.ENV_BOUND_CASES)

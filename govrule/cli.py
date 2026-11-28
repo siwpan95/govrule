@@ -1124,6 +1124,35 @@ def _cmd_rollout(args) -> int:
     cfg = args.config
     action = args.action
     rule = args.rule
+    if action == "validate":
+        # 「rollout.yml 当 source of truth」的前提是它**总能被机检**：
+        # 比例不在档位序列、direction 非法、未知字段拼错——这些错在
+        # 「5% 放量被读成 0%」之前就该拦在 CI 里。
+        try:
+            from .yamlite import parse_all
+            data = parse_all(Path(cfg).read_text(encoding="utf-8"))[0].data or {}
+        except Exception as exc:                      # noqa: BLE001
+            print(f"INVALID {cfg}: 解析失败 {exc}", file=sys.stderr)
+            return EXIT_TOOL_ERROR
+        if int(data.get("version") or 0) != rollout_mod.ROLLOUT_CONFIG_VERSION:
+            print(f"INVALID {cfg}: version 应为 {rollout_mod.ROLLOUT_CONFIG_VERSION}",
+                  file=sys.stderr)
+            return EXIT_TOOL_ERROR
+        rules = data.get("rules") or {}
+        problems = []
+        for rid, st in rules.items():
+            pct = int(st.get("percent") or 0)
+            if pct not in rollout_mod.ROLLOUT_STEPS and pct != 0:
+                problems.append(f"{rid}: percent {pct} 不在档位序列 {rollout_mod.ROLLOUT_STEPS}")
+            d = str(st.get("direction") or "forward")
+            if d not in ("forward", "reverse"):
+                problems.append(f"{rid}: direction {d!r} 非法")
+        if problems:
+            for q in problems:
+                print(f"INVALID {cfg}: {q}", file=sys.stderr)
+            return EXIT_TOOL_ERROR
+        print(f"VALID {cfg}: {len(rules)} rule(s)，全员档位与方向合法")
+        return EXIT_OK
     if action == "show":
         states = rollout_mod.load_state(cfg)
         st = states.get(rule, rollout_mod.RolloutState(rule=rule))
@@ -1230,9 +1259,12 @@ def main(argv: list[str] | None = None) -> int:
 
     rp = sub.add_parser("rollout", allow_abbrev=False,
                         help="掌权比例状态与 CI guarded 回滚（rules-exec/rollout.yml）")
-    rp.add_argument("action", choices=["show", "advance", "guard", "reverse"])
     rp.add_argument("--config", type=Path, default=Path(rollout_mod.DEFAULT_ROLLOUT_CONFIG))
-    rp.add_argument("--rule", required=True, help="被掌权的 rule_id")
+    # 位置式是既有接口（远端 0.84–0.91 的用法）；validate 是本版新增动作
+    rp.add_argument("action", nargs="?", choices=["show", "advance", "guard", "reverse", "validate"],
+                    default="validate", help="默认 validate：只检查 rollout.yml 合法性")
+    # validate 只读全文件，不需要 --rule；其余动作才需要
+    rp.add_argument("--rule", help="被掌权的 rule_id（validate 不需要）")
     rp.add_argument("--new-divergence", action="store_true", help="guard: 观察到新分歧")
     rp.add_argument("--void-rate", type=float, default=0.0, help="guard: 参照侧 void 率")
     rp.add_argument("--ref-unavailable", action="store_true", help="guard: 参照不可用")

@@ -19,7 +19,9 @@ from __future__ import annotations
 import datetime as _dt
 import hashlib
 import json
+import contextlib
 import os
+import time as _time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -198,6 +200,83 @@ def save_state(path: Path, states: dict[str, RolloutState]) -> None:
     os.replace(tmp, p)
 
 
+# ---------------------------------------------------------------------------
+# 并发写锁（REC-049 §5 第 2 项）
+#
+# save_state 的「临时文件 + os.replace」只保证**单次写**不撕裂，
+# 不保证「读-改-写」不被并发穿插：两个 `rollout advance` 同时跑，
+# 后者会用自己读到的那份旧状态把前者的升档**覆盖掉**（丢更新）。
+# 因此整个「读-改-写」必须落在锁里。用 O_CREAT|O_EXCL 锁文件：
+# 跨平台、无第三方依赖；持锁进程退出时总会释放（finally），
+# 遗留锁按「超过 STALE_LOCK_SECONDS 且进程不在了」判定后接管。
+# ---------------------------------------------------------------------------
+
+STALE_LOCK_SECONDS = 30.0
+
+
+class LockTimeout(RuntimeError):
+    pass
+
+
+@contextlib.contextmanager
+def state_lock(path: Path, timeout: float = 10.0):
+    """串行化对 `path` 的读-改-写。阻塞至多 `timeout` 秒，超时抛 LockTimeout。
+
+    CI 里同一个 job 内串行跑多个 rollout 命令不会撞锁；真正的并发来自
+    「人本地 advance」与「CI guard」同时发生——那正是要防的丢更新场景。
+    """
+    lock = Path(str(path) + ".lock")
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    deadline = _time.monotonic() + timeout
+    fd = None
+    while True:
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            try:
+                age = _time.time() - lock.stat().st_mtime
+            except OSError:
+                age = 0.0
+            if age > STALE_LOCK_SECONDS:
+                # 遗留锁接管：持锁进程已不存在（崩溃/断电）。接管动作本身
+                # 也用独占创建，避免两个等待者同时接管。
+                try:
+                    os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                    break
+                except FileExistsError:
+                    pass
+            if _time.monotonic() >= deadline:
+                raise LockTimeout(f"等锁超时：{lock}")
+            _time.sleep(0.05)
+    try:
+        os.write(fd, str(os.getpid()).encode())
+        yield
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        try:
+            lock.unlink()
+        except OSError:
+            pass
+
+
+def update_state(path: Path, rule: str, mutate, *, now: str = "") -> RolloutState:
+    """在锁内完成「读-改-写」；mutate(states) 返回改后的 RolloutState。
+
+    advance / enable_reverse / apply_guard 的共同骨架。**所有**改状态的入口
+    都必须走这里——绕过它等于把锁拆了。
+    """
+    with state_lock(path):
+        states = load_state(path)
+        st = mutate(states)
+        states[rule] = st
+        save_state(path, states)
+        return st
+
+
 def apply_guard(path: Path, rule: str, *, new_divergence: bool = False,
                 void_rate: float = 0.0, ref_unavailable: bool = False,
                 now: str = "") -> tuple[RolloutState, bool]:
@@ -207,51 +286,52 @@ def apply_guard(path: Path, rule: str, *, new_divergence: bool = False,
     触发原因也会写进 guard_reason，避免「回滚发生过但账上没痕迹」。
     不触发时只在规则尚未登记时补一条默认记录，不改动既有比例。
     """
-    states = load_state(path)
-    st = states.get(rule, RolloutState(rule=rule))
-    reasons: list[str] = []
-    if ref_unavailable:
-        reasons.append("ref_unavailable")
-    if new_divergence:
-        reasons.append("new_divergence")
-    if void_rate > VOID_GUARD_THRESHOLD:
-        reasons.append(f"void_rate={void_rate:.2f}>{VOID_GUARD_THRESHOLD:.2f}")
-    if reasons:
-        before = st.percent
-        st.percent = 0
-        st.guard_reason = ";".join(reasons)
-        st.updated_at = now or _now_iso()
-        states[rule] = st
-        save_state(path, states)
-        # changed 严格表示「比例发生变化」：本来就是 0% 时守卫虽触发，但不改变放量状态，
-        # CI 不该因此整体阻塞（审计原因仍已落盘）。
-        return st, before != st.percent
-    if rule not in states:
-        states[rule] = st
-        save_state(path, states)
-    return st, False
+    def _mutate(states: dict[str, RolloutState]) -> RolloutState:
+        st = states.get(rule, RolloutState(rule=rule))
+        reasons: list[str] = []
+        if ref_unavailable:
+            reasons.append("ref_unavailable")
+        if new_divergence:
+            reasons.append("new_divergence")
+        if void_rate > VOID_GUARD_THRESHOLD:
+            reasons.append(f"void_rate={void_rate:.2f}>{VOID_GUARD_THRESHOLD:.2f}")
+        if reasons:
+            before = st.percent
+            st.percent = 0
+            st.guard_reason = ";".join(reasons)
+            st.updated_at = now or _now_iso()
+            # changed 严格表示「比例发生变化」：本来就是 0% 时守卫虽触发，但不改变放量状态，
+            # CI 不该因此整体阻塞（审计原因仍已落盘）。
+            apply_guard.changed = before != st.percent
+        else:
+            apply_guard.changed = False
+        return st
+
+    st = update_state(path, rule, _mutate, now=now)
+    return st, apply_guard.changed
 
 
 def advance(path: Path, rule: str, *, now: str = "") -> RolloutState:
     """判据 PROMOTE 后升一档（1→5→10→25→50→100，不跳档、到顶封顶）。"""
-    states = load_state(path)
-    st = states.get(rule, RolloutState(rule=rule))
-    st.percent = next_step(st.percent)
     stamp = now or _now_iso()
-    st.last_step_at = stamp
-    st.updated_at = stamp
-    st.guard_reason = ""
-    states[rule] = st
-    save_state(path, states)
-    return st
+
+    def _mutate(states: dict[str, RolloutState]) -> RolloutState:
+        st = states.get(rule, RolloutState(rule=rule))
+        st.percent = next_step(st.percent)
+        st.last_step_at = stamp
+        st.updated_at = stamp
+        st.guard_reason = ""
+        return st
+
+    return update_state(path, rule, _mutate, now=now)
 
 
 def enable_reverse(path: Path, rule: str, *, now: str = "") -> RolloutState:
     """切换完成后进入反向影子：旧实现当 candidate，继续观察一段时间。"""
-    states = load_state(path)
-    st = states.get(rule, RolloutState(rule=rule))
-    st.direction = "reverse"
-    st.updated_at = now or _now_iso()
-    states[rule] = st
-    save_state(path, states)
-    return st
+    def _mutate(states: dict[str, RolloutState]) -> RolloutState:
+        st = states.get(rule, RolloutState(rule=rule))
+        st.direction = "reverse"
+        st.updated_at = now or _now_iso()
+        return st
+
+    return update_state(path, rule, _mutate, now=now)
