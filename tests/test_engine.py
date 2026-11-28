@@ -2927,3 +2927,23 @@ class TestExitContract(unittest.TestCase):
         self.assertEqual(conflict.get("govrule"), "incomplete")
         self.assertEqual(conflict.get("reference"), "env")
         self.assertTrue(conflict.get("resolution"))
+
+
+class TestRepoConfig(unittest.TestCase):
+    """仓级冻结区：政策留在仓里，不写进规则。"""
+
+    def test_exclude_from_repo_config(self):
+        from govrule.cli import run_rules
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "docs").mkdir()
+        # g15 的 scope 是 docs/INDEX.md（大写）：名字写错会让前后都 SKIP，测试失去意义
+        (root / "docs" / "INDEX.md").write_text("[a](missing.md)" + chr(10), encoding="utf-8")
+        rules = Path(__file__).resolve().parent.parent / "rules"
+        before = [r for r in run_rules(rules, root, "nt", False, False) if r.rule_id == "g15.index-bijection"]
+        (root / ".govrule.yml").write_text(
+            "exclude:\n  g15.index-bijection:\n    - \"docs/**\"\n", encoding="utf-8")
+        after = [r for r in run_rules(rules, root, "nt", False, False) if r.rule_id == "g15.index-bijection"]
+        self.assertNotEqual(before[0].verdict, after[0].verdict,
+                            "配置里的排除未生效（或前后本就相同，测试失去意义）")

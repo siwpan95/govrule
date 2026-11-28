@@ -10,7 +10,9 @@ code    F-DOCS-EXT
 scope   repo "docs/**/*" exclude ["docs/md/**"]
 select  each file
 extract filename()
-where   not matches(line, /\.(md|markdown|json|ya?ml|txt|png|jpe?g|gif|svg|webp|csv|pdf|toml|ini|rst)$/i)
+# 白名单与参照 g13 对齐（含 mdx/mmd/css/html/pptx/xlsx/slide）：
+# 少一个扩展名就是一次误报——实测 allin 的 docs/**/附属/*.html 被我们判红，参照放行。
+where   not matches(line, /\.(md|mdx|markdown|json|ya?ml|txt|png|jpe?g|gif|svg|webp|csv|pdf|toml|ini|rst|mmd|css|html?|pptx|xlsx|slide)$/i)
 assert  count == 0
 evidence cite=line.span expected="docs 白名单扩展名" found=line.text
 severity blocking

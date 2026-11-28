@@ -51,12 +51,50 @@ class RuleResult:
         return "; ".join(parts)
 
 
+_REPO_CFG_CACHE: dict[str, dict] = {}
+
+
+def _repo_excludes(repo: Repo, rule_id: str) -> tuple[str, ...]:
+    """读目标仓根下的 `.govrule.yml`，取出该规则（或 "*"）的额外排除。
+
+    为什么放在目标仓而不是规则里：同一套判据在 A 仓要扫 `docs/记录/`、在 B 仓要冻结它。
+    把冻结写进规则，等于让一个仓的政策污染所有仓。
+    """
+    p = repo.root / ".govrule.yml"
+    # 缓存键带上 mtime：同一进程里改了配置却不生效，是一种很难发现的错觉
+    try:
+        stamp = p.stat().st_mtime_ns if p.is_file() else 0
+    except OSError:
+        stamp = 0
+    key = f"{repo.root}|{stamp}"
+    cfg = _REPO_CFG_CACHE.get(key)
+    if cfg is None:
+        cfg = {}
+        if p.is_file():
+            try:
+                from .yamlite import parse_all
+                data = parse_all(p.read_text(encoding="utf-8"))[0].data or {}
+                cfg = data.get("exclude") or {}
+            except Exception:                      # noqa: BLE001
+                cfg = {}
+        _REPO_CFG_CACHE[key] = cfg
+    globs: list[str] = []
+    for k in ("*", rule_id):
+        v = cfg.get(k) or []
+        if isinstance(v, list):
+            globs.extend(str(x) for x in v)
+    return tuple(globs)
+
+
 def evaluate(rule: Rule, repo: Repo, platform: str = "nt", allow_exec: bool = False) -> RuleResult:
     if platform not in rule.platforms:
         return RuleResult(rule.rule_id, Verdict.SKIP, 0, note=f"platform {platform} not in {rule.platforms}")
 
     assert rule.scope is not None and rule.assertion is not None
-    files = repo.files(rule.scope.pattern, rule.scope.exclude)
+    # 目标仓可以声明自己的冻结区（`.govrule.yml`）：规则本身不该知道
+    # 「这个仓的历史记录只增不改」，那是仓的政策，不是判据的性质。
+    extra = _repo_excludes(repo, rule.rule_id)
+    files = repo.files(rule.scope.pattern, tuple(rule.scope.exclude) + extra)
 
     if isinstance(rule.assertion, StructuredAssert):
         from .assertions import evaluate as evaluate_structured
