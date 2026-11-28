@@ -1,0 +1,61 @@
+name: release-verify
+
+# 发布后自动做消费侧验证：重下 → 重算 → 隔离装 → 核版本 → 验签 → 验时间戳。
+# 调研结论：独立 verify 命令没人跑，验证必须挂在发布事件上。
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "要验证的版本（默认取 tag）"
+        required: false
+  schedule:
+    - cron: "0 23 1 * *"   # 每月 1 日 07:00（北京时间）复查最近一次发布
+
+jobs:
+  consume-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 取信任根（验证者侧，pin commit）
+        uses: actions/checkout@v4
+        with:
+          repository: siwpan/agent
+          path: _trust
+          # 不用 latest：信任根变化必须显式改这里，才能被 review 到
+          ref: 112512d
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装 govrule（当前版本，用于执行验证逻辑）
+        run: |
+          python -m pip install -U pip
+          python -m pip install .
+
+      - name: 解析版本
+        id: v
+        run: |
+          V="${{ github.event.inputs.version }}"
+          if [ -z "$V" ]; then V="${GITHUB_REF_NAME#v}"; fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "验证版本：$V"
+
+      - name: 消费侧复验
+        run: |
+          TOKEN=$(ls -t evidence/timestamps/*.tsr 2>/dev/null | head -1 || true)
+          ARGS=""
+          if [ -n "$TOKEN" ]; then ARGS="--token $TOKEN --cafile _trust/trust/ca/digicert-root-g4.pem"; fi
+          python scripts/verify_release.py \
+            --version "${{ steps.v.outputs.version }}" \
+            --trust _trust/trust/keys $ARGS
+
+      - name: 失败时留说明
+        if: failure()
+        run: |
+          echo "::error::发布后验证失败。按 PEP 592，已发布版本不能删除；"
+          echo "::error::处理：发补丁版并把失败原因写进 CHANGELOG，必要时 yank 该版本。"

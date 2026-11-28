@@ -4278,3 +4278,34 @@ class TestConsumeDoesNotMutate(unittest.TestCase):
         after = hashlib.sha256(p.read_bytes()).hexdigest()
         assert before == after, "回执字节被改写，签名会失效"
         assert (root / "r1.consume.json").is_file(), "消费记录应写旁路文件"
+
+
+class TestReleaseVerifyScript(unittest.TestCase):
+    """发布后自检：按版本挑回执，没有回执要 exit 2 而不是静默通过。"""
+
+    def test_find_receipt_by_version(self):
+        import json
+        import tempfile
+        import importlib.util
+        from pathlib import Path
+
+        spec = importlib.util.spec_from_file_location(
+            "verify_release", Path("scripts/verify_release.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        d = root / "evidence" / "receipts"
+        d.mkdir(parents=True)
+        for name, ver, at in (("a", "1.0.0", "2026-11-27T00:00:00+00:00"),
+                              ("b", "1.0.0", "2026-11-28T00:00:00+00:00"),
+                              ("c", "2.0.0", "2026-11-26T00:00:00+00:00")):
+            (d / f"{name}.json").write_text(json.dumps({
+                "subject": {"version": ver}, "at": at}), encoding="utf-8")
+        (d / "b.consume.json").write_text("{}", encoding="utf-8")
+        mod.ROOT = root
+        assert mod.find_receipt("1.0.0").name == "b.json", "同版本取最新"
+        assert mod.find_receipt("2.0.0").name == "c.json"
+        assert mod.find_receipt("9.9.9") is None
