@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 1.26.0 —— 2026-11-29
+
+### 弃用起点 + agent 例行盘点
+- 信任条目支持 `purpose_deprecated_at`，`audit-legacy` 输出 `deprecated_at`
+  （此前只能靠 `grace_until` 反推弃用起点）；
+- `agent audit --legacy`：委派 govrule 盘点并打印
+  「几把 legacy / 被多少条用过 / 剩几天 / 到期后还在用几条」；退出码沿用 govrule 的 0/1/3。
+
+实测：`LEGACY 1 把（到期后仍在用 0）`，`847a…` 用 5/8 条、剩 122 天。
+
+306 测试（govrule）；agent 侧为手工实测。
+
 ## 1.25.0 —— 2026-11-29
 
 ### legacy 判据补分母与期限（REC-071）

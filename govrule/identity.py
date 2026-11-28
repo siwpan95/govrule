@@ -635,6 +635,7 @@ def audit_legacy(trust_dir: Path, records_dirs: list[Path],
         if entry.get("purpose"):
             continue
         fp = entry.get("fingerprint") or p.stem
+        deprecated = entry.get("purpose_deprecated_at") or ""
         grace = entry.get("purpose_grace_until") or ""
         try:
             effective = _dt.date.fromisoformat(grace) if grace else None
@@ -680,7 +681,7 @@ def audit_legacy(trust_dir: Path, records_dirs: list[Path],
             "records_scanned": scanned,
             "records_after_effective": after_eff,
             "last_used_at": last_used, "used_by": used_by,
-            "grace_until": grace, "days_left": days,
+            "deprecated_at": deprecated, "grace_until": grace, "days_left": days,
             "no_deadline": not grace,
             "overdue": days is not None and days < 0,
         })
