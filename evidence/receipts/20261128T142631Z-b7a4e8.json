@@ -63,58 +63,6 @@
         "digest_mismatch": [],
         "not_on_index": []
       }
-    },
-    {
-      "phase": "consume",
-      "verifier": "self",
-      "target": "govrule==1.4.0",
-      "cmd": "pip download + --require-hashes + -m --version",
-      "observed": "steps=6",
-      "ok": true,
-      "detail": [
-        {
-          "step": "download",
-          "ok": true,
-          "detail": {
-            "wheel_rc": 0,
-            "sdist_rc": 0
-          }
-        },
-        {
-          "step": "digest",
-          "ok": true,
-          "detail": {
-            "checked": {
-              "govrule-1.4.0-py3-none-any.whl": true,
-              "govrule-1.4.0.tar.gz": true
-            },
-            "not_downloaded": []
-          }
-        },
-        {
-          "step": "install",
-          "ok": true,
-          "detail": ""
-        },
-        {
-          "step": "version",
-          "ok": true,
-          "detail": "govrule 1.4.0"
-        },
-        {
-          "step": "signature",
-          "ok": true,
-          "detail": "ok"
-        },
-        {
-          "step": "timestamp",
-          "ok": true,
-          "detail": {
-            "attested_time": "Nov 28 14:47:51 2026 GMT",
-            "chain_verified": true
-          }
-        }
-      ]
     }
   ],
   "actor": {
@@ -126,6 +74,8 @@
   "signature": {
     "alg": "ed25519",
     "key_fingerprint": "847a57879b89df74",
+    "signed_at": "2026-11-28T15:08:48+00:00",
+    "time_assurance": "self_reported",
     "sig": "6UjUFXGjCo4a8tR5PtdDXRXwCHJIBf6FedeOn3VTC0vGLt9fEWrypBnyime/r3dssvkhilMtzbNHHVIVkCDhBA=="
   }
 }

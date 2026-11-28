@@ -378,7 +378,12 @@ def consume_verify(receipt_path: Path, *, python: str | None = None,
     entry = {"phase": "consume", "verifier": "self", "target": f"{pkg}=={ver}",
              "cmd": "pip download + --require-hashes + -m --version",
              "observed": f"steps={len(steps)}", "ok": ok, "detail": steps}
-    data.setdefault("verification", []).append(entry)
-    Path(receipt_path).write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n",
-                                  encoding="utf-8")
-    return {"ok": ok, "steps": steps, "receipt": str(receipt_path)}
+    # 旁路文件：回执可能已签名，追加内容会直接破坏签名（这个 bug 犯过三次）
+    sidecar = Path(receipt_path).with_suffix(".consume.json")
+    sidecar.write_text(json.dumps({
+        "schema": "govrule/receipt-consume/v1",
+        "receipt_id": data.get("receipt_id"),
+        "verified_at": _now(),
+        "verification": entry,
+    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return {"ok": ok, "steps": steps, "sidecar": str(sidecar)}

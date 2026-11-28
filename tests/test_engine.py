@@ -4247,3 +4247,34 @@ class TestConsumeTimestamp(unittest.TestCase):
         res = consume_verify(rec, token=token, cafile=None)
         ts_step = [s for s in res["steps"] if s["step"] == "timestamp"][0]
         assert not ts_step["ok"] and "cafile" in ts_step["detail"]
+
+
+class TestConsumeDoesNotMutate(unittest.TestCase):
+    """回归：consume-verify 绝不能改写已签名回执（这个 bug 犯过三次）。"""
+
+    def test_receipt_bytes_unchanged(self):
+        import hashlib
+        import json
+        import tempfile
+        from pathlib import Path
+        from govrule import identity, receipt
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        identity.init(root / "id", "tester")
+        rec = identity.sign({
+            "schema": "govrule/receipt/v2", "receipt_id": "r1",
+            "subject": {"package": "no-such-pkg-xyz", "version": "0.0.0",
+                        "artifacts": [{"file": "x.whl", "sha256": "0" * 64}]},
+            "verification": [],
+        }, root / "id")
+        p = root / "r1.json"
+        p.write_text(json.dumps(rec, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        before = hashlib.sha256(p.read_bytes()).hexdigest()
+
+        receipt.consume_verify(p, index_url="https://pypi.org/simple", trust=root / "id")
+
+        after = hashlib.sha256(p.read_bytes()).hexdigest()
+        assert before == after, "回执字节被改写，签名会失效"
+        assert (root / "r1.consume.json").is_file(), "消费记录应写旁路文件"
