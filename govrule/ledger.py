@@ -100,7 +100,7 @@ def render(data: dict) -> str:
     lines.append(f"> 来源：`{data['source']}`（`*/.workbuddy/memory/*.md`）")
     lines.append(f"> 覆盖 {data['day_count']} 天、{data['entry_count']} 条日志"
                  f"（去重 {data['duplicates']} 条）、涉及 {len(data['repos'])} 个仓库、"
-                 f"{data['commits']} 个提交号")
+                 f"{data['commits']} 个哈希引用")
     lines.append("")
     if data["repos"]:
         lines += ["## 涉及仓库", ""]
@@ -157,6 +157,6 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(f"ledger -> {args.out}")
             print(f"  {data['day_count']} 天 / {data['entry_count']} 条 / "
-                  f"去重 {data['duplicates']} / {data['commits']} 个提交")
+                  f"去重 {data['duplicates']} / {data['commits']} 个哈希引用")
         return 0
     return 2
