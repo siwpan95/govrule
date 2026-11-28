@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## 1.0.2 —— 2026-11-28
+
+### 1.0.1 + Alpha 自相矛盾
+`pyproject.toml` 的 classifier 仍是 `Development Status :: 3 - Alpha`——版本说 1.0，
+元数据说「早期」。PyPI 页面会继续挂 Alpha。改为 `5 - Production/Stable`。
+
+按新纪律这是 PATCH（元数据修正，不改代码行为）。另：1.0.1 本应并入 1.0.0
+（一次发布 = 一次对外承诺），已发就不再回收，记在版本策略的遗留项里。
+
 ## 1.0.1 —— 2026-11-28
 
 ### `govrule --version`

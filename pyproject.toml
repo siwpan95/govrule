@@ -13,7 +13,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "siwpan" }]
 keywords = ["governance", "policy-as-code", "dsl", "gates", "offline"]
 classifiers = [
-  "Development Status :: 3 - Alpha",
+  "Development Status :: 5 - Production/Stable",
   "Environment :: Console",
   "Intended Audience :: Developers",
   "Operating System :: OS Independent",
