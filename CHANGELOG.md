@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## 1.6.0 —— 2026-11-28
+
+### 信任根可以交给验证者：`--trust` 支持目录
+`identity verify` / `receipt verify` 的 `--trust` 现在既接受单个 JSON，也接受登记表目录
+（一个指纹一个文件，按 `signature.key_fingerprint` 匹配）。登记表落在 `agent/trust/keys/`——
+契约层持有「谁被信任」，签名者仓里的 public.json 只用于自证。
+
+### 回执必须指向真实订单
+`receipt record --order-id` 会核对该订单文件是否存在；新增 `--require-order` 要求必填。
+实测 3 张历史回执里 2 张 join 不上（一张空、一张指向不存在的 WO），
+这就是「手填链接必然漂移」的证据——现在录错直接拒绝。
+
+267 → 270 测试。
+
 ## 1.5.0 —— 2026-11-28
 
 ### `run-list`：入口层需要的稳定投影

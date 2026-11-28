@@ -99,9 +99,27 @@ def verify(record: dict, base: Path | None = None,
     sig = record.get("signature") or {}
     if not sig.get("sig"):
         return False, "无签名"
-    pub_path = Path(trust) if trust else (_dir(base) / "public.json")
-    if not pub_path.is_file():
-        return False, f"无公钥登记：{pub_path}"
+    trust_path = Path(trust) if trust else (_dir(base) / "public.json")
+    # --trust 可以是文件，也可以是登记表目录（一个指纹一个文件）
+    if trust_path.is_dir():
+        matches = list(trust_path.glob("*.json"))
+        if not matches:
+            return False, f"登记表为空：{trust_path}"
+        pub_path = None
+        for cand in matches:
+            try:
+                doc = json.loads(cand.read_text(encoding="utf-8"))
+            except Exception:                           # noqa: BLE001
+                continue
+            if doc.get("fingerprint") == sig.get("key_fingerprint"):
+                pub_path = cand
+                break
+        if pub_path is None:
+            return False, f"登记表 {trust_path} 中没有指纹 {sig.get('key_fingerprint')}"
+    else:
+        pub_path = trust_path
+        if not pub_path.is_file():
+            return False, f"无公钥登记：{pub_path}"
     pub_doc = json.loads(pub_path.read_text(encoding="utf-8"))
     if sig.get("key_fingerprint") != pub_doc.get("fingerprint"):
         return False, "公钥指纹不符"

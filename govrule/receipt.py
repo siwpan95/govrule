@@ -59,10 +59,16 @@ def _fetch_index(index: str, package: str, version: str) -> dict:
     return {"fetched_at": _now(), "files": files}
 
 
+def _order_exists(order_id: str, orders_dir: Path | None) -> bool:
+    d = Path(orders_dir) if orders_dir else Path("evidence/orders")
+    return bool(order_id) and (d / f"{order_id}.json").is_file()
+
+
 def build(package: str, version: str, artifacts: list[Path], index: str,
           url: str = "", verify_cmd: str = "", actor: str = "",
           order_id: str = "", run_id: str = "", verdict: str = "",
-          phase: str = "publish", fetch_index: bool = True) -> dict:
+          phase: str = "publish", fetch_index: bool = True,
+          orders_dir: Path | None = None, require_order: bool = False) -> dict:
     arts = []
     for a in artifacts:
         p = Path(a)
@@ -91,6 +97,12 @@ def build(package: str, version: str, artifacts: list[Path], index: str,
         verify_cmd = _re.sub(r'"?[A-Za-z]:[\/][^"\s]*?python(\.exe)?"?', '<python>', verify_cmd)
         for v in verifications:
             v["cmd"] = verify_cmd
+
+    # 链接校验：手填必然漂移（实测 3 张回执 2 张 join 不上）
+    if order_id and not _order_exists(order_id, orders_dir):
+        raise ValueError(f"订单不存在：{order_id}（先 order open，再录回执）")
+    if require_order and not order_id:
+        raise ValueError("缺少 --order-id：交付凭证必须指向一张真实订单")
 
     observed = _fetch_index(index, package, version) if fetch_index else {}
     if observed.get("files"):
@@ -176,6 +188,8 @@ def main(argv: list[str] | None = None) -> int:
     rec.add_argument("--run-id", default="")
     rec.add_argument("--verdict", default="")
     rec.add_argument("--no-fetch", action="store_true", help="不抓索引 JSON（离线/索引不可达时）")
+    rec.add_argument("--orders-dir", type=Path, default=None)
+    rec.add_argument("--require-order", action="store_true", help="必须绑定真实订单")
     rec.add_argument("--sign", action="store_true")
     rec.add_argument("--identity-dir", type=Path, default=None)
     rec.add_argument("--dir", type=Path, default=None)
@@ -199,7 +213,8 @@ def main(argv: list[str] | None = None) -> int:
         r = build(args.package, args.version, args.artifact, args.index,
                   args.url, args.verify_cmd, phase=args.phase,
                   order_id=args.order_id, run_id=args.run_id, verdict=args.verdict,
-                  fetch_index=not args.no_fetch)
+                  fetch_index=not args.no_fetch, orders_dir=args.orders_dir,
+                  require_order=args.require_order)
         if args.sign:
             from . import identity
             r = identity.sign(r, args.identity_dir)

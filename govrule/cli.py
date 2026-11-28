@@ -1239,6 +1239,8 @@ def main(argv: list[str] | None = None) -> int:
     _rr.add_argument("--run-id", default="")
     _rr.add_argument("--verdict", default="")
     _rr.add_argument("--no-fetch", action="store_true")
+    _rr.add_argument("--orders-dir", type=Path, default=None)
+    _rr.add_argument("--require-order", action="store_true")
     _rr.add_argument("--sign", action="store_true")
     _rr.add_argument("--identity-dir", type=Path, default=None)
     _rr.add_argument("--dir", type=Path, default=None)
@@ -1634,6 +1636,10 @@ def main(argv: list[str] | None = None) -> int:
                          "--verdict", args.verdict]
                 if args.no_fetch:
                     argv.append("--no-fetch")
+                if getattr(args, "orders_dir", None):
+                    argv += ["--orders-dir", str(args.orders_dir)]
+                if getattr(args, "require_order", False):
+                    argv.append("--require-order")
                 for a in args.artifact:
                     argv += ["--artifact", str(a)]
                 if args.sign:

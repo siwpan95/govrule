@@ -3998,3 +3998,62 @@ class TestRunList(unittest.TestCase):
         assert rows["R1"]["actor"] == "alice" and rows["R1"]["verified"] is False
         assert rows["R2"]["actor"] == "bob" and rows["R2"]["verified"] is True
         assert rows["R2"]["order_id"] == "WO-1"
+
+
+class TestTrustDirAndOrderLink(unittest.TestCase):
+    """信任根目录 + 回执订单绑定。"""
+
+    def test_trust_directory_lookup(self):
+        import json
+        import tempfile
+        from govrule import identity
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        identity.init(root / "id", "tester")
+        rec = identity.sign({"actor": {"id": "t"}, "outputs": {}}, root / "id")
+        (root / "trust").mkdir()
+        (root / "trust" / "k.json").write_text(
+            (root / "id" / "public.json").read_text(encoding="utf-8"), encoding="utf-8")
+        ok, _ = identity.verify(rec, trust=root / "trust")
+        assert ok
+        # 登记表里没有这个指纹 → 拒绝
+        (root / "trust" / "k.json").write_text(json.dumps({"fingerprint": "deadbeef"}), encoding="utf-8")
+        ok, reason = identity.verify(rec, trust=root / "trust")
+        assert not ok and "没有指纹" in reason
+
+    def test_receipt_requires_existing_order(self):
+        import tempfile
+        from govrule import receipt
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        art = root / "a.whl"
+        art.write_bytes(b"x")
+        orders = root / "orders"
+        orders.mkdir()
+        try:
+            receipt.build("pkg", "1.0.0", [art], "pypi", order_id="WO-NOPE",
+                          orders_dir=orders, fetch_index=False)
+        except ValueError as exc:
+            assert "订单不存在" in str(exc)
+            return
+        raise AssertionError("不存在的订单必须拒绝")
+
+    def test_require_order_flag(self):
+        import tempfile
+        from govrule import receipt
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        art = Path(tmp.name) / "a.whl"
+        art.write_bytes(b"x")
+        try:
+            receipt.build("pkg", "1.0.0", [art], "pypi", require_order=True,
+                          fetch_index=False)
+        except ValueError as exc:
+            assert "缺少 --order-id" in str(exc)
+            return
+        raise AssertionError("require_order 必须拒绝无订单回执")
