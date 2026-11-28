@@ -1200,6 +1200,9 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--baseline", type=Path, help="基线文件：命中的存量不阻断，新增即拦")
     run.add_argument("--pass-on-stale", action="store_true", help="允许过期账单通过（CI 下会被拒绝）")
     run.add_argument("--ci", action="store_true", help="CI 模式：人手开关一律 exit 2")
+    run.add_argument("--order-id", default="", help="执行的是哪张单（work_order / production_order 的 id）")
+    run.add_argument("--parent-run-id", default="", help="返工时指向上一张 run（可追溯的返工链）")
+    run.add_argument("--material", action="append", default=[], help="本次用到的物料路径（可重复，记内容摘要）")
     run.add_argument("--record-dir", type=Path, default=None,
                      help="把本次判定写成执行记录（ERP 式可追溯：who/inputs/outputs/when）")
     run.add_argument("--rule", action="append", default=[],
@@ -1657,7 +1660,10 @@ def main(argv: list[str] | None = None) -> int:
     if record_dir:
         from . import runs as _runs
         rec = _runs.build("run", args.root, args.rules, results, code,
-                          verdict.value, started_at)
+                          verdict.value, started_at,
+                          order_id=getattr(args, "order_id", ""),
+                          parent_run_id=getattr(args, "parent_run_id", ""),
+                          materials=getattr(args, "material", []) or [])
         print(f"run-record: {_runs.write(record_dir, rec)}", file=sys.stderr)
 
     if getattr(args, "format", "text") == "sarif":

@@ -20,7 +20,7 @@ import secrets
 import subprocess
 from pathlib import Path
 
-SCHEMA = "govrule/run-record/v1"
+SCHEMA = "govrule/run-record/v2"
 
 
 def _now() -> str:
@@ -45,15 +45,30 @@ def git_head(root: Path) -> str:
         return ""
 
 
+def _file_digest(path: Path) -> str:
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:12]
+    except OSError:
+        return ""
+
+
 def build(kind: str, root: Path, rules_dir: Path, results, code: int,
-          verdict: str, started: str, actor: str = "") -> dict:
+          verdict: str, started: str, actor: str = "",
+          order_id: str = "", parent_run_id: str = "",
+          materials: list[str] | None = None) -> dict:
     findings = sum(len(r.findings) for r in results)
     return {
         "schema": SCHEMA,
         "run_id": _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
                   + "-" + secrets.token_hex(3),
         "kind": kind,
-        "actor": actor or os.environ.get("GOVRULE_ACTOR", "unknown"),
+        # v2：order 是**意图**（work_order/production_order），run 是**报工**（confirmation）。
+        # 一次 run 必须能回答「我在执行哪张单」——没有 order_id 就只是日志。
+        "order_id": order_id,
+        "parent_run_id": parent_run_id,
+        "actor": {"id": actor or os.environ.get("GOVRULE_ACTOR", "unknown"),
+                  "version": os.environ.get("GOVRULE_ACTOR_VERSION", ""),
+                  "verified": False},
         "started_at": started,
         "finished_at": _now(),
         "root": str(root),
@@ -61,11 +76,15 @@ def build(kind: str, root: Path, rules_dir: Path, results, code: int,
             "rules_digest": rules_digest(rules_dir),
             "git_head": git_head(root),
             "rule_count": len(results),
+            # 物料引用 = 被检的文档/规则文件 + 内容摘要；「用了什么」不能只留路径
+            "materials": [{"path": m, "digest": _file_digest(Path(root) / m)}
+                          for m in (materials or [])],
         },
         "outputs": {
             "verdict": verdict,
             "exit": code,
             "findings": findings,
+            "status": "confirmed" if verdict in {"pass", "fail"} else "incomplete",
             "rules": [{"rule": r.rule_id, "verdict": r.verdict.value,
                        "scanned": r.scanned, "findings": len(r.findings)} for r in results],
         },

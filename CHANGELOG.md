@@ -1,5 +1,27 @@
 # CHANGELOG
 
+## 0.98.0 —— 2026-11-28
+
+### 修正 REC-054 的错误：文档不是物料库存，是物料**定义**
+上一轮说「BOM/库存没有对应物」，用户纠正「知识库对应的就是工单/生产订单/物料」。
+调研（REC-055）站在用户这边，而且指得更细：
+
+- **material master = 定义记录，不是库存**（SAP：material master 是「views of material data」）；
+  库存是 `MARD/MSKA` 另一套表；
+- **文档 = material definition，修订 = material lot**（唯一可标识的一批，带 revision/digest）；
+- **order ≠ run**（Runst 研究：production order 是「what should be produced」，
+  production run 是「confirmation / 报工」）；
+- 维护（digest 未变）走 **work_order**，修订（digest 变了）走 **production_order**。
+
+### run record v2
+`run --record-dir` 升级 `govrule/run-record/v2`：
+- `order_id` / `parent_run_id`：一次 run 必须能回答「在执行哪张单、是否返工」；
+- `actor` 从字符串变为 `{id, version, verified}`——**未验证就显式写 false**，不假装有身份；
+- `inputs.materials[]`：物料路径 + 内容摘要（`--material` 可重复）；
+- `outputs.status`：confirmed / incomplete。
+
+252 → 253 测试。
+
 ## 0.97.0 —— 2026-11-28
 
 ### 执行记录（run record）：把「一次判定」变成第一类对象

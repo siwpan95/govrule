@@ -3624,3 +3624,38 @@ class TestRunRecords(unittest.TestCase):
         first = runs.rules_digest(d)
         (d / "a.rule").write_text("rule a # changed\n", encoding="utf-8")
         self.assertNotEqual(first, runs.rules_digest(d))
+
+
+class TestRunRecordV2(unittest.TestCase):
+    """v2：order 是意图、run 是报工——一次 run 必须能回答「在执行哪张单」。"""
+
+    def test_order_and_materials_recorded(self):
+        import tempfile
+        from govrule import runs
+        from govrule.values import Verdict
+
+        class R:
+            rule_id = "x.demo"
+            verdict = Verdict.PASS
+            scanned = 1
+            findings: list = []
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "docs").mkdir()
+        (root / "docs" / "a.md").write_text("# A\n", encoding="utf-8")
+        rules_dir = root / "rules"
+        rules_dir.mkdir()
+        (rules_dir / "r.rule").write_text("rule x.demo\n", encoding="utf-8")
+
+        rec = runs.build("run", root, rules_dir, [R()], 0, "pass",
+                         "2026-11-28T00:00:00+00:00",
+                         order_id="WO-7", parent_run_id="20260101T000000Z-aaaaaa",
+                         materials=["docs/a.md"])
+        assert rec["schema"].endswith("/v2")
+        assert rec["order_id"] == "WO-7"
+        assert rec["parent_run_id"].startswith("2026")
+        assert rec["actor"]["verified"] is False, "身份未验证必须显式写出来"
+        assert rec["inputs"]["materials"][0]["digest"], "物料必须带内容摘要"
+        assert rec["outputs"]["status"] == "confirmed"
