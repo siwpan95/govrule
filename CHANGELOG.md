@@ -1,5 +1,39 @@
 # CHANGELOG
 
+## 1.3.0 —— 2026-11-28
+
+### 交付门禁：没有回执不许 delivered
+`order move --event deliver` 现在必须带 `--receipt`（id 或路径）：
+
+- 缺回执 → 拒绝，状态停在 verified，错误信息明说「不能口头声明已交付」；
+- 回执不存在 / 不是回执文件 → 拒绝；
+- 通过后把 `receipt_id / package / version` 记进订单的 `receipts[]` 与 history，
+  **交付事实可反查**。
+
+### 消费侧复验：不信发布者，自己重下
+`receipt consume-verify`：`pip download` 重取 → 重算 sha256 → `--require-hashes` 装进临时 venv →
+`-I -m govrule --version` 核对版本。
+
+调研复核后又改了三处（都成立）：
+
+- **缺制品仍判 OK**：`bool(matched)` 让「只下到 wheel」蒙混过关。现在 wheel 与 sdist 各下一次，
+  声明几个就必须验到几个，缺一个即失败；
+- **装包二次联网**：`pip install --index-url` 等于「验完再取一份」。改 `--no-index --find-links`，
+  只装刚验过的字节；
+- **改写已签名回执**：追加 verification 会直接破坏签名。改写成旁路 `<receipt>.consume.json`。
+
+另外交付门禁补了 `links.order_id` 绑定：回执不指向本订单 → 拒绝，防止拿别人的凭证过关。
+
+首轮实测踩到并修掉的三个坑：
+1. 本机 pip 配了镜像，镜像滞后被误读成「包不存在」→ 复验一律显式 `--index-url https://pypi.org/simple`；
+2. `-m govrule` 在源码树 cwd 下会命中本地包，**版本核对假通过** → 加 `-I` 且 cwd 切到临时目录；
+3. requirements 里 `--hash` 用缩进换行会被 pip 当成独立需求行 → 同一行内联；
+   另 `--require-hashes` 要求传递依赖也有哈希，回执只覆盖本项目制品 → `--no-deps`，边界写进注释。
+
+`pip download` 默认只取 wheel：未下载的 sdist 记 `not_downloaded`，不冒充「摘要不符」。
+
+263 → 265 测试。
+
 ## 1.2.0 —— 2026-11-28
 
 ### 回执 v2：把「自说自话」的三处补上

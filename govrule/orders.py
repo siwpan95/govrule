@@ -70,25 +70,70 @@ def open_order(title: str, base: Path | None = None, order_type: str = "work_ord
     return rec
 
 
+#: 需要证据才能做的转移：事件 → 必填证据键
+EVIDENCE_REQUIRED = {"deliver": "receipt_id"}
+
+
+def _find_receipt(receipt_ref: str, receipt_dir: Path | None) -> Path | None:
+    d = Path(receipt_dir) if receipt_dir else Path("evidence/receipts")
+    cand = Path(receipt_ref)
+    if cand.is_file():
+        return cand
+    p = d / f"{receipt_ref}.json"
+    return p if p.is_file() else None
+
+
 def move(order_id: str, event: str, base: Path | None = None, actor: str = "",
-         note: str = "") -> tuple[bool, dict | str]:
+         note: str = "", receipt: str = "",
+         receipt_dir: Path | None = None) -> tuple[bool, dict | str]:
     p = _path(base, order_id)
     if not p.is_file():
         return False, f"订单不存在：{p}"
     rec = json.loads(p.read_text(encoding="utf-8"))
+
     m = GenericStateMachine("order", _MACHINE)
     # 重放历史到当前状态：状态从事实（history）推出，而不是信任文件里的 state 字段
     for h in rec.get("history", []):
         m.trigger(h["event"])
     before = m.current_state_id
+    # 先判状态合法性：状态都不允许该事件时，报「非法迁移」比要回执更准确
+    if event not in TRANSITIONS.get(before, {}):
+        return False, f"非法迁移：{before} -[{event}]-> ?（状态 [{before}] 不支持事件 [{event}]）"
+
+    # 交付门禁：没有回执 id 不许进 delivered——「发出去了」不等于「交付了」
+    if event in EVIDENCE_REQUIRED:
+        if not receipt:
+            return False, (f"拒绝 {event}：需要 --receipt（{EVIDENCE_REQUIRED[event]}）。"
+                           "交付动作必须带可核对的回执，不能口头声明已交付")
+        found = _find_receipt(receipt, receipt_dir)
+        if found is None:
+            return False, f"拒绝 {event}：回执不存在 {receipt}"
+        data = json.loads(found.read_text(encoding="utf-8"))
+        if data.get("schema", "").split("/")[-1] not in {"v1", "v2"}:
+            return False, f"拒绝 {event}：{found} 不是回执文件"
+        # 回执必须指向本订单：否则可以拿别人的交付凭证过关
+        linked = (data.get("links") or {}).get("order_id", "")
+        if linked != order_id:
+            return False, (f"拒绝 {event}：回执 links.order_id={linked!r} 与订单 {order_id!r} 不符。"
+                           "录制回执时加 --order-id，交付凭证不能张冠李戴")
+        receipt_id = data.get("receipt_id") or found.stem
+        rec.setdefault("receipts", []).append({
+            "receipt_id": receipt_id, "path": str(found),
+            "package": (data.get("subject") or {}).get("package", ""),
+            "version": (data.get("subject") or {}).get("version", ""),
+            "at": _now(),
+        })
     new_state, detail = m.trigger(event)
     if new_state is None:
         return False, f"非法迁移：{before} -[{event}]-> ?（{detail}）"
     rec["state"] = new_state
     rec["updated_at"] = _now()
-    rec["history"].append({"event": event, "from": before, "to": new_state,
-                           "at": _now(), "actor": actor or os.environ.get("GOVRULE_ACTOR", "unknown"),
-                           "note": note})
+    entry = {"event": event, "from": before, "to": new_state,
+             "at": _now(), "actor": actor or os.environ.get("GOVRULE_ACTOR", "unknown"),
+             "note": note}
+    if event in EVIDENCE_REQUIRED and rec.get("receipts"):
+        entry["receipt_id"] = rec["receipts"][-1]["receipt_id"]
+    rec["history"].append(entry)
     p.write_text(json.dumps(rec, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return True, rec
 
@@ -117,6 +162,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--id", dest="order_id", default="", help="move 的订单号")
     ap.add_argument("--event", default="", help="move 的事件名")
     ap.add_argument("--note", default="")
+    ap.add_argument("--receipt", default="", help="deliver 必填：回执 id 或路径")
+    ap.add_argument("--receipt-dir", type=Path, default=None)
     args = ap.parse_args(argv)
 
     if args.action == "open":
@@ -127,7 +174,8 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(rec, ensure_ascii=False, indent=2))
         return 0
     if args.action == "move":
-        ok, res = move(args.order_id, args.event, args.dir, note=args.note)
+        ok, res = move(args.order_id, args.event, args.dir, note=args.note,
+                       receipt=args.receipt, receipt_dir=args.receipt_dir)
         print(json.dumps(res, ensure_ascii=False, indent=2) if ok else res,
               file=None if ok else __import__("sys").stderr)
         return 0 if ok else 1

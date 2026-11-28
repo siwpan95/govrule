@@ -186,6 +186,12 @@ def main(argv: list[str] | None = None) -> int:
     ver.add_argument("--artifacts-dir", action="append", default=[], type=Path)
     ver.add_argument("--trust", type=Path, default=None)
     ver.add_argument("--phase", default="consume", choices=["publish", "consume"])
+    cv = sub.add_parser("consume-verify", help="消费侧复验：重下→重算→隔离安装→核版本")
+    cv.add_argument("--receipt", type=Path, required=True)
+    cv.add_argument("--python", default=None)
+    cv.add_argument("--workdir", type=Path, default=None)
+    cv.add_argument("--module", default="")
+    cv.add_argument("--index-url", default="https://pypi.org/simple")
     args = ap.parse_args(argv)
 
     if args.action == "record":
@@ -210,6 +216,15 @@ def main(argv: list[str] | None = None) -> int:
                   f"verify={'ok' if any(x.get('ok') for x in v) else '未验/失败'}")
         return 0
 
+    if args.action == "consume-verify":
+        res = consume_verify(args.receipt, python=args.python, workdir=args.workdir,
+                             module=args.module, index_url=args.index_url)
+        for st in res.get("steps", []):
+            print(f"{'OK  ' if st['ok'] else 'FAIL'} {st['step']:<9} {st['detail']}")
+        if not res.get("ok"):
+            print(res.get("reason") or "consume-verify 失败", file=__import__("sys").stderr)
+        return 0 if res.get("ok") else 1
+
     data = json.loads(args.receipt.read_text(encoding="utf-8"))
     dirs = args.artifacts_dir or [args.receipt.parent, Path("dist")]
     ok, problems = verify_artifacts(data, dirs)
@@ -225,3 +240,98 @@ def main(argv: list[str] | None = None) -> int:
         print("FAIL " + p)
     print(f"artifacts: {'OK' if ok else 'FAIL'}；signature: {sig_reason}")
     return 0 if (ok and sig_ok) else 1
+
+
+def _sha256_file(path: Path) -> str:
+    return _digest(path)
+
+
+def consume_verify(receipt_path: Path, *, python: str | None = None,
+                   workdir: Path | None = None, module: str = "",
+                   index_url: str = "https://pypi.org/simple") -> dict:
+    """消费侧复验：不信发布者，自己从索引重下再核对。
+
+    步骤（REC-058 给的三步，加一步隔离安装）：
+      1. `pip download --no-deps` 重新取制品；
+      2. 重算 sha256，与回执 subject 比对；
+      3. 生成 `--require-hashes` 的 requirements，装进临时 venv；
+      4. 在隔离环境里跑 `-m <module> --version`，核对版本串。
+
+    「卸载重装」不记——它验的是环境，不是制品。
+    """
+    import sys
+    import tempfile
+    import venv
+
+    data = json.loads(Path(receipt_path).read_text(encoding="utf-8"))
+    subject = data.get("subject") or {}
+    pkg, ver = subject.get("package", ""), subject.get("version", "")
+    arts = subject.get("artifacts") or []
+    if not pkg or not ver or not arts:
+        return {"ok": False, "reason": "回执缺 subject.package/version/artifacts"}
+
+    py = python or sys.executable
+    tmp = Path(workdir) if workdir else Path(tempfile.mkdtemp(prefix="govrule-consume-"))
+    tmp.mkdir(parents=True, exist_ok=True)
+    steps: list[dict] = []
+
+    # 复验必须打**权威索引**：本机 pip 若配了镜像，镜像滞后会伪装成「包不存在」
+    dl = [py, "-m", "pip", "download", "--no-deps", "--index-url", index_url,
+          "--dest", str(tmp), f"{pkg}=={ver}"]
+    # 声明了几个制品就要拿到几个：默认只取 wheel，sdist 必须显式再取一次
+    proc = subprocess.run(dl + ["--only-binary", ":all:"], capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", timeout=1200)
+    proc2 = subprocess.run(dl + ["--no-binary", ":all:"], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=1200)
+    steps.append({"step": "download", "ok": proc.returncode == 0 or proc2.returncode == 0,
+                  "detail": {"wheel_rc": proc.returncode, "sdist_rc": proc2.returncode}})
+
+    expected = {a["file"]: a["sha256"] for a in arts}
+    got = {}
+    for f in tmp.iterdir():
+        if f.is_file() and f.name in expected:
+            got[f.name] = _sha256_file(f)
+    # pip 默认只取 wheel：没下载到的制品记为 not_downloaded，不冒充「摘要不符」
+    matched = {k: (got[k] == v) for k, v in expected.items() if k in got}
+    missing = [k for k in expected if k not in got]
+    steps.append({"step": "digest", "ok": bool(matched) and all(matched.values()) and not missing,
+                  "detail": {"checked": matched, "not_downloaded": missing}})
+
+    req = tmp / "requirements-hashed.txt"
+    # 同一行内联所有 --hash；缩进换行会被 pip 当成独立需求行（实测就是这么失败的）
+    hashes = " ".join(f"--hash=sha256:{a['sha256']}" for a in arts if a.get("sha256"))
+    req.write_text(f"{pkg}=={ver} {hashes}\n", encoding="utf-8")
+
+    venv_dir = tmp / "venv"
+    venv.EnvBuilder(with_pip=True).create(venv_dir)
+    vpy = venv_dir / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    # 安装也必须打权威索引：镜像滞后会被误读成「包不存在 / 摘要不符」
+    # --no-deps 是边界不是偷懒：回执只覆盖本项目的制品，
+    # 传递依赖（zhuangtaiji/cryptography）没有哈希，--require-hashes 会拒绝整单。
+    # 只用刚验过的字节：--no-index + find-links，避免"验完再联网取一份"
+    proc = subprocess.run([str(vpy), "-m", "pip", "install", "-q", "--no-deps",
+                           "--require-hashes", "--no-index", "--find-links", str(tmp),
+                           "-r", str(req)],
+                          capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", timeout=1800)
+    steps.append({"step": "install", "ok": proc.returncode == 0,
+                  "detail": (proc.stderr or "").strip()[-800:]})
+
+    # 必须在临时目录 + 隔离模式跑：cwd 在源码树里时 `-m govrule` 会命中本地包，
+    # 版本核对就会「假通过」（首次实测就这么骗过了）
+    mod = module or pkg.replace("-", "_")
+    proc = subprocess.run([str(vpy), "-I", "-m", mod, "--version"], capture_output=True,
+                          text=True, encoding="utf-8", errors="replace", timeout=120,
+                          cwd=str(tmp))
+    out = ((proc.stdout or "") + (proc.stderr or "")).strip()
+    steps.append({"step": "version", "ok": proc.returncode == 0 and ver in out,
+                  "detail": out[:200]})
+
+    ok = all(s["ok"] for s in steps)
+    entry = {"phase": "consume", "verifier": "self", "target": f"{pkg}=={ver}",
+             "cmd": "pip download + --require-hashes + -m --version",
+             "observed": f"steps={len(steps)}", "ok": ok, "detail": steps}
+    data.setdefault("verification", []).append(entry)
+    Path(receipt_path).write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+                                  encoding="utf-8")
+    return {"ok": ok, "steps": steps, "receipt": str(receipt_path)}

@@ -1249,6 +1249,12 @@ def main(argv: list[str] | None = None) -> int:
     _rv.add_argument("--artifacts-dir", action="append", default=[], type=Path)
     _rv.add_argument("--trust", type=Path, default=None)
     _rv.add_argument("--phase", default="consume", choices=["publish", "consume"])
+    _rcv = _rsub.add_parser("consume-verify")
+    _rcv.add_argument("--receipt", type=Path, required=True)
+    _rcv.add_argument("--python", default=None)
+    _rcv.add_argument("--workdir", type=Path, default=None)
+    _rcv.add_argument("--module", default="")
+    _rcv.add_argument("--index-url", default="https://pypi.org/simple")
 
     idp = sub.add_parser("identity", allow_abbrev=False,
                          help="本地执行身份：init / show / verify（Ed25519）")
@@ -1275,6 +1281,8 @@ def main(argv: list[str] | None = None) -> int:
     od.add_argument("--id", dest="order_id", default="")
     od.add_argument("--event", default="")
     od.add_argument("--note", default="")
+    od.add_argument("--receipt", default="")
+    od.add_argument("--receipt-dir", type=Path, default=None)
 
     bw = sub.add_parser("baseline-write", allow_abbrev=False, help="把当下命中写成基线（纯增长会被拒绝）")
     bw.add_argument("--rules", required=True, type=Path)
@@ -1630,6 +1638,16 @@ def main(argv: list[str] | None = None) -> int:
             elif args.action == "list":
                 if args.dir:
                     argv += ["--dir", str(args.dir)]
+            elif args.action == "consume-verify":
+                argv += ["--receipt", str(args.receipt)]
+                if args.python:
+                    argv += ["--python", args.python]
+                if args.workdir:
+                    argv += ["--workdir", str(args.workdir)]
+                if args.module:
+                    argv += ["--module", args.module]
+                if args.index_url:
+                    argv += ["--index-url", args.index_url]
             else:
                 argv += ["--receipt", str(args.receipt)]
                 for d in args.artifacts_dir:
@@ -1660,7 +1678,9 @@ def main(argv: list[str] | None = None) -> int:
                 *(["--type", args.order_type] if args.order_type else []),
                 *(["--id", args.order_id] if getattr(args, "order_id", "") else []),
                 *(["--event", args.event] if args.event else []),
-                *(["--note", args.note] if args.note else [])])
+                *(["--note", args.note] if args.note else []),
+                *(["--receipt", args.receipt] if getattr(args, "receipt", "") else []),
+                *(["--receipt-dir", str(args.receipt_dir)] if getattr(args, "receipt_dir", None) else [])])
 
         if args.cmd == "check":
             _require_rules(args.rules)

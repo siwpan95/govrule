@@ -3892,3 +3892,50 @@ class TestReceipt(unittest.TestCase):
         except FileNotFoundError:
             return
         raise AssertionError("缺制品必须拒绝，不能造空回执")
+
+
+class TestDeliverGate(unittest.TestCase):
+    """交付门禁：没有回执不许进 delivered；有回执才记账。"""
+
+    def _to_verified(self, root: Path) -> str:
+        from govrule import orders
+        rec = orders.open_order("交付门禁", root)
+        oid = rec["order_id"]
+        for ev in ("approve", "start", "submit", "verify_pass"):
+            ok, _ = orders.move(oid, ev, root)
+            assert ok
+        return oid
+
+    def test_deliver_without_receipt_rejected(self):
+        import tempfile
+        from govrule import orders
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        oid = self._to_verified(root)
+        ok, msg = orders.move(oid, "deliver", root)
+        assert not ok and "回执" in msg
+        assert orders.list_orders(root)[0]["state"] == "verified"
+
+    def test_deliver_with_receipt_records_it(self):
+        import json
+        import tempfile
+        from govrule import orders
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        receipts = root / "receipts"
+        receipts.mkdir()
+        oid = self._to_verified(root)
+        (receipts / "r1.json").write_text(json.dumps({
+            "schema": "govrule/receipt/v2", "receipt_id": "r1",
+            "subject": {"package": "pkg", "version": "1.0.0", "artifacts": []},
+            "links": {"order_id": oid},
+        }), encoding="utf-8")
+        ok, rec = orders.move(oid, "deliver", root, receipt="r1",
+                              receipt_dir=receipts)
+        assert ok and rec["state"] == "delivered"
+        assert rec["receipts"][0]["receipt_id"] == "r1"
+        assert rec["history"][-1]["receipt_id"] == "r1"
