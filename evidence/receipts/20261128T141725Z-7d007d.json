@@ -1,0 +1,79 @@
+{
+  "schema": "govrule/receipt/v2",
+  "receipt_id": "20261128T141725Z-7d007d",
+  "at": "2026-11-28T14:17:25+00:00",
+  "subject": {
+    "package": "govrule",
+    "version": "1.2.0",
+    "artifacts": [
+      {
+        "file": "govrule-1.2.0-py3-none-any.whl",
+        "bytes": 165006,
+        "sha256": "e72a336094cb56fb34cfb63c7e61888a10b270b3755a4ab86b417c31dae201ef"
+      },
+      {
+        "file": "govrule-1.2.0.tar.gz",
+        "bytes": 191539,
+        "sha256": "9537f9f8bbe4eaadbc9cd49104d6d2f1ff83b94021a0c39b31ea9a2872e5cb81"
+      }
+    ]
+  },
+  "links": {
+    "order_id": "WO-2026-11-28-03",
+    "run_id": "",
+    "verdict": ""
+  },
+  "delivery": {
+    "index": "pypi",
+    "url": "https://pypi.org/project/govrule/1.2.0/",
+    "observed": {
+      "fetched_at": "2026-11-28T14:17:25+00:00",
+      "files": [
+        {
+          "filename": "govrule-1.2.0-py3-none-any.whl",
+          "sha256": "e72a336094cb56fb34cfb63c7e61888a10b270b3755a4ab86b417c31dae201ef",
+          "uploaded": "2026-11-28T14:17:29.974255Z"
+        },
+        {
+          "filename": "govrule-1.2.0.tar.gz",
+          "sha256": "9537f9f8bbe4eaadbc9cd49104d6d2f1ff83b94021a0c39b31ea9a2872e5cb81",
+          "uploaded": "2026-11-28T14:17:31.492825Z"
+        }
+      ]
+    }
+  },
+  "verification": [
+    {
+      "phase": "publish",
+      "verifier": "local",
+      "target": "installed-cli",
+      "cmd": "<python> -m govrule --version",
+      "observed": "govrule 1.2.0",
+      "ok": true,
+      "exit": 0
+    },
+    {
+      "phase": "publish",
+      "verifier": "index",
+      "target": "pypi-json",
+      "cmd": "GET /pypi/govrule/1.2.0/json",
+      "observed": "files=2",
+      "ok": true,
+      "detail": {
+        "digest_mismatch": [],
+        "not_on_index": []
+      }
+    }
+  ],
+  "actor": {
+    "id": "华生@DESKTOP-8RSV60V",
+    "identity_kind": "local-ed25519",
+    "verified": true,
+    "key_fingerprint": "847a57879b89df74"
+  },
+  "signature": {
+    "alg": "ed25519",
+    "key_fingerprint": "847a57879b89df74",
+    "sig": "L7B/jo7RNXZcAXMMMm4iqUIwIvLNc/LqKlYpaYd49PGnA+/gdab5+mCGobvVeeENhKwuBtLCdik5WVHhMRB2Ag=="
+  }
+}
