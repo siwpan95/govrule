@@ -4739,3 +4739,41 @@ class TestLegacyDeadline(unittest.TestCase):
         assert res["still_used_after_deadline"] == 1
         assert res["keys"][0]["records_after_effective"] == 1
         assert res["keys"][0]["overdue"] is True
+
+
+class TestKnowledgeBase(unittest.TestCase):
+    """知识库：派生自 INDEX、标题取 H1、检索有预算、废弃默认过滤。"""
+
+    def _repo(self, root: Path) -> Path:
+        (root / "docs" / "记录").mkdir(parents=True)
+        (root / "docs" / "记录" / "a.md").write_text("# 轮换调研\n\n结论。\n", encoding="utf-8")
+        (root / "docs" / "INDEX.md").write_text(
+            "| REC-001 | [a](记录/a.md) | 2026-11-28 | 关于轮换的结论 |\n", encoding="utf-8")
+        return root
+
+    def test_build_uses_h1(self):
+        import tempfile
+        from govrule import kb
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = self._repo(Path(tmp.name))
+        data = kb.build(root)
+        assert data["count"] == 1
+        assert data["records"][0]["title"] == "轮换调研"
+        assert data["records"][0]["kind"] == "research"
+
+    def test_search_budget_and_deprecated(self):
+        import json
+        import tempfile
+        from govrule import kb
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = self._repo(Path(tmp.name))
+        data = kb.build(root)
+        data["records"][0]["status"] = "superseded"
+        (root / "facts").mkdir()
+        (root / "facts" / "kb.json").write_text(json.dumps(data), encoding="utf-8")
+        out = kb.search(root, "轮换", budget=500)
+        assert "无命中" in out, "废弃条目默认不可见"
+        out2 = kb.search(root, "轮换", budget=500, include_deprecated=True)
+        assert "REC-001" in out2

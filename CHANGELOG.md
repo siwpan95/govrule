@@ -1,5 +1,28 @@
 # CHANGELOG
 
+## 1.27.0 —— 2026-11-29
+
+### `kb`：给 agent 用的知识库（先做索引与检索，不搬原文）
+70+ 篇调研/决策只对人可读，agent 每次靠人贴上下文。新增：
+
+```
+govrule kb build                 # docs/INDEX.md + 手册 → facts/kb.json（71 条）
+govrule kb search --query "轮换 吊销" --budget 900
+govrule kb list
+```
+
+字段：`id / title（取 H1）/ path / date / summary / kind（research/decision/policy/runbook）/
+status / superseded_by / tags`。
+
+三条纪律：
+1. **派生而非另写**：条目来自 INDEX 与文档本身，不维护第二份事实；
+2. **过期可判定**：`status=superseded` 默认过滤，`--include-deprecated` 才显示；
+3. **检索给证据**：每条命中带路径与摘要，agent 可回读原文，不靠摘要下结论。
+
+检索用关键词打分（个人规模几百条，BM25/embedding 的收益不抵成本），带 `--budget` 截断。
+
+306 → 308 测试。
+
 ## 1.26.0 —— 2026-11-29
 
 ### 弃用起点 + agent 例行盘点

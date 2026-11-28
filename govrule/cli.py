@@ -1300,6 +1300,14 @@ def main(argv: list[str] | None = None) -> int:
     rl.add_argument("--dir", type=Path, default=Path("evidence/runs"))
     rl.add_argument("--json", action="store_true")
 
+    kb = sub.add_parser("kb", allow_abbrev=False, help="知识库：build / search / list（给 agent 用）")
+    kb.add_argument("action", choices=["build", "search", "list"])
+    kb.add_argument("--root", default=".")
+    kb.add_argument("--query", default="")
+    kb.add_argument("--budget", type=int, default=4000)
+    kb.add_argument("--include-deprecated", action="store_true")
+    kb.add_argument("--json", action="store_true")
+
     fl = sub.add_parser("flow", allow_abbrev=False,
                         help="制品流水：从 run record 派生消费/产出事件（幂等）")
     fl.add_argument("action", choices=["build", "list"])
@@ -1750,6 +1758,11 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"{r['run_id']:<24} {r['order_id']:<22} {r['verdict']:<8} {r['actor']}")
             return 0
 
+        if args.cmd == "kb":
+            from . import kb as _kb
+            return _kb.main([args.action, "--root", args.root, "--budget", str(args.budget)]
+                            + (["--query", args.query] if args.query else [])
+                            + (["--include-deprecated"] if args.include_deprecated else []))
         if args.cmd == "flow":
             from . import flow as _flow
             return _flow.main([args.action, "--runs-dir", str(args.runs_dir),
