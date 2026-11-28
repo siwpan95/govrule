@@ -51,6 +51,8 @@ def pick_token(receipt: Path, token_arg: str | None) -> Path | None:
     """
     if token_arg and token_arg != "auto":
         return Path(token_arg)
+    if not Path(receipt).is_file():
+        return None
     d = ROOT / "evidence" / "timestamps"
     if not d.is_dir():
         return None
