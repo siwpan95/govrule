@@ -1,0 +1,41 @@
+{
+  "schema": "govrule/receipt/v1",
+  "receipt_id": "20261128T141001Z-ba6752",
+  "at": "2026-11-28T14:10:01+00:00",
+  "subject": {
+    "package": "govrule",
+    "version": "1.1.0",
+    "artifacts": [
+      {
+        "file": "govrule-1.1.0-py3-none-any.whl",
+        "bytes": 163452,
+        "sha256": "0110c6d3bad5e1ec6bd649d207e0907964d86f6ab07c09995e4d11e9bb582e6f"
+      },
+      {
+        "file": "govrule-1.1.0.tar.gz",
+        "bytes": 190119,
+        "sha256": "ca841bfb835c2fd95a8972de3871680338a7b9ed7376ad60c6d5bd3408303641"
+      }
+    ]
+  },
+  "delivery": {
+    "index": "pypi",
+    "url": "https://pypi.org/project/govrule/1.1.0/"
+  },
+  "verification": {
+    "cmd": "\"G:/repos/govrule/.venv/Scripts/python.exe\" -m govrule --version",
+    "observed": "govrule 1.1.0",
+    "ok": true,
+    "exit": 0
+  },
+  "actor": {
+    "id": "unknown",
+    "verified": true,
+    "key_fingerprint": "847a57879b89df74"
+  },
+  "signature": {
+    "alg": "ed25519",
+    "key_fingerprint": "847a57879b89df74",
+    "sig": "1elVolnLatSB6Cvc3oDLdvcEaXd2K7yaIPwvqwtK2ugxdOtNBCDXPttqDl0l3j/yb6uDbFvAKvzxVOY0BQxcBA=="
+  }
+}
