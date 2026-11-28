@@ -1,0 +1,12 @@
+id: human-field-leak
+rule: registry.observed
+expect_exit: 1
+expect_reason: blocking
+expect_findings:
+  - path: platform/registry/observed/demo.json
+    line: 1
+files:
+  platform/registry/observed/demo.json: |
+    {"id":"demo","path":"repos/demo","checkout":"local","launch":null,
+     "publish":{"repo":"siwpan/demo","branch":"master"},
+     "name":"人工名字不该在这里","_origin":"scan","_scanned_at":"2099-01-01T00:00:00+00:00"}

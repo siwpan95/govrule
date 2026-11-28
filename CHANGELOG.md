@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## 0.95.0 —— 2026-11-28
+
+### 三仓职责分工落地：审批半边（用户草案 + 调研验证）
+`allin` 消费方提需求（`platform/requirements/scan.fixture.json` 是消费者写的字段假设），
+`allin-governance 2.5.2` 解决需求（`scan --catalog`），本仓负责**审批与交付**。
+
+新增启用态判据 `registry.observed`：观测态 `platform/registry/observed/*.json`
+必须机器字段齐全、人工字段零混入、`_origin` 明确（scan / snapshot-restore）、≤7 天。
+在 allin 上实测 9 条规则 0 阻断（观测目录空 → SKIP，不误报）。
+
+### 调研订正（REC-051）
+1. 消费方写 fixture 契约，provider 验证——不是靠口头约定，也不读对方工作树；
+2. 未知项目默认 `observe|warn`（写候选 + 列人工），绝不伪造 launch 命令；
+3. 审批与交付同仓的最低隔离：判决与发版已分命令，但**签名身份分离 / fail-closed 与 publish 流程隔离仍未做**——如实登记，不假装。
+
+250 测试；conformance 16 例（新增 registry.observed 2 例）。
 ## 0.94.0 —— 2026-11-28
 
 ### 三仓联动：registry 整批丢失的恢复链

@@ -1,0 +1,9 @@
+id: observed-clean
+rule: registry.observed
+expect_exit: 0
+expect_reason: ok
+files:
+  platform/registry/observed/demo.json: |
+    {"id":"demo","path":"repos/demo","checkout":"local","launch":{"command":"python main.py"},
+     "publish":{"repo":"siwpan/demo","branch":"master"},
+     "_origin":"scan","_scanned_at":"2099-01-01T00:00:00+00:00"}

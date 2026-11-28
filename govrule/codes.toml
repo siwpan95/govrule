@@ -325,3 +325,15 @@ title = "扫描快照过期——用它重建会生成与现状不符的条目�
 kind = "finding"
 severity = "error"
 since = "0.94.0"
+
+[codes.F-OBSERVED-CONTRACT]
+title = "观测态条目违反机器字段契约（缺字段 / 混入人工字段 / 来源不明）"
+kind = "finding"
+severity = "error"
+since = "0.95.0"
+
+[codes.F-OBSERVED-STALE]
+title = "观测态条目的扫描时点过期——用它做登记会把旧貌当现行"
+kind = "finding"
+severity = "error"
+since = "0.95.0"

@@ -1,0 +1,14 @@
+# 审批：机器观测态的机器字段契约（三仓分工的 govrule 审批半边）
+#
+# allin-governance 产出 catalog → allin 消费写 platform/registry/observed/
+# → 本判据审批通过后，才允许人工确认进 registry/projects/。
+# 人属字段（name/category/note/verify…）混入观测态一律拦下：
+# 把「观测」伪装成「已确认」比缺字段更危险。
+
+rule registry.observed
+code    F-OBSERVED-CONTRACT
+scope   repo "platform/registry/observed/*.json"
+assert  observed_contract(files("platform/registry/observed/*.json"), 7)
+evidence cite=line.span expected="机器字段齐全、无人属字段、_origin 明确、≤7 天" found=line.text
+severity blocking
+applies platforms=[nt, posix]
