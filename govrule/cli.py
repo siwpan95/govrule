@@ -1265,6 +1265,10 @@ def main(argv: list[str] | None = None) -> int:
     idp.add_argument("--record", type=Path, default=None)
     idp.add_argument("--trust", type=Path, default=None)
 
+    rl = sub.add_parser("run-list", allow_abbrev=False, help="执行记录列表（--json 供入口层消费）")
+    rl.add_argument("--dir", type=Path, default=Path("evidence/runs"))
+    rl.add_argument("--json", action="store_true")
+
     fl = sub.add_parser("flow", allow_abbrev=False,
                         help="制品流水：从 run record 派生消费/产出事件（幂等）")
     fl.add_argument("action", choices=["build", "list"])
@@ -1669,6 +1673,16 @@ def main(argv: list[str] | None = None) -> int:
                                    *(["--name", args.name] if args.name else []),
                                    *(["--record", str(args.record)] if args.record else []),
                                    *(["--trust", str(args.trust)] if args.trust else [])])
+
+        if args.cmd == "run-list":
+            from . import runs as _runs
+            rows = _runs.list_records(args.dir)
+            if args.json:
+                print(json.dumps(rows, ensure_ascii=False, indent=2))
+            else:
+                for r in rows:
+                    print(f"{r['run_id']:<24} {r['order_id']:<22} {r['verdict']:<8} {r['actor']}")
+            return 0
 
         if args.cmd == "flow":
             from . import flow as _flow

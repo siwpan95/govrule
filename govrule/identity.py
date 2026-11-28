@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import base64
+import datetime as _dt
 import hashlib
 import json
 import os
@@ -82,6 +83,8 @@ def sign(record: dict, base: Path | None = None) -> dict:
         out["actor"] = dict(actor, verified=True, key_fingerprint=fingerprint(pub))
     sig = priv.sign(_canonical(out))
     out["signature"] = {"alg": "ed25519", "key_fingerprint": fingerprint(pub),
+                        # 签名时间：轮换/吊销后判「当时有效」要用它（TUF/Sigstore 同款要求）
+                        "signed_at": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
                         "sig": base64.b64encode(sig).decode()}
     return out
 

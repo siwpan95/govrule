@@ -115,6 +115,24 @@ def write(record_dir: Path, record: dict) -> Path:
     return target
 
 
+def list_records(record_dir: Path) -> list[dict]:
+    """运行列表的稳定投影：只给入口层需要的字段，不外泄整条记录。"""
+    rows = []
+    for r in load_all(record_dir):
+        rows.append({
+            "run_id": r.get("run_id"),
+            "order_id": r.get("order_id", ""),
+            "at": r.get("finished_at"),
+            "verdict": (r.get("outputs") or {}).get("verdict", ""),
+            "status": (r.get("outputs") or {}).get("status", ""),
+            # v1 记录的 actor 是字符串，v2 才是 {id,version,verified}——读侧兼容两种
+            "actor": (r["actor"].get("id", "") if isinstance(r.get("actor"), dict)
+                      else str(r.get("actor") or "")),
+            "verified": bool(r["actor"].get("verified")) if isinstance(r.get("actor"), dict) else False,
+        })
+    return rows
+
+
 def load_all(record_dir: Path) -> list[dict]:
     d = Path(record_dir)
     if not d.is_dir():

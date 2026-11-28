@@ -3973,3 +3973,28 @@ class TestFlowDeliver(unittest.TestCase):
         # 重跑幂等
         res = flow.build(runs, out, receipts)
         assert res["added"] == 0
+
+
+class TestRunList(unittest.TestCase):
+    """run-list：v1 字符串 actor 与 v2 对象 actor 都要能读。"""
+
+    def test_actor_compat(self):
+        import json
+        import tempfile
+        from govrule.runs import list_records
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "v1.json").write_text(json.dumps({
+            "run_id": "R1", "order_id": "", "finished_at": "2026-11-28T00:00:00+00:00",
+            "outputs": {"verdict": "pass"}, "actor": "alice",
+        }), encoding="utf-8")
+        (root / "v2.json").write_text(json.dumps({
+            "run_id": "R2", "order_id": "WO-1", "finished_at": "2026-11-28T00:00:01+00:00",
+            "outputs": {"verdict": "fail"}, "actor": {"id": "bob", "verified": True},
+        }), encoding="utf-8")
+        rows = {r["run_id"]: r for r in list_records(root)}
+        assert rows["R1"]["actor"] == "alice" and rows["R1"]["verified"] is False
+        assert rows["R2"]["actor"] == "bob" and rows["R2"]["verified"] is True
+        assert rows["R2"]["order_id"] == "WO-1"

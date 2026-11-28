@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## 1.5.0 —— 2026-11-28
+
+### `run-list`：入口层需要的稳定投影
+`govrule run-list [--json]`：run_id / order_id / verdict / actor / verified。
+只给入口层要的字段，不外泄整条记录。读侧兼容 v1 字符串 actor 与 v2 对象 actor。
+
+### 签名时间
+`signature.signed_at`：轮换或吊销后判「当时是否有效」要用它。
+（TUF 双签轮换与 Sigstore「valid at time of signing」的共同要求；
+真正的时间点验证待信任根登记表落地后实现。）
+
+267 测试。
+
 ## 1.4.0 —— 2026-11-28
 
 ### 交付进入流水：链条闭合
