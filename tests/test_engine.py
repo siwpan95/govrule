@@ -319,6 +319,67 @@ class TestShadow(unittest.TestCase):
             ok2, _ = shadow.promotion_status(p, 3, "other-digest")
             self.assertFalse(ok2)   # 换了规则摘要，历史不算数
 
+    def test_empty_and_void_cannot_promote(self):
+        """2026-11-27 两份笔记早已登记、2026-11-28 才落地：empty/void 不进分母。
+
+        修复前这四类都能让 `promotion_status` 返回 PROMOTE——合成台账实测过。
+        """
+        from govrule import shadow
+        from govrule.shadow import RULE_DIGEST_VERSION, ShadowRecord
+
+        D = "dig"
+        def rec(**kw):
+            base = dict(at="2026-11-28T00:00:00+08:00", root="repo", rules_digest=D,
+                        candidate={"exit": 0, "findings": 0}, control={"exit": 0, "findings": 0},
+                        only_dsl=0, only_ref=0, agree=0, diverged=False, rule="g01.dead-root",
+                        void_reason="", control_ok=True, empty=False, universe="tracked",
+                        rid="x", digest_version=RULE_DIGEST_VERSION, replay="replayable",
+                        replayable=True, commit="abc")
+            base.update(kw)
+            return ShadowRecord(**base)
+
+        def write(rows, p):
+            p.write_text("\n".join(r.to_json() for r in rows) + "\n", encoding="utf-8")
+
+        def real(**kw):
+            return rec(candidate={"exit": 1, "findings": 2}, control={"exit": 1, "findings": 2},
+                       agree=2, **kw)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "l.jsonl"
+
+            write([rec(empty=True) for _ in range(20)], p)
+            ok, why = shadow.promotion_status(p, 20, D)
+            self.assertFalse(ok, f"20 条 empty 竟能 PROMOTE：{why}")
+            self.assertIn("empty 20", why)
+
+            write([rec(control_ok=False, void_reason="env",
+                       control={"exit": 3, "findings": 0}) for _ in range(20)], p)
+            ok, why = shadow.promotion_status(p, 20, D)
+            self.assertFalse(ok, f"20 条 void 竟能 PROMOTE：{why}")
+            self.assertIn("有效率", why)
+
+            # 19 empty + 1 真：旧算法取 tail[-20:] 只看 diverged → 会 PROMOTE
+            write([rec(empty=True) for _ in range(19)] + [real()], p)
+            ok, why = shadow.promotion_status(p, 20, D)
+            self.assertFalse(ok, f"19 empty + 1 真竟能 PROMOTE：{why}")
+            self.assertIn("1/20", why)
+
+            # 真分歧打断连续：20 真 + 1 分歧 + 19 真 → 末尾只有 19 连
+            write([real() for _ in range(20)] + [real(diverged=True, only_dsl=1)]
+                  + [real() for _ in range(19)], p)
+            ok, why = shadow.promotion_status(p, 20, D)
+            self.assertFalse(ok, f"分歧后的 19 连竟能凑够 20：{why}")
+            self.assertIn("19/20", why)
+
+            # 真 20 连仍可通过；分母外有 empty/void 不影响（有效率仍 >80%）
+            rows = [real() for _ in range(20)] + [rec(empty=True), rec(control_ok=False,
+                    void_reason="timeout", control={"exit": 124, "findings": 0})]
+            write(rows, p)
+            v = shadow.promotion_detail(p, 20, D)
+            self.assertTrue(v.ok, v.reason)
+            self.assertEqual((v.real, v.empty, v.void, v.streak), (20, 1, 1, 20))
+
 
 class TestBijection(unittest.TestCase):
     def _repo(self, files):

@@ -1,3 +1,28 @@
+## 0.87.1 —— 2026-11-28
+
+### M2 切换判据：empty/void 不再充数（REC-045）
+
+`shadow --require` 的"最近 N 次零分歧"此前会拿两类空转充数：`0/0` 空单元（`empty=True`，
+两侧都没命中）与参照没跑起来（`control_ok=False`）。合成台账实测：20 条 empty、20 条 void、
+19 empty + 1 真、以及"中途攒够 20 后又分歧"四种输入**全部返回 PROMOTE**——而 `ShadowRecord`
+注释早已承诺 empty「只记录不计入证据」、void「不进分母」。这是判据自欺，不是证据不足。
+
+执行 2026-11-27 两份笔记（`影子切换调研笔记` §5 建议 2/3、`失败记账调研笔记` §5 建议 2/3）
+**已登记但两天未落地**的决议，联网一手补据（Scientist「control 异常永远算 mismatch、
+ignored 不进 matched」；mutation testing「vacuous assertion 是假证据」）：
+
+- 分母改为 **末尾连续正向零分歧单元格** `control_ok && !empty && !diverged`；
+  真分歧打断连续（必须重新攒），历史最大连续不算数（ROADMAP 写的是「最近」）。
+- void 带 `void_reason` 剔除且不记功不记过；有效率 `control_ok / 同摘要全部 < 80%`
+  整批作废并在理由串点名 void 类别（阈值沿用 REC-009 VOID 20% 的补数）。
+- 新增 `promotion_detail()` 结构化判据 + `shadow --require --verbose` 打印分母构成；
+  `promotion_status()` 保留 `(bool, str)` 兼容签名。
+- 新增 5 组合成台账回归；引擎测试 217 passed。
+
+**边界**：全局 `rules_digest` 的设计债仍在（新增 experimental 规则会让历史证据全过期，
+本机实测当前摘要 `54003d264f37e6bb` 在台账 0 条）——按 ROADMAP §3.1 这是刻意的防作弊，
+本轮不动，登记为后续待办。五值枚举/重试/超时分层/比例灰度仍是既定待办。
+
 ## 0.87.0 —— 2026-11-28
 
 ### 删除留证：deletion_evidence 条件蕴含（g08 ✗ → ✅）

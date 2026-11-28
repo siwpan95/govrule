@@ -65,6 +65,7 @@
 | REC-042 | [记录/2026-11-28-逐捕获求值调研笔记.md](记录/2026-11-28-逐捕获求值调研笔记.md) | 2026-11-28 | 极性标记必须显式（287→65 实测）、capture_exists/capture_count 双断言、主机名注入仍 ✗ |
 | REC-043 | [记录/2026-11-28-主机名注入调研笔记.md](记录/2026-11-28-主机名注入调研笔记.md) | 2026-11-28 | OPA 官方「不读 opa.runtime、用显式 input」一手、`--hostname` 注入 + self_identity 双半、g20 三判据齐 |
 | REC-044 | [记录/2026-11-28-删除留证调研笔记.md](记录/2026-11-28-删除留证调研笔记.md) | 2026-11-28 | Conventional Commits footer=git trailer 一手、Nygard/MADR「superseded 指向接任者」、g08 条件蕴含 DSL 化（deletions 显式 input）、与参照逐提交对齐 |
+| REC-045 | [记录/2026-11-28-M2判据分母修复调研笔记.md](记录/2026-11-28-M2判据分母修复调研笔记.md) | 2026-11-28 | Scientist「control 异常永远 mismatch」+ mutation testing「vacuous assertion 是假证据」一手；执行 11-27 已登记未落地的 EMPTY/VOID 不进分母决议；`promotion_detail` + `--verbose` + 5 组合成台账回归 |
 
 ## 分层
 

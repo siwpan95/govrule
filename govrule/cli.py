@@ -1161,7 +1161,8 @@ def main(argv: list[str] | None = None) -> int:
     sh.add_argument("--reference-cmd", required=True, help="参照实现命令（在 --root 下执行）")
     sh.add_argument("--reference-regex", default=r"^\s*BLOCK (.+):(\d+):")
     sh.add_argument("--ledger", type=Path, required=True)
-    sh.add_argument("--require", type=int, default=0, help="只查切换判据：最近 N 次是否零分歧")
+    sh.add_argument("--require", type=int, default=0, help="只查切换判据：最近 N 个连续正向零分歧单元格")
+    sh.add_argument("--verbose", action="store_true", help="查判据时打印分母构成（有效/void/empty/分歧各多少）")
     sh.add_argument("--platform", default="nt", choices=["nt", "posix"])
     sh.add_argument("--rule", action="append", default=[], help="只比较这些规则（默认全部）")
     sh.add_argument("--note", default="", help="给这条台账记录加备注（差异类写作 class:<ID>）")
@@ -1305,9 +1306,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "shadow":
             digest = shadow_mod.rules_digest(args.rules)
             if args.require:
-                ok, why = shadow_mod.promotion_status(args.ledger, args.require, digest)
-                print(("PROMOTE " if ok else "HOLD    ") + why)
-                return EXIT_OK if ok else EXIT_BLOCKING
+                verdict = shadow_mod.promotion_detail(args.ledger, args.require, digest)
+                print(("PROMOTE " if verdict.ok else "HOLD    ") + verdict.reason)
+                if getattr(args, "verbose", False):
+                    print(verdict.render())
+                return EXIT_OK if verdict.ok else EXIT_BLOCKING
             results = run_rules(args.rules, args.root, args.platform, _allow_exec(args),
                             getattr(args, "include_experimental", False),
                             getattr(args, "hostname", None),

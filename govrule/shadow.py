@@ -247,19 +247,103 @@ def load(ledger: Path) -> list[ShadowRecord]:
     return out
 
 
-def promotion_status(ledger: Path, need: int = 20, rules_digest_value: str = "") -> tuple[bool, str]:
-    """切换判据：最近 need 次、同一份规则摘要、全部零分歧。
+#: 「参照跑起来且真比过」的最低比例。低于它，整批证据作废——
+#: 不是「分歧多」，而是「分母本身不可信」：参照没跑成的格子不能算零分歧，
+#: 也不该靠把 void 塞进分母把有效率高估（REC-009 §4.1 的 VOID 20% 口径取补数）。
+MIN_VALID_RATE = 0.80
 
-    「同一份规则摘要」是防作弊：改了规则之后的历史不能算数，
-    否则可以靠不断放宽规则把分歧清零。
+
+@dataclass
+class PromotionVerdict:
+    """切换判据的结构化结果：数字必须能被 mechanical 核验，不能只给一句结论。"""
+
+    ok: bool
+    reason: str
+    need: int
+    total: int = 0          # 同摘要下的全部记录
+    valid: int = 0          # control_ok：参照真跑起来了
+    void: int = 0           # 参照没跑起来（usage/env/timeout/parse_mismatch/truncated）
+    empty: int = 0          # 两侧都 0 命中：vacuous，不进分母
+    diverged: int = 0       # 真分歧：打断连续段
+    real: int = 0           # 正向零分歧单元格（control_ok && !empty && !diverged）
+    streak: int = 0         # 末尾连续正向零分歧单元格数
+    valid_rate: float = 0.0
+
+    def render(self) -> str:
+        return (f"  同摘要记录 {self.total}｜参照有效 {self.valid}｜void {self.void}｜"
+                f"empty {self.empty}｜真分歧 {self.diverged}｜正向零分歧 {self.real}\n"
+                f"  有效率 {self.valid_rate:.0%}（阈值 {MIN_VALID_RATE:.0%}）｜"
+                f"末尾连续 {self.streak}/{self.need}")
+
+
+def promotion_detail(ledger: Path, need: int = 20, rules_digest_value: str = "") -> PromotionVerdict:
+    """切换判据（执行 2026-11-27 两份笔记已登记但未落地的决议）：
+
+    - **同摘要**：改了规则旧账作废（防作弊），沿用原口径；
+    - **有效率**：`control_ok` 占同摘要全部记录的比例 < 80% → 整批 HOLD，
+      并点名 void 原因分布。抄 Datadog status corrections「void 不进分母、
+      必填 reason」，阈值取 REC-009 VOID 20% 的补数；
+    - **分母只数正向单元格**：`control_ok && !empty && !diverged` 才算一次零分歧。
+      `empty`（两侧 0 命中）是 vacuous assertion（mutation testing 的假证据），
+      `void`（参照没跑成）按 Scientist「control 异常永远算 mismatch」作废——
+      两者都不进分子分母，也不打断连续段；
+    - **真分歧打断连续**：`diverged` 不剔除，streak 归零，必须重新攒够 need 个。
     """
     recs = load(ledger)
     if rules_digest_value:
         recs = [r for r in recs if r.rules_digest == rules_digest_value]
-    tail = recs[-need:]
-    if len(tail) < need:
-        return False, f"证据不足：{len(tail)}/{need} 次同规则运行"
-    bad = [r for r in tail if r.diverged]
-    if bad:
-        return False, f"最近 {need} 次里有 {len(bad)} 次分歧（最后 {bad[-1].at}）"
-    return True, f"最近 {need} 次零分歧，可进入切换评审"
+    total = len(recs)
+    valid = sum(1 for r in recs if r.control_ok)
+    void = total - valid
+    empty = diverged = real = 0
+    # 只看**末尾**连续段，不取历史最大值：中途攒够 20 之后又出现分歧，
+    # 说明新实现仍会咬人，旧证据必须作废（ROADMAP「最近 N 次」的字面语义）。
+    streak = 0
+    rate = (valid / total) if total else 0.0
+
+    v = PromotionVerdict(False, "", need, total, valid, void, valid_rate=rate)
+
+    if total == 0:
+        v.reason = f"证据不足：0/{need} 次同规则运行（当前规则摘要无记录）"
+        return v
+    if rate < MIN_VALID_RATE:
+        reasons: dict[str, int] = {}
+        for r in recs:
+            if not r.control_ok:
+                k = r.void_reason or "unknown"
+                reasons[k] = reasons.get(k, 0) + 1
+        detail = "、".join(f"{k}×{n}" for k, n in sorted(reasons.items(), key=lambda x: -x[1]))
+        v.empty = sum(1 for r in recs if r.control_ok and r.empty)
+        v.diverged = sum(1 for r in recs if r.control_ok and not r.empty and r.diverged)
+        v.reason = (f"有效率 {rate:.0%} < {MIN_VALID_RATE:.0%}：{void}/{total} 次参照未跑成"
+                    f"（{detail}）——整批作废，不进分母")
+        return v
+
+    for r in recs:
+        if not r.control_ok:
+            continue
+        if r.empty:
+            empty += 1
+            continue
+        if r.diverged:
+            diverged += 1
+            streak = 0
+            continue
+        real += 1
+        streak += 1
+
+    v.empty, v.diverged, v.real, v.streak = empty, diverged, real, streak
+    if streak >= need:
+        v.ok = True
+        v.reason = (f"最近 {need} 个连续正向零分歧单元格，可进入切换评审"
+                    f"（分母外 empty {empty} / void {void}，真分歧 {diverged} 已打断过）")
+    else:
+        v.reason = (f"末尾连续正向零分歧 {streak}/{need}——"
+                    f"empty {empty}、void {void} 不进分母，真分歧 {diverged} 次打断连续")
+    return v
+
+
+def promotion_status(ledger: Path, need: int = 20, rules_digest_value: str = "") -> tuple[bool, str]:
+    """`(ok, reason)` 兼容入口；完整数字用 ``promotion_detail``。"""
+    v = promotion_detail(ledger, need, rules_digest_value)
+    return v.ok, v.reason
