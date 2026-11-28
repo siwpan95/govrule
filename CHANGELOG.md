@@ -1,5 +1,25 @@
 # CHANGELOG
 
+## 0.97.0 —— 2026-11-28
+
+### 执行记录（run record）：把「一次判定」变成第一类对象
+ERP 视角调研的结论很直接：四仓里**没有任何东西回答「这次判定是谁、在什么输入上、
+用哪版规则、得到了什么」**——`run` 打印完就没了，复盘只能靠人记得。
+
+新增 `run --record-dir DIR`：每次判定写一条 `govrule/run-record/v1`：
+- **who**：`actor`（显式 `GOVRULE_ACTOR` 或 unknown，不伪造身份）
+- **inputs**：规则目录内容摘要（不是路径）、被检仓 git HEAD、规则条数
+- **outputs**：verdict / exit / findings 计数 / 逐规则结论
+- **when**：started_at / finished_at；**environment**：python/platform/hostname
+
+原子写（临时文件 + replace）；`govrule/runs.py` 只负责写与列，不做数据库、不做轮转。
+
+### 为什么不默认开
+记录写进哪个仓是消费方的决定（写 `evidence/runs/` 还是 CI artifact），
+默认落盘会让只读仓变脏。先把「能记」做出来，默认值等消费方定。
+
+250 → 252 测试。
+
 ## 0.96.0 —— 2026-11-28
 
 ### agent 独立建仓（用户提案 + 调研指正），govrule 桥接半边落地

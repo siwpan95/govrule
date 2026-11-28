@@ -3578,3 +3578,49 @@ class TestNightlyOrchestrator(unittest.TestCase):
         # 集合里的每个 id 都必须是「valid 期望 + hostname」用例（否则归类逻辑不成立）
         for m in re.finditer(r"- id: (g20-self-anchor-ok-\w+)\n\s+rule: g20-identity\n\s+expect: pass", text):
             self.assertIn(m.group(1), nightly.ENV_BOUND_CASES)
+
+
+class TestRunRecords(unittest.TestCase):
+    """执行记录：一次判定 = 可追溯对象（who/inputs/outputs/when）。"""
+
+    def test_record_roundtrip(self):
+        import json
+        import tempfile
+        from govrule import runs
+        from govrule.evaluator import RuleResult
+        from govrule.values import Verdict
+
+        class R:
+            rule_id = "x.demo"
+            verdict = Verdict.PASS
+            scanned = 3
+            findings: list = []
+            note = ""
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        rules_dir = Path(tmp.name) / "rules"
+        rules_dir.mkdir()
+        (rules_dir / "a.rule").write_text("rule x.demo\n", encoding="utf-8")
+        root = Path(tmp.name) / "repo"
+        root.mkdir()
+
+        rec = runs.build("run", root, rules_dir, [R()], 0, "pass", "2026-11-28T00:00:00+00:00")
+        path = runs.write(Path(tmp.name) / "runs", rec)
+        self.assertTrue(path.is_file())
+        loaded = runs.load_all(Path(tmp.name) / "runs")
+        self.assertEqual(loaded[0]["schema"], runs.SCHEMA)
+        self.assertEqual(loaded[0]["outputs"]["verdict"], "pass")
+        self.assertEqual(loaded[0]["inputs"]["rules_digest"], rec["inputs"]["rules_digest"])
+        self.assertIn("hostname", loaded[0]["environment"])
+
+    def test_digest_changes_with_rules(self):
+        import tempfile
+        from govrule import runs
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        d = Path(tmp.name)
+        (d / "a.rule").write_text("rule a\n", encoding="utf-8")
+        first = runs.rules_digest(d)
+        (d / "a.rule").write_text("rule a # changed\n", encoding="utf-8")
+        self.assertNotEqual(first, runs.rules_digest(d))

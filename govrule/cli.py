@@ -1200,6 +1200,8 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--baseline", type=Path, help="基线文件：命中的存量不阻断，新增即拦")
     run.add_argument("--pass-on-stale", action="store_true", help="允许过期账单通过（CI 下会被拒绝）")
     run.add_argument("--ci", action="store_true", help="CI 模式：人手开关一律 exit 2")
+    run.add_argument("--record-dir", type=Path, default=None,
+                     help="把本次判定写成执行记录（ERP 式可追溯：who/inputs/outputs/when）")
     run.add_argument("--rule", action="append", default=[],
                      help="只跑指定规则（可重复），用于单规则统计")
     run.add_argument("--include-experimental", action="store_true",
@@ -1566,6 +1568,8 @@ def main(argv: list[str] | None = None) -> int:
             for r in load_rules(args.rules):
                 print(f"{r.describe()}  platforms={','.join(r.platforms)}")
             return EXIT_OK
+        started_at = __import__("datetime").datetime.now(
+            __import__("datetime").timezone.utc).isoformat(timespec="seconds")
         results = run_rules(args.rules, args.root, args.platform, _allow_exec(args),
                             getattr(args, "include_experimental", False),
                             getattr(args, "hostname", None),
@@ -1648,6 +1652,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"baseline stale: {len(d.fixed)} key(s) no longer occur -> exit 1（过期账单必须销账）",
               file=sys.stderr)
         code = EXIT_BLOCKING
+
+    record_dir = getattr(args, "record_dir", None)
+    if record_dir:
+        from . import runs as _runs
+        rec = _runs.build("run", args.root, args.rules, results, code,
+                          verdict.value, started_at)
+        print(f"run-record: {_runs.write(record_dir, rec)}", file=sys.stderr)
 
     if getattr(args, "format", "text") == "sarif":
         print(sarif_mod.dumps(results, args.root))
