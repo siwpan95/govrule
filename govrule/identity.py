@@ -292,7 +292,8 @@ def verify_rotation_chain(trust_dir: Path, start_fp: str,
 
 def verify(record: dict, base: Path | None = None,
            trust: Path | None = None, at: str | None = None,
-           check_chain: bool = False) -> tuple[bool, str]:
+           check_chain: bool = False,
+           expect_purpose: str | None = None) -> tuple[bool, str]:
     """验签。`trust` 指向**验证者持有**的公钥登记表。
 
     不传 `trust` 时退回签名者的 identity 目录——那等于让被验证方自带信任根，
@@ -337,6 +338,12 @@ def verify(record: dict, base: Path | None = None,
         ok, reason = _within(pub_doc, at, assurance)
         if not ok:
             return False, reason
+    # 用途核对：声明了用途的钥必须与记录类型匹配；旧钥无用途字段 → 放行但标注 legacy
+    key_purpose = (pub_doc.get("purpose") or "").strip()
+    if expect_purpose and key_purpose and key_purpose != expect_purpose:
+        return False, (f"E_PURPOSE_MISMATCH：该钥用途 {key_purpose!r}，"
+                       f"不能用于 {expect_purpose!r}")
+
     if check_chain:
         chain_ok, chain_reason = verify_rotation_chain(
             Path(trust) if trust else _dir(base), sig.get("key_fingerprint", ""))
@@ -345,6 +352,8 @@ def verify(record: dict, base: Path | None = None,
     pub = Ed25519PublicKey.from_public_bytes(base64.b64decode(pub_doc["public_key"]))
     try:
         pub.verify(base64.b64decode(sig["sig"]), _canonical(record))
+        if expect_purpose and not key_purpose:
+            return True, f"ok（legacy key：未声明 purpose，按 {expect_purpose} 放行）"
         return True, "ok"
     except Exception as exc:                            # noqa: BLE001
         return False, f"验签失败：{exc}"
@@ -595,6 +604,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--ca-index", type=Path, default=None)
     ap.add_argument("--purpose", default="record-signing",
                     help="rotate 的用途：record-signing / receipt-signing / timestamp")
+    ap.add_argument("--expect-purpose", default=None,
+                    help="要求密钥用途匹配（record-signing / receipt-signing）")
     ap.add_argument("--check-chain", action="store_true",
                     help="记录由 superseded 密钥签名时，核对轮换记录")
     ap.add_argument("--at", default=None,
@@ -636,6 +647,7 @@ def main(argv: list[str] | None = None) -> int:
     rec = json.loads(args.record.read_text(encoding="utf-8"))
     at = args.at or ((rec.get("signature") or {}).get("signed_at"))
     ok, reason = verify(rec, args.dir, args.trust, at=at,
-                        check_chain=args.check_chain)
+                        check_chain=args.check_chain,
+                        expect_purpose=args.expect_purpose)
     print(("OK " if ok else "FAIL ") + reason)
     return 0 if ok else 1

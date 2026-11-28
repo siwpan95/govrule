@@ -263,7 +263,9 @@ def main(argv: list[str] | None = None) -> int:
         from . import identity
         # 密钥时间窗必须在验签时一起判：只验签名不看时间 = 轮换/吊销后仍放行
         at = (data.get("signature") or {}).get("signed_at")
-        sig_ok, sig_reason = identity.verify(data, trust=args.trust, at=at)
+        # 回执必须由 receipt-signing 用途的钥签（旧钥无 purpose 字段时按 legacy 放行）
+        sig_ok, sig_reason = identity.verify(data, trust=args.trust, at=at,
+                                             expect_purpose="receipt-signing")
     for p in problems:
         print("FAIL " + p)
     print(f"artifacts: {'OK' if ok else 'FAIL'}；signature: {sig_reason}")

@@ -4591,3 +4591,36 @@ class TestPurposeAnchor(unittest.TestCase):
         identity.rotate(root / "id", root / "trust", purpose="receipt-signing")
         ok, reason = identity.verify(rec, trust=root / "trust", check_chain=True)
         assert not ok and "E_PURPOSE_CHANGED" in reason
+
+
+class TestPurposeEnforcement(unittest.TestCase):
+    """验证时按记录类型要求用途；旧钥无 purpose 明确标 legacy。"""
+
+    def test_mismatch_rejected(self):
+        import tempfile
+        from govrule import identity
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        identity.init(root / "id", "t", purpose="record-signing")
+        rec = identity.sign({"run_id": "R"}, root / "id")
+        ok, reason = identity.verify(rec, trust=root / "id",
+                                     expect_purpose="receipt-signing")
+        assert not ok and "E_PURPOSE_MISMATCH" in reason
+
+    def test_legacy_key_allowed_with_marker(self):
+        import json
+        import tempfile
+        from govrule import identity
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        identity.init(root / "id", "t")
+        rec = identity.sign({"run_id": "R"}, root / "id")
+        # 抹掉 purpose，模拟旧版 init 生成的钥
+        p = root / "id" / "public.json"
+        d = json.loads(p.read_text(encoding="utf-8")); d.pop("purpose", None)
+        p.write_text(json.dumps(d), encoding="utf-8")
+        ok, reason = identity.verify(rec, trust=root / "id",
+                                     expect_purpose="receipt-signing")
+        assert ok and "legacy" in reason

@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## 1.22.0 —— 2026-11-28
+
+### 按记录类型强制用途（旧钥标 legacy 放行）
+- `identity verify --expect-purpose record-signing|receipt-signing`：
+  钥声明了用途且不符 → `E_PURPOSE_MISMATCH`；
+- `receipt verify` 自动要求 `receipt-signing`；
+- **旧钥无 `purpose` 字段**：放行但明确返回
+  `ok（legacy key：未声明 purpose，按 receipt-signing 放行）`——不假装它有用途，
+  也不因为历史遗留把整条链判死。
+
+这是「不强制分钥、但让混用可见」的落地：新钥必须声明用途，旧钥带标记过渡。
+
+298 → 300 测试。
+
 ## 1.21.0 —— 2026-11-28
 
 ### 用途锚点：首跳改用途也拦得住
