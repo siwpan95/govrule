@@ -4402,3 +4402,46 @@ class TestRotation(unittest.TestCase):
             "fingerprint": victim_fp, "public_key": attacker_pub}), encoding="utf-8")
         ok, reason = identity.verify(rec, trust=trust)
         assert not ok and "指纹不符" in reason
+
+
+class TestRotationChain(unittest.TestCase):
+    """轮换记录必须落在信任根内，且能核对双签与摘要。"""
+
+    def test_record_inside_trust_and_chain_verifies(self):
+        import json
+        import tempfile
+        from govrule import identity
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        identity.init(root / "id", "tester")
+        rec = identity.sign({"run_id": "R"}, root / "id")
+        old_fp = rec["signature"]["key_fingerprint"]
+        identity.rotate(root / "id", root / "trust")
+
+        entry = json.loads((root / "trust" / f"{old_fp}.json").read_text(encoding="utf-8"))
+        rel = entry["superseded_by"]["rotation"]
+        assert (root / "trust" / rel).is_file(), "轮换记录必须复制进信任根"
+        ok, reason = identity.verify(rec, trust=root / "trust", check_chain=True)
+        assert ok, reason
+
+    def test_tampered_rotation_rejected(self):
+        import json
+        import tempfile
+        from govrule import identity
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        identity.init(root / "id", "tester")
+        rec = identity.sign({"run_id": "R"}, root / "id")
+        old_fp = rec["signature"]["key_fingerprint"]
+        identity.rotate(root / "id", root / "trust")
+        entry = json.loads((root / "trust" / f"{old_fp}.json").read_text(encoding="utf-8"))
+        rot = root / "trust" / entry["superseded_by"]["rotation"]
+        data = json.loads(rot.read_text(encoding="utf-8"))
+        data["effective_at"] = "2020-01-01T00:00:00+00:00"   # 改内容
+        rot.write_text(json.dumps(data), encoding="utf-8")
+        ok, reason = identity.verify(rec, trust=root / "trust", check_chain=True)
+        assert not ok and "轮换链不可信" in reason

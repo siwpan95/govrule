@@ -147,8 +147,49 @@ def _within(window: dict, at: str, assurance: str | None = None) -> tuple[bool, 
     return True, "ok"
 
 
+def verify_rotation(trust_dir: Path, old_fp: str) -> tuple[bool, str]:
+    """核对一条 superseded 条目的轮换记录：双签、指纹、摘要都要对得上。"""
+    entry_path = Path(trust_dir) / f"{old_fp}.json"
+    if not entry_path.is_file():
+        return False, "无旧条目"
+    entry = json.loads(entry_path.read_text(encoding="utf-8"))
+    sup = entry.get("superseded_by") or {}
+    rel = sup.get("rotation")
+    if not rel:
+        return False, "旧条目没有 superseded_by.rotation"
+    rot_path = Path(trust_dir) / rel
+    if not rot_path.is_file():
+        return False, f"轮换记录不在信任根内：{rot_path}"
+    raw = rot_path.read_bytes()
+    if sup.get("rotation_sha256") and hashlib.sha256(raw).hexdigest() != sup["rotation_sha256"]:
+        return False, "轮换记录摘要不符（被替换或篡改）"
+    rot = json.loads(raw.decode("utf-8"))
+    if rot.get("old_fingerprint") != old_fp:
+        return False, "轮换记录的旧指纹与本条目不符"
+    if rot.get("new_fingerprint") != sup.get("fingerprint"):
+        return False, "轮换记录的新指纹与 superseded_by 不符"
+    body = {k: v for k, v in rot.items() if k != "signatures"}
+    payload = json.dumps(body, ensure_ascii=False, sort_keys=True,
+                         separators=(",", ":")).encode("utf-8")
+    for fp, pub_field in ((rot["old_fingerprint"], "old_public_key"),
+                          (rot["new_fingerprint"], "new_public_key")):
+        sig_b64 = (rot.get("signatures") or {}).get(fp)
+        if not sig_b64:
+            return False, f"轮换记录缺 {fp} 的签名"
+        pub_raw = base64.b64decode(rot[pub_field])
+        if fingerprint(pub_raw) != fp:
+            return False, f"{pub_field} 实算指纹与 {fp} 不符"
+        try:
+            Ed25519PublicKey.from_public_bytes(pub_raw).verify(
+                base64.b64decode(sig_b64), payload)
+        except Exception:                               # noqa: BLE001
+            return False, f"{fp} 的轮换签名验不过"
+    return True, "ok"
+
+
 def verify(record: dict, base: Path | None = None,
-           trust: Path | None = None, at: str | None = None) -> tuple[bool, str]:
+           trust: Path | None = None, at: str | None = None,
+           check_chain: bool = False) -> tuple[bool, str]:
     """验签。`trust` 指向**验证者持有**的公钥登记表。
 
     不传 `trust` 时退回签名者的 identity 目录——那等于让被验证方自带信任根，
@@ -193,6 +234,11 @@ def verify(record: dict, base: Path | None = None,
         ok, reason = _within(pub_doc, at, assurance)
         if not ok:
             return False, reason
+    if check_chain and (pub_doc.get("status") == "superseded"):
+        chain_ok, chain_reason = verify_rotation(Path(trust) if trust else _dir(base),
+                                                 sig.get("key_fingerprint", ""))
+        if not chain_ok:
+            return False, f"轮换链不可信：{chain_reason}"
     pub = Ed25519PublicKey.from_public_bytes(base64.b64decode(pub_doc["public_key"]))
     try:
         pub.verify(base64.b64decode(sig["sig"]), _canonical(record))
@@ -380,10 +426,15 @@ def rotate(base: Path | None, trust_dir: Path | None = None,
         entry = json.loads(old_entry.read_text(encoding="utf-8"))
         entry["status"] = "superseded"
         entry["retired_at"] = body["effective_at"]
+        # 轮换记录必须落到**验证者**手里，否则 superseded_by 指向签名者私有路径
+        tdir_rot = tdir / "rotations"
+        tdir_rot.mkdir(exist_ok=True)
+        tdir_rot_path = tdir_rot / rot_path.name
+        tdir_rot_path.write_bytes(rot_path.read_bytes())
         entry["superseded_by"] = {
             "fingerprint": new_fp,
             "rotation": f"rotations/{rot_path.name}",
-            "rotation_sha256": hashlib.sha256(rot_path.read_bytes()).hexdigest(),
+            "rotation_sha256": hashlib.sha256(tdir_rot_path.read_bytes()).hexdigest(),
         }
         old_entry.write_text(json.dumps(entry, ensure_ascii=False, indent=2) + chr(10),
                              encoding="utf-8")
@@ -411,6 +462,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cafile", type=Path, default=None)
     ap.add_argument("--chain", type=Path, default=None)
     ap.add_argument("--ca-index", type=Path, default=None)
+    ap.add_argument("--check-chain", action="store_true",
+                    help="记录由 superseded 密钥签名时，核对轮换记录")
     ap.add_argument("--at", default=None,
                     help="按该时间点判密钥有效性（默认用记录里的 signed_at）")
     args = ap.parse_args(argv)
@@ -448,6 +501,7 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
     rec = json.loads(args.record.read_text(encoding="utf-8"))
     at = args.at or ((rec.get("signature") or {}).get("signed_at"))
-    ok, reason = verify(rec, args.dir, args.trust, at=at)
+    ok, reason = verify(rec, args.dir, args.trust, at=at,
+                        check_chain=args.check_chain)
     print(("OK " if ok else "FAIL ") + reason)
     return 0 if ok else 1
