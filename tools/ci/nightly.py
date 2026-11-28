@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT))   # 从仓外/CI 直跑时也能 import govrule
 # 那是换机差异，不是判据退步——与 shadow-classes 的差异类同一性质。
 # 判定条件是「断言的根路径在本机不存在」，不是硬编码机器名。
 ENV_BOUND_CASES = {"g20-self-anchor-ok-byname", "g20-self-anchor-ok-byhost"}
-ENV_BOUND_ROOT = Path("D:/projects/repos")
+ENV_BOUND_ROOT = Path("D:/projects/repos")  # gov-paths: allow 描述他机布局的常量，非本机路径
 STEPS: list[tuple[str, list[str]]] = [
     ("conformance", [sys.executable, "-m", "govrule", "conformance",
                      "--suite", "conformance", "--rules", "rules"]),
