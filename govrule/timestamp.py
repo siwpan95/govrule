@@ -108,6 +108,26 @@ def request(file: Path, *, tsa: str = DEFAULT_TSA, out_dir: Path | None = None) 
     return meta
 
 
+def extract_chain(token: Path, out: Path) -> Path | None:
+    """从 TSR 里抽出 TSA 的中间证书链（-cert 请求时才有）。
+
+    这样验证者只需要 root + token，不必再手工找中间证书。
+    """
+    tok = out.with_suffix(".token.der")
+    r = _openssl("ts", "-reply", "-in", str(token), "-token_out", "-out", str(tok))
+    if r.returncode != 0 or not tok.is_file():
+        return None
+    r = _openssl("pkcs7", "-inform", "DER", "-in", str(tok), "-print_certs", "-out", str(out))
+    try:
+        tok.unlink()
+    except OSError:
+        pass
+    if r.returncode != 0 or not out.is_file() or "CERTIFICATE" not in out.read_text(
+            encoding="utf-8", errors="replace"):
+        return None
+    return out
+
+
 def _gen_time_epoch(info: dict) -> int | None:
     """把 openssl 的 'Nov 28 14:47:51 2026 GMT' 转 epoch。"""
     import calendar
@@ -140,8 +160,13 @@ def verify(file: Path, token: Path, cafile: Path | None = None,
         # token 格式会报 “Field=type, Type=PKCS7”，改用 TSR 本体
         cmd = ["ts", "-verify", "-in", str(token), "-data", str(file),
                "-CAfile", str(cafile), "-partial_chain"]
-        if chain and Path(chain).is_file():
-            cmd += ["-untrusted", str(chain)]
+        chain_path = Path(chain) if chain and Path(chain).is_file() else None
+        if chain_path is None:
+            # 没给中间证书就自己从 token 里抽（-cert 请求时 TSA 会把证书放进来）
+            extracted = extract_chain(token, Path(str(token) + ".chain.pem"))
+            chain_path = extracted
+        if chain_path is not None:
+            cmd += ["-untrusted", str(chain_path)]
         if attime == "auto":
             if gen_epoch is None:
                 res["chain_verified"] = False

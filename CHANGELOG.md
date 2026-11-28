@@ -1,5 +1,23 @@
 # CHANGELOG
 
+## 1.11.0 —— 2026-11-28
+
+### 信任升级按记录，不按密钥（改掉一个语义错误）
+首版 `identity promote` 把 `time_assurance=tsa` 写在**密钥条目**上——等于说「这把钥匙以后
+签的东西都有第三方时间证明」。错。一条 token 只证明**那一份记录**。
+
+现在登记表按 `tsa_records[record_id]` 存证据；`verify` 只有当前记录命中且 `chain_verified`
+才把 assurance 提到 tsa。同一把钥匙签的另一份记录不受影响。
+
+### 中间证书自动抽取
+`timestamp verify` 没给 `--chain` 时，从 TSR 里抽 TSA 证书链（`-cert` 请求时 TSA 会放进来）。
+验证者只需 root + token。
+
+实测：DigiCert root + `1.2.0` 回执 token → `Verification: OK`，升级后登记表
+`tsa_records.[20261128T142631Z-b7a4e8].attested_time = Nov 28 14:47:51 2026 GMT`。
+
+277 → 278 测试。
+
 ## 1.10.0 —— 2026-11-28
 
 ### 时间戳按「签名当时」验，而不是按今天（REC-062 实测）

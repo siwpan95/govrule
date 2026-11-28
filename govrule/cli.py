@@ -1276,10 +1276,13 @@ def main(argv: list[str] | None = None) -> int:
 
     idp = sub.add_parser("identity", allow_abbrev=False,
                          help="本地执行身份：init / show / verify（Ed25519）")
-    idp.add_argument("action", choices=["init", "show", "verify"])
+    idp.add_argument("action", choices=["init", "show", "verify", "promote"])
     idp.add_argument("--dir", type=Path, default=None)
     idp.add_argument("--name", default="")
     idp.add_argument("--record", type=Path, default=None)
+    idp.add_argument("--token", type=Path, default=None)
+    idp.add_argument("--cafile", type=Path, default=None)
+    idp.add_argument("--chain", type=Path, default=None)
     idp.add_argument("--trust", type=Path, default=None)
     idp.add_argument("--at", default=None)
 
@@ -1711,6 +1714,9 @@ def main(argv: list[str] | None = None) -> int:
                                    *(["--dir", str(args.dir)] if args.dir else []),
                                    *(["--name", args.name] if args.name else []),
                                    *(["--record", str(args.record)] if args.record else []),
+                                   *(["--token", str(args.token)] if getattr(args, "token", None) else []),
+                                   *(["--cafile", str(args.cafile)] if getattr(args, "cafile", None) else []),
+                                   *(["--chain", str(args.chain)] if getattr(args, "chain", None) else []),
                                    *(["--trust", str(args.trust)] if args.trust else []),
                                    *(["--at", args.at] if getattr(args, "at", None) else [])])
 

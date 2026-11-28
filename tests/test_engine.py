@@ -4140,3 +4140,39 @@ class TestTimestampAttime(unittest.TestCase):
         epoch = _gen_time_epoch(info)
         assert epoch == 1795877271
         assert _gen_time_epoch({"time": ""}) is None
+
+
+class TestPromote(unittest.TestCase):
+    """信任升级：任一环节失败都不改登记表。"""
+
+    def test_missing_entry_rejected(self):
+        import tempfile
+        from govrule import identity
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        rec = root / "r.json"
+        rec.write_text('{"signature": {"key_fingerprint": "deadbeef"}}', encoding="utf-8")
+        tok = root / "t.tsr"
+        tok.write_bytes(b"x")
+        ca = root / "ca.pem"
+        ca.write_text("x", encoding="utf-8")
+        res = identity.promote_from_token(rec, tok, ca, root / "trust")
+        assert not res["ok"] and "没有" in res["reason"]
+
+
+class TestRecordScopedTsa(unittest.TestCase):
+    """TSA 保证按记录生效：同钥匙的另一条记录不因此获得时间证明。"""
+
+    def test_record_scoped(self):
+        from govrule.identity import _within
+        w = {"status": "revoked", "revoked_at": "2026-06-01T00:00:00+00:00",
+             "revocation": {"reason": "keyCompromise"},
+             "tsa_records": {"REC-A": {"chain_verified": True}}}
+        # 无 assurance 参数 → 保守拒绝
+        assert _within(w, "2026-01-01T00:00:00+00:00")[0] is False
+        # 对已登记 tsa 的那条记录（调用方传入 assurance）→ 放行
+        assert _within(w, "2026-01-01T00:00:00+00:00", "tsa")[0] is True
+        # 时间晚于吊销 → 仍拒绝
+        assert _within(w, "2026-07-01T00:00:00+00:00", "tsa")[0] is False

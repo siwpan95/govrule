@@ -105,7 +105,7 @@ def _ts(value: str):
     return dt.astimezone(_dt.timezone.utc)
 
 
-def _within(window: dict, at: str) -> tuple[bool, str]:
+def _within(window: dict, at: str, assurance: str | None = None) -> tuple[bool, str]:
     """检查签名时间是否落在登记表给的有效窗内。
 
     语义（REC-061）：
@@ -123,7 +123,7 @@ def _within(window: dict, at: str) -> tuple[bool, str]:
         rev = window.get("revocation") or {}
         reason = (rev.get("reason") or "unspecified").lower()
         revoked_at = _ts(window.get("revoked_at") or rev.get("revoked_at") or "")
-        assurance = (window.get("time_assurance") or "self_reported").lower()
+        assurance = (assurance or window.get("time_assurance") or "self_reported").lower()
         if reason == "keycompromise":
             if assurance not in {"tsa", "transparency_log"}:
                 return False, ("密钥已因泄露吊销，且签名时间无第三方时间证明——"
@@ -182,7 +182,11 @@ def verify(record: dict, base: Path | None = None,
     if sig.get("key_fingerprint") != pub_doc.get("fingerprint"):
         return False, "公钥指纹不符"
     if at is not None:
-        ok, reason = _within(pub_doc, at)
+        # TSA 保证是**按记录**的，不是按密钥的：同钥匙签的另一份记录未必有 token
+        rid = str(record.get("receipt_id") or record.get("run_id") or "")
+        rec_ev = ((pub_doc.get("tsa_records") or {}).get(rid) or {}) if rid else {}
+        assurance = "tsa" if rec_ev.get("chain_verified") else None
+        ok, reason = _within(pub_doc, at, assurance)
         if not ok:
             return False, reason
     pub = Ed25519PublicKey.from_public_bytes(base64.b64decode(pub_doc["public_key"]))
@@ -193,15 +197,60 @@ def verify(record: dict, base: Path | None = None,
         return False, f"验签失败：{exc}"
 
 
+def promote_from_token(record_path: Path, token: Path, cafile: Path,
+                       trust_dir: Path, chain: Path | None = None) -> dict:
+    """用 TSA token 把信任条目的 time_assurance 升级为 tsa。
+
+    校验顺序：imprint 匹配 → 证书链（按 genTime）→ 条目存在且指纹一致 → 写回。
+    任何一步失败都不改文件（信任升级不能靠"部分成功"）。
+    """
+    from . import timestamp as _ts
+
+    rec_path = Path(record_path)
+    data = json.loads(rec_path.read_text(encoding="utf-8"))
+    sig = data.get("signature") or {}
+    fp = sig.get("key_fingerprint") or ""
+    if not fp:
+        return {"ok": False, "reason": "记录没有 signature.key_fingerprint"}
+    entry_path = Path(trust_dir) / f"{fp}.json"
+    if not entry_path.is_file():
+        return {"ok": False, "reason": f"信任登记表里没有 {fp}"}
+
+    res = _ts.verify(rec_path, token, cafile=cafile, chain=chain, attime="auto")
+    if not res.get("ok"):
+        return {"ok": False, "reason": "token 校验失败", "detail": res}
+
+    entry = json.loads(entry_path.read_text(encoding="utf-8"))
+    # 按记录登记，不给整把钥匙升级：一条 token 只证明一份记录的时间
+    rid = rec_path.stem
+    entry.setdefault("tsa_records", {})[rid] = {
+        "token_sha256": hashlib.sha256(Path(token).read_bytes()).hexdigest(),
+        "attested_time": res.get("attested_time", ""),
+        "chain_verified": res.get("chain_verified"),
+        "attime": res.get("attime"),
+        "promoted_at": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
+        "cafile_sha256": hashlib.sha256(Path(cafile).read_bytes()).hexdigest(),
+    }
+    entry.pop("time_assurance", None)
+    tmp = entry_path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(entry, ensure_ascii=False, indent=2) + chr(10), encoding="utf-8")
+    os.replace(tmp, entry_path)
+    return {"ok": True, "entry": str(entry_path), "attested_time": res.get("attested_time", ""),
+            "chain_verified": res.get("chain_verified")}
+
+
 def main(argv: list[str] | None = None) -> int:
     import argparse
     ap = argparse.ArgumentParser(prog="identity", description="本地执行身份（Ed25519）")
-    ap.add_argument("action", choices=["init", "show", "verify"])
+    ap.add_argument("action", choices=["init", "show", "verify", "promote"])
     ap.add_argument("--dir", type=Path, default=None)
     ap.add_argument("--name", default="")
     ap.add_argument("--record", type=Path, default=None, help="verify 的 run record 文件")
     ap.add_argument("--trust", type=Path, default=None,
                     help="验证者持有的公钥登记表（不传则用签名者目录，仅限自测）")
+    ap.add_argument("--token", type=Path, default=None)
+    ap.add_argument("--cafile", type=Path, default=None)
+    ap.add_argument("--chain", type=Path, default=None)
     ap.add_argument("--at", default=None,
                     help="按该时间点判密钥有效性（默认用记录里的 signed_at）")
     args = ap.parse_args(argv)
@@ -217,6 +266,14 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         print(p.read_text(encoding="utf-8"))
         return 0
+    if args.action == "promote":
+        if not (args.record and args.token and args.cafile and args.dir):
+            print("promote 需要 --record --token --cafile --dir", file=sys.stderr)
+            return 2
+        res = promote_from_token(args.record, args.token, args.cafile, args.dir, args.chain)
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0 if res.get("ok") else 1
+
     if not args.record or not args.record.is_file():
         print("verify 需要 --record", file=sys.stderr)
         return 2
