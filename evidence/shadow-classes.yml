@@ -102,3 +102,19 @@ classes:
       本仓门禁保持严格。登记本类只为台账归因（universe 差异方向），不改变判据；
       三仓的 9 条真缺陷**修复责任在受影响仓**，修复后分歧自然消失。
       （注：write-agent only_ref 2 与 weor 空单元两条尾巴见 CHANGELOG 0.83.3 待查项。）
+
+  - id: DSL_CMD_TARGET_BARENAME
+    min_samples: 5
+    expires: 2027-02-26
+    samples:
+      - players-unified/localplayer/docs/LOCAL_TESTING.md:38   文档写 `python server.py`，实际 `localplayer/server.py` 存在（已核实）
+      - dev-toolkit/non-tools/pomodmer/docs/CAPABILITIES.md:136  文档写 `node src/pom.mjs`，实际 `pomodmer/src/pom.mjs` 存在（已核实）
+    reason: >-
+      方向是**本仓更吵（且是 warn）**：g19.command-targets 对「裸文件名」命令目标
+      （`python server.py`）的解析基准缺一层——子路径形态（`src/cli.mjs`）有后缀
+      匹配兜底，裸名没有（同名不同目录太泛，第一版因此 5/7 误报才收紧）。
+      规则头已声明该歧义并把 severity 降为 warn（命中率 25%）；参照对该类
+      不判（它只认 SHELLISH 围栏内带子路径的命令），故 only_dsl。两个样本
+      人工核实**目标文件都存在**＝已知误报方向。后续改进：裸名加「最近包根」
+      基准（向上找 pyproject/package.json）后再考虑升回 blocking；
+      在此之前该方向的 warn 命中按本类归因。
