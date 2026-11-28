@@ -1289,6 +1289,7 @@ def main(argv: list[str] | None = None) -> int:
     idp.add_argument("--trust", type=Path, default=None)
     idp.add_argument("--at", default=None)
     idp.add_argument("--check-chain", action="store_true")
+    idp.add_argument("--purpose", default="record-signing")
 
     rl = sub.add_parser("run-list", allow_abbrev=False, help="执行记录列表（--json 供入口层消费）")
     rl.add_argument("--dir", type=Path, default=Path("evidence/runs"))
@@ -1728,7 +1729,8 @@ def main(argv: list[str] | None = None) -> int:
                                    *(["--ca-index", str(args.ca_index)] if getattr(args, "ca_index", None) else []),
                                    *(["--trust", str(args.trust)] if args.trust else []),
                                    *(["--at", args.at] if getattr(args, "at", None) else []),
-                                   *(["--check-chain"] if getattr(args, "check_chain", False) else [])])
+                                   *(["--check-chain"] if getattr(args, "check_chain", False) else []),
+                                   *(["--purpose", args.purpose] if getattr(args, "purpose", None) else [])])
 
         if args.cmd == "run-list":
             from . import runs as _runs

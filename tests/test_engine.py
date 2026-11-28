@@ -4543,3 +4543,23 @@ class TestChainTamper(unittest.TestCase):
         # 该跳旧签名仍是原钥，需 old 私钥才能重签；此处应停在签名检查，不得通过
         ok, reason = ident.verify(rec, trust=root / "trust", check_chain=True)
         assert not ok
+
+
+class TestRotationPurpose(unittest.TestCase):
+    """用途随轮换继承：中途改 purpose 即拒（防信任洗白）。"""
+
+    def test_purpose_recorded_and_enforced(self):
+        import json
+        import tempfile
+        from govrule import identity
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        identity.init(root / "id", "t")
+        rec = identity.sign({"run_id": "R"}, root / "id")
+        identity.rotate(root / "id", root / "trust", purpose="record-signing")
+        identity.rotate(root / "id", root / "trust", purpose="receipt-signing")
+        rot = sorted((root / "trust" / "rotations").glob("*-to-*.json"))[-1]
+        assert json.loads(rot.read_text(encoding="utf-8"))["purpose"] == "receipt-signing"
+        ok, reason = identity.verify(rec, trust=root / "trust", check_chain=True)
+        assert not ok and "改了 purpose" in reason

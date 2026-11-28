@@ -223,6 +223,7 @@ def verify_rotation_chain(trust_dir: Path, start_fp: str,
     prev_sha = ""
     prev_effective = ""
     prev_name: str | None = None
+    prev_purpose: str | None = None
     hops = 0
 
     while True:
@@ -255,6 +256,9 @@ def verify_rotation_chain(trust_dir: Path, start_fp: str,
             return False, f"第 {hops + 1} 跳 effective_at 非递增：{prev_effective} -> {eff}"
         if prev_name is not None and rot.get("name") != prev_name:
             return False, f"第 {hops + 1} 跳改了 name：{prev_name!r} -> {rot.get('name')!r}"
+        if prev_purpose is not None and rot.get("purpose") != prev_purpose:
+            return False, (f"第 {hops + 1} 跳改了 purpose：{prev_purpose!r} -> "
+                           f"{rot.get('purpose')!r}（用途不可随轮换变更）")
 
         signed_next = rot.get("new_fingerprint") or ""
         claimed_next = (entry.get("superseded_by") or {}).get("fingerprint") or ""
@@ -267,6 +271,7 @@ def verify_rotation_chain(trust_dir: Path, start_fp: str,
         hops += 1
         prev_sha = hashlib.sha256(rot_path.read_bytes()).hexdigest()
         prev_effective, prev_name = eff, rot.get("name")
+        prev_purpose = rot.get("purpose")
         fp = signed_next
         if hops >= max_hops:
             return False, f"轮换链超过 {max_hops} 跳（已到 {fp}）"
@@ -405,7 +410,7 @@ def promote_from_token(record_path: Path, token: Path, cafile: Path,
 
 def rotate(base: Path | None, trust_dir: Path | None = None,
            name: str = "", keep_old_key: bool = False,
-           dry_run: bool = False) -> dict:
+           dry_run: bool = False, purpose: str = "record-signing") -> dict:
     """轮换本地密钥：新旧双签、新钥带生效时间、旧私钥默认销毁。
 
     REC-067 的三条硬要求：
@@ -461,6 +466,8 @@ def rotate(base: Path | None, trust_dir: Path | None = None,
                          if (d / "public.json").is_file() else ""),
         "effective_at": effective.isoformat(timespec="seconds"),
         "prev_rotation_sha256": prev,
+        # 用途必须随轮换继承：中途改用途等于「同一信任链换了语义」，是信任洗白
+        "purpose": purpose,
     }
     payload = json.dumps(body, ensure_ascii=False, sort_keys=True,
                          separators=(",", ":")).encode("utf-8")
@@ -562,6 +569,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cafile", type=Path, default=None)
     ap.add_argument("--chain", type=Path, default=None)
     ap.add_argument("--ca-index", type=Path, default=None)
+    ap.add_argument("--purpose", default="record-signing",
+                    help="rotate 的用途：record-signing / receipt-signing / timestamp")
     ap.add_argument("--check-chain", action="store_true",
                     help="记录由 superseded 密钥签名时，核对轮换记录")
     ap.add_argument("--at", default=None,
@@ -580,7 +589,7 @@ def main(argv: list[str] | None = None) -> int:
         print(p.read_text(encoding="utf-8"))
         return 0
     if args.action == "rotate":
-        res = rotate(args.dir, args.trust, args.name)
+        res = rotate(args.dir, args.trust, args.name, purpose=args.purpose)
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0
 
