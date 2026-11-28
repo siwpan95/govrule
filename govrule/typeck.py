@@ -163,6 +163,7 @@ def check(rule: Rule) -> list[Diagnostic]:
                           "command_ok", "command_fails",
                           "python_ok", "imports_resolve",
                           "yaml_ok", "expiry_ok", "capture_exists", "capture_count", "self_identity",
+                          "ledger_ownership",
                           "deletion_evidence",
                           "yaml_fields", "yaml_expiry",
                           "yaml_expect", "covers",
@@ -251,6 +252,19 @@ def check(rule: Rule) -> list[Diagnostic]:
                 out.append(_err("E-TYPE-ASSERT", rule.line,
                                 "self_identity 需要 (抽取, /本机正则/, /机器名正则/, /路径捕获正则/)",
                                 "files(...) + 3 个 Regex", got))
+                continue
+            if a.name == "ledger_ownership":
+                # (files(...), /签名正则/, "冻结日期")
+                if idx == 0 and isinstance(arg, Call) and arg.name in {"files", "md-links", "md-commands"}:
+                    continue
+                if idx == 1 and isinstance(arg, Regex):
+                    continue
+                if idx == 2 and isinstance(arg, Str):
+                    continue
+                got = arg.name if isinstance(arg, Call) else type(arg).__name__
+                out.append(_err("E-TYPE-ASSERT", rule.line,
+                                "ledger_ownership 需要 (抽取, /签名正则/, 冻结日期)",
+                                "files(...) + Regex + Str", got))
                 continue
             if ok_regex:
                 continue

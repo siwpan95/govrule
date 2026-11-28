@@ -1,0 +1,31 @@
+# 月账归属（铁律 6 的月账版）
+#
+# 政策出处：机器分区索引.md「月账与交接的归属」（2026-11-25）——
+#   - 各机月账 docs/事实源/机器/<机>/月账/：各机只写自己那份；
+#   - 共持月账 docs/记录/记忆/*.md：冻结，不再追加各机过程记录。
+# 在此之前是纯散文；实测（2026-11-28）：各机月账 16 行他机签名、共持月账冻结后仍有提交。
+#
+# 机器名单从路径推导（机器/<机>/月账/），加新机器不用改本规则。
+# 冻结日期是政策参数：政策若改（解冻/换日），改这里，不改判据代码。
+
+rule ledger.ownership
+code    F-LEDGER-CROSS
+scope   repo "docs/事实源/机器/*/月账/**"
+assert  ledger_ownership(files("docs/事实源/机器/*/月账/**"), /@[`.]?[A-Za-z0-9-]{4,}/, "2026-11-25")
+evidence cite=line.span expected="只含本机自己的账；他机内容用 §卷+节 指针引用" found=line.text
+severity blocking
+status experimental
+assumes has_machine_dirs
+applies platforms=[nt, posix]
+
+# 冻结检查挂在同一个断言里：scope 里出现 docs/记录/记忆/** 时自动启用。
+# 这里用第二条规则单独挂 scope，便于只对共持卷开/关。
+rule ledger.frozen
+code    F-LEDGER-FROZEN
+scope   repo "docs/记录/记忆/*.md"
+assert  ledger_ownership(files("docs/事实源/机器/*/月账/**"), /@[`.]?[A-Za-z0-9-]{4,}/, "2026-11-25")
+evidence cite=line.span expected="冻结后零追加" found=line.text
+severity blocking
+status experimental
+assumes has_machine_dirs
+applies platforms=[nt, posix]

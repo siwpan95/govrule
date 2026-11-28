@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import re
+import subprocess
 from collections import Counter
 from pathlib import Path
 
@@ -25,10 +26,11 @@ from .facts import (Item, Repo, extract_files, extract_md_commands, extract_md_l
 from .mdparse import DEFAULT_KEYS, first_mismatch, parse as parse_md
 from .values import Verdict
 
-SUPPORTED = {"bijection", "paired_shape", "all_resolve", "all_match",
+SUPPORTED = {"bijection", "paired_shape", "all_resolve", "all_match", "ledger_ownership",
              "command_ok", "command_fails",
              "python_ok", "imports_resolve",
              "yaml_ok", "expiry_ok", "capture_exists", "capture_count", "self_identity",
+             "ledger_ownership",
              "deletion_evidence",
              "yaml_fields", "yaml_expiry", "yaml_expect", "covers", "same_block", "path_exists"}
 EXTRACTOR_ARITY = {"files": 1, "md-links": 1, "md-commands": 0}
@@ -119,6 +121,9 @@ def evaluate(rule: Rule, repo: Repo, scope_files: list[str], allow_exec: bool = 
         return _capture_exists(rule, repo, scope_files)
     if a.name == "capture_count":
         return _capture_count(rule, repo, scope_files)
+    if a.name == "ledger_ownership":
+        return _ledger_ownership(rule, repo, scope_files)
+
     if a.name == "self_identity":
         return _self_identity(rule, repo, scope_files)
     if a.name == "deletion_evidence":
@@ -505,6 +510,93 @@ def _self_identity(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult
                                                    f"本机自述引用了本机不存在的路径：{target}"
                                                    f"（该文件属于 {host}；他机路径不得写成本机事实）",
                                                    expected="存在", found=target))
+    verdict = Verdict.FAIL if findings else Verdict.PASS
+    return RuleResult(rule.rule_id, verdict, len(scope_files), findings=findings,
+                      matched=matched, extracted=matched)
+
+
+def _ledger_ownership(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
+    """月账归属（铁律 6 的月账版）：谁写的账，只能出现谁自己的签名。
+
+    政策早已写下（机器分区索引.md「月账与交接的归属」，2026-11-25）：
+    - 各机月账 `docs/事实源/机器/<机>/月账/` —— 各机只写自己那份；
+    - 共持月账 `docs/记录/记忆/*.md` —— 冻结，不再追加各机过程记录。
+
+    在此之前这是纯散文，靠自觉。自觉的实测结果：各机月账 16 行他机签名、
+    共持月账冻结后仍有提交。**政策不机械化 = 没有政策**。
+
+    用法：ledger_ownership(/签名正则/, "冻结日期 YYYY-MM-DD")
+      - 签名正则命中形如 @`SIWPAN` / @DESKTOP-xxx 的行；
+      - 机器名单从**路径本身**推导（`机器/<机>/月账/`），规则里不硬编码机器名——
+        加一台新机器不该要改判据；
+      - 冻结文件（`docs/记录/记忆/**`）：git log 显示冻结日之后有提交、
+        且文件当前仍含签名行 → F-LEDGER-FROZEN（按文件一条，不逐行）。
+    """
+    import re as _re
+    from .astnodes import Regex as _R, Str as _S
+    a = rule.assertion
+    assert isinstance(a, StructuredAssert)
+    # 形如 ledger_ownership(files(<scope>), /签名正则/, "冻结日期")——
+    # 与 self_identity 同形：第一参是抽取调用（校验形状，实际用 scope_files）。
+    if len(a.args) != 3 or not isinstance(a.args[0], Call)             or not isinstance(a.args[1], _R) or not isinstance(a.args[2], _S):
+        raise DiagnosticError(Diagnostic("E-TYPE-ASSERT", "<rule>", rule.line, 1,
+                                         "ledger_ownership 需要 (files(...), 签名正则, 冻结日期)",
+                                         'ledger_ownership(files("docs/事实源/机器/*/月账/**"), /签名/, "2026-11-25")', ""))
+    sig_rx = _re.compile(a.args[1].pattern)
+    freeze_day = a.args[2].value
+
+    # 机器名单：从 scope 路径推导，不硬编码
+    machines: set[str] = set()
+    for f in scope_files:
+        m = _re.search(r"机器/([^/]+)/月账/", f)
+        if m:
+            machines.add(m.group(1))
+
+    findings: list[Diagnostic] = []
+    matched = 0
+    frozen_checked = 0
+    for f in scope_files:
+        own_m = _re.search(r"机器/([^/]+)/月账/", f)
+        text = repo.read(f)
+        if text is None:
+            continue
+        if own_m:
+            owner = own_m.group(1)
+            others = machines - {owner}
+            for lineno, line in enumerate(text.splitlines(), start=1):
+                hits = [name for name in others
+                        if re.search(r"@[`']?" + re.escape(name) + r"\b", line)]
+                if hits or (sig_rx.search(line) and any(n in line for n in others)):
+                    matched += 1
+                    findings.append(Diagnostic(
+                        "F-LEDGER-CROSS", f, lineno, 1,
+                        f"{owner} 的月账里出现他机签名：{','.join(hits)}",
+                        expected=f"只含 {owner} 自己的账；他机内容用指针（§卷+节）引用",
+                        found=line.strip()[:70]))
+        elif f.replace("\\", "/").startswith("docs/记录/记忆/"):
+            # 共持月账：冻结日之后有提交且仍含签名 → 冻结失效（按文件一条）
+            frozen_checked += 1
+            if not any(sig_rx.search(line) for line in text.splitlines()):
+                continue
+            try:
+                log = subprocess.run(
+                    ["git", "log", f"--since={freeze_day}T00:00:00", "--format=%h %ad",
+                     "--date=short", "--", f], cwd=repo.root,
+                    capture_output=True, text=True, timeout=15)
+                commits = [l for l in log.stdout.splitlines() if l.strip()]
+            except Exception:                          # noqa: BLE001
+                commits = ["<git 不可用，按当前文件含签名推定>"]
+            if commits:
+                findings.append(Diagnostic(
+                    "F-LEDGER-FROZEN", f, 1, 1,
+                    f"共持月账在冻结日 {freeze_day} 之后仍有 {len(commits)} 次提交"
+                    f"（首笔 {commits[0]}），且文件仍含机器签名行",
+                    expected="冻结后零追加；各机过程记录落本机月账",
+                    found=f"commits={len(commits)}"))
+
+    if not scope_files:
+        return RuleResult(rule.rule_id, Verdict.SKIP, 0,
+                          note="scope 命中 0（本仓没有月账目录）——本判据不适用")
     verdict = Verdict.FAIL if findings else Verdict.PASS
     return RuleResult(rule.rule_id, verdict, len(scope_files), findings=findings,
                       matched=matched, extracted=matched)

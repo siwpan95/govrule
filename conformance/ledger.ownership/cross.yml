@@ -1,0 +1,21 @@
+id: cross-signature
+rule: ledger.ownership
+expect_exit: 1
+expect_reason: blocking
+expect_findings:
+  - path: docs/事实源/机器/SIWPAN/月账/2026-11.md
+    line: 3
+  - path: docs/事实源/机器/SIWPAN/月账/2026-11.md
+    line: 4
+files:
+  docs/事实源/机器/SIWPAN/月账/2026-11.md: |
+    # SIWPAN 月账
+    本机体检完成。
+    @`DESKTOP-8RSV60V` 的分区该自验了。
+    又替 @`DESKTOP-KQABATS` 记了一笔。
+  docs/事实源/机器/DESKTOP-8RSV60V/月账/2026-11.md: |
+    # 8RSV60V 月账
+    本机干净。
+  docs/事实源/机器/DESKTOP-KQABATS/月账/2026-11.md: |
+    # KQABATS 月账
+    本机干净。

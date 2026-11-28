@@ -301,3 +301,15 @@ title = "提交删除了文件却没有给出「功能面 × 接任者」删除�
 kind = "finding"
 severity = "error"
 since = "0.87.0"
+
+[codes.F-LEDGER-CROSS]
+title = "机器 A 的月账里出现了机器 B 的签名——A 在替 B 记账（或引用未按指针化格式）"
+kind = "finding"
+severity = "error"
+since = "0.93.0"
+
+[codes.F-LEDGER-FROZEN]
+title = "共持月账在冻结宣告之后仍有机器签名追加——过程记录应落本机月账"
+kind = "finding"
+severity = "error"
+since = "0.93.0"

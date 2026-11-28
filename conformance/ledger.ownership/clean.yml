@@ -1,0 +1,11 @@
+id: own-only-clean
+rule: ledger.ownership
+expect_exit: 0
+expect_reason: ok
+files:
+  docs/事实源/机器/SIWPAN/月账/2026-11.md: |
+    # SIWPAN 月账
+    本机体检完成；他机情况见 交接/2026-11.md §二百三十六。
+  docs/事实源/机器/DESKTOP-8RSV60V/月账/2026-11.md: |
+    # 8RSV60V 月账
+    本机干净。
