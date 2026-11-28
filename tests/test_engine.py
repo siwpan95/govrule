@@ -4326,31 +4326,79 @@ class TestTokenPairing(unittest.TestCase):
 
 
 class TestRotation(unittest.TestCase):
-    """双签轮换：新钥接管、旧钥保留、历史记录仍可验证。"""
+    """双签轮换：记录内嵌两把公钥、双签可验、旧私钥默认销毁、历史仍可验。"""
 
-    def test_rotate_keeps_history(self):
+    def _setup(self, root: Path):
+        from govrule import identity
+        identity.init(root / "id", "tester")
+        old_rec = identity.sign({"run_id": "R1", "outputs": {"verdict": "pass"}},
+                                root / "id")
+        return old_rec
+
+    def test_rotation_record_is_verifiable(self):
         import base64
         import json
         import tempfile
         from govrule import identity
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
-        identity.init(root / "id", "tester")
-        old_rec = identity.sign({"run_id": "R1", "outputs": {"verdict": "pass"}}, root / "id")
+        old_rec = self._setup(root)
         old_fp = old_rec["signature"]["key_fingerprint"]
-
         res = identity.rotate(root / "id", root / "trust")
-        assert res["old"] == old_fp and res["new"] != old_fp
 
-        # 轮换记录必须两把钥都签过
         rot = json.loads(Path(res["rotation"]).read_text(encoding="utf-8"))
-        assert set(rot["signatures"]) == {res["old"], res["new"]}
-        # 旧钥私钥归档保留
-        assert (root / "id" / "rotations" / f"{old_fp}.key.pem").is_file()
-        # 旧记录仍能用旧公钥验（信任表里旧条目被标 superseded，但不 revoked）
+        # 记录必须内嵌两把公钥，否则 sig_by_new 无从验证
+        assert rot["old_public_key"] and rot["new_public_key"]
+        assert rot["schema"].endswith("/v2")
+        body = {k: v for k, v in rot.items() if k != "signatures"}
+        payload = json.dumps(body, ensure_ascii=False, sort_keys=True,
+                             separators=(",", ":")).encode("utf-8")
+        for fp, pub_b64, sig_b64 in (
+                (rot["old_fingerprint"], rot["old_public_key"], rot["signatures"][rot["old_fingerprint"]]),
+                (rot["new_fingerprint"], rot["new_public_key"], rot["signatures"][rot["new_fingerprint"]])):
+            Ed25519PublicKey.from_public_bytes(base64.b64decode(pub_b64)).verify(
+                base64.b64decode(sig_b64), payload)
+
+        # 旧私钥默认销毁；历史记录仍能验
+        assert res["old_key_destroyed"] is True
+        assert not (root / "id" / "rotations" / f"{old_fp}.key.pem").is_file()
         ok, reason = identity.verify(old_rec, trust=root / "trust")
         assert ok, reason
         entry = json.loads((root / "trust" / f"{old_fp}.json").read_text(encoding="utf-8"))
-        assert entry["status"] == "superseded" and entry["superseded_by"] == res["new"]
+        assert entry["status"] == "superseded"
+        assert entry["superseded_by"]["fingerprint"] == res["new"]
+
+    def test_keep_old_key_opt_in(self):
+        import tempfile
+        from govrule import identity
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        old_rec = self._setup(root)
+        old_fp = old_rec["signature"]["key_fingerprint"]
+        res = identity.rotate(root / "id", root / "trust", keep_old_key=True)
+        assert res["old_key_archived"] and (root / "id" / "rotations" / f"{old_fp}.key.pem").is_file()
+
+    def test_forged_entry_rejected(self):
+        """条目里 fingerprint 写受害者、public_key 写攻击者 → 必须拒绝。"""
+        import base64
+        import json
+        import tempfile
+        from govrule import identity
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        identity.init(root / "victim", "v")
+        identity.init(root / "attacker", "a")
+        rec = identity.sign({"run_id": "R"}, root / "victim")
+        victim_fp = rec["signature"]["key_fingerprint"]
+        attacker_pub = json.loads((root / "attacker" / "public.json").read_text(encoding="utf-8"))["public_key"]
+        trust = root / "trust"
+        trust.mkdir()
+        (trust / f"{victim_fp}.json").write_text(json.dumps({
+            "fingerprint": victim_fp, "public_key": attacker_pub}), encoding="utf-8")
+        ok, reason = identity.verify(rec, trust=trust)
+        assert not ok and "指纹不符" in reason

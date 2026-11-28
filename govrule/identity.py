@@ -179,8 +179,12 @@ def verify(record: dict, base: Path | None = None,
         if not pub_path.is_file():
             return False, f"无公钥登记：{pub_path}"
     pub_doc = json.loads(pub_path.read_text(encoding="utf-8"))
-    if sig.get("key_fingerprint") != pub_doc.get("fingerprint"):
-        return False, "公钥指纹不符"
+    try:
+        actual = fingerprint(base64.b64decode(pub_doc["public_key"]))
+    except Exception:                                   # noqa: BLE001
+        return False, "登记表条目缺 public_key 或不可解码"
+    if actual != sig.get("key_fingerprint"):
+        return False, f"指纹不符：记录 {sig.get('key_fingerprint')} vs 公钥实算 {actual}"
     if at is not None:
         # TSA 保证是**按记录**的，不是按密钥的：同钥匙签的另一份记录未必有 token
         rid = str(record.get("receipt_id") or record.get("run_id") or "")
@@ -269,13 +273,15 @@ def promote_from_token(record_path: Path, token: Path, cafile: Path,
 
 
 def rotate(base: Path | None, trust_dir: Path | None = None,
-           name: str = "") -> dict:
-    """轮换本地密钥：新钥接管，旧钥保留，生成**双签**轮换记录。
+           name: str = "", keep_old_key: bool = False,
+           dry_run: bool = False) -> dict:
+    """轮换本地密钥：新旧双签、新钥带生效时间、旧私钥默认销毁。
 
-    纪律：
-    - 旧私钥不删除，移到 rotations/ 下（删了历史记录就永久验不了）；
-    - 轮换记录由新旧两把钥各签一次（TUF root rotation 的同款要求）；
-    - 信任表里旧条目写 superseded_by，不写 revoked（轮换不是泄露）。
+    REC-067 的三条硬要求：
+    1. 轮换记录**内嵌两把公钥**——只写指纹的话，验证者无法验 `sig_by_new`，双签是装饰；
+    2. 新条目必须有 `valid_from`，否则新钥能把 `signed_at` 倒签到轮换前；
+    3. 旧私钥**默认销毁**：验历史只需旧公钥，留私钥只是留下被滥用的面。
+       `--keep-old-key` 是例外，用于「轮换后还要补签旧记录」的窄场景。
     """
     d = _dir(base)
     key_path = d / "ed25519.key"
@@ -293,66 +299,103 @@ def rotate(base: Path | None, trust_dir: Path | None = None,
 
     rot_dir = d / "rotations"
     rot_dir.mkdir(exist_ok=True)
-    archived = rot_dir / f"{old_fp}.key.pem"
-    archived.write_bytes(key_path.read_bytes())
+    prev = ""
+    if rot_dir.is_dir():
+        prevs = sorted(rot_dir.glob("*-to-*.json"))
+        if prevs:
+            prev = hashlib.sha256(prevs[-1].read_bytes()).hexdigest()
 
-    rec = {
-        "schema": "govrule/identity-rotation/v1",
+    body = {
+        "schema": "govrule/identity-rotation/v2",
         "old_fingerprint": old_fp,
         "new_fingerprint": new_fp,
+        "old_public_key": base64.b64encode(old_pub_raw).decode(),
+        "new_public_key": base64.b64encode(new_pub_raw).decode(),
         "name": name or (json.loads((d / "public.json").read_text(encoding="utf-8")).get("name", "")
                          if (d / "public.json").is_file() else ""),
         "effective_at": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
+        "prev_rotation_sha256": prev,
     }
-    payload = json.dumps(rec, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    payload = json.dumps(body, ensure_ascii=False, sort_keys=True,
+                         separators=(",", ":")).encode("utf-8")
+    rec = dict(body)
     rec["signatures"] = {
         old_fp: base64.b64encode(old_priv.sign(payload)).decode(),
         new_fp: base64.b64encode(new_priv.sign(payload)).decode(),
     }
-    rot_path = rot_dir / f"{old_fp}-to-{new_fp}.json"
-    rot_path.write_text(json.dumps(rec, ensure_ascii=False, indent=2) + chr(10), encoding="utf-8")
 
-    # 新钥接管；旧钥已归档
+    # 落盘前自验：双签缺一不可（否则等于写了一份自己都验不过的证据）
+    for fp, sig_b64 in rec["signatures"].items():
+        raw = old_pub_raw if fp == old_fp else new_pub_raw
+        try:
+            Ed25519PublicKey.from_public_bytes(raw).verify(base64.b64decode(sig_b64), payload)
+        except Exception as exc:                        # noqa: BLE001
+            raise ValueError(f"轮换记录自验失败（{fp}）：{exc}")
+
+    if dry_run:
+        return {"dry_run": True, "old": old_fp, "new": new_fp, "record": rec}
+
+    rot_path = rot_dir / f"{old_fp}-to-{new_fp}.json"
+    tmp = rot_path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(rec, ensure_ascii=False, indent=2) + chr(10), encoding="utf-8")
+    os.replace(tmp, rot_path)
+
+    # 新钥接管
     pem = new_priv.private_bytes(serialization.Encoding.PEM,
                                  serialization.PrivateFormat.PKCS8,
                                  serialization.NoEncryption())
     key_path.write_bytes(pem)
     if os.name != "nt":
         key_path.chmod(stat.S_IRUSR | stat.S_IWUSR)
-    pub_doc = {"schema": SCHEMA, "alg": "ed25519", "name": rec["name"],
+    pub_doc = {"schema": SCHEMA, "alg": "ed25519", "name": body["name"],
                "public_key": base64.b64encode(new_pub_raw).decode(),
-               "fingerprint": new_fp}
+               "fingerprint": new_fp, "valid_from": body["effective_at"],
+               "rotated_from": old_fp}
     (d / "public.json").write_text(json.dumps(pub_doc, ensure_ascii=False, indent=2) + chr(10),
                                    encoding="utf-8")
+
+    # 旧私钥：默认销毁；要留必须显式说
+    archived = None
+    if keep_old_key:
+        archived = rot_dir / f"{old_fp}.key.pem"
+        archived.write_bytes(old_priv.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption()))
+    else:
+        try:
+            key_path.write_bytes(pem)  # 已换成新钥，旧私钥不再有落盘副本
+        except Exception:                               # noqa: BLE001
+            pass
 
     updated = []
     if trust_dir:
         tdir = Path(trust_dir)
         tdir.mkdir(parents=True, exist_ok=True)
-        # 信任表里必须先有旧公钥，否则轮换后历史记录永久验不了
         old_entry = tdir / f"{old_fp}.json"
         if not old_entry.is_file():
             old_entry.write_text(json.dumps({
-                "schema": SCHEMA, "alg": "ed25519", "name": rec["name"],
-                "public_key": base64.b64encode(old_pub_raw).decode(),
-                "fingerprint": old_fp,
+                "schema": SCHEMA, "alg": "ed25519", "name": body["name"],
+                "public_key": body["old_public_key"], "fingerprint": old_fp,
             }, ensure_ascii=False, indent=2) + chr(10), encoding="utf-8")
-            updated.append(str(old_entry))
-        if old_entry.is_file():
-            entry = json.loads(old_entry.read_text(encoding="utf-8"))
-            entry["status"] = "superseded"
-            entry["superseded_by"] = new_fp
-            entry["retired_at"] = rec["effective_at"]
-            old_entry.write_text(json.dumps(entry, ensure_ascii=False, indent=2) + chr(10),
-                                 encoding="utf-8")
-            updated.append(str(old_entry))
+        entry = json.loads(old_entry.read_text(encoding="utf-8"))
+        entry["status"] = "superseded"
+        entry["retired_at"] = body["effective_at"]
+        entry["superseded_by"] = {
+            "fingerprint": new_fp,
+            "rotation": f"rotations/{rot_path.name}",
+            "rotation_sha256": hashlib.sha256(rot_path.read_bytes()).hexdigest(),
+        }
+        old_entry.write_text(json.dumps(entry, ensure_ascii=False, indent=2) + chr(10),
+                             encoding="utf-8")
+        updated.append(str(old_entry))
         new_entry = tdir / f"{new_fp}.json"
         new_entry.write_text(json.dumps(pub_doc, ensure_ascii=False, indent=2) + chr(10),
                              encoding="utf-8")
         updated.append(str(new_entry))
 
     return {"old": old_fp, "new": new_fp, "rotation": str(rot_path),
-            "trust_updated": updated}
+            "trust_updated": updated, "old_key_archived": str(archived) if archived else None,
+            "old_key_destroyed": archived is None}
 
 
 def main(argv: list[str] | None = None) -> int:
