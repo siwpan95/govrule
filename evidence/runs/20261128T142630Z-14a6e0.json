@@ -1,0 +1,1024 @@
+{
+  "schema": "govrule/run-record/v2",
+  "run_id": "20261128T142630Z-14a6e0",
+  "kind": "run",
+  "order_id": "20261128-142629-6071",
+  "parent_run_id": "",
+  "actor": {
+    "id": "华生@DESKTOP-8RSV60V",
+    "version": "",
+    "verified": true,
+    "key_fingerprint": "847a57879b89df74"
+  },
+  "started_at": "2026-11-28T14:26:30+00:00",
+  "finished_at": "2026-11-28T14:26:30+00:00",
+  "root": ".",
+  "inputs": {
+    "rules_digest": "5d57bfae514c6ec1",
+    "git_head": "c4b5c67",
+    "rule_count": 10,
+    "materials": [
+      {
+        "path": "docs/INDEX.md",
+        "digest": "f6ce25b1176c"
+      }
+    ],
+    "read": [
+      {
+        "path": "agent.contract.yml",
+        "digest": "a25c826fa5ad"
+      },
+      {
+        "path": ".gitattributes",
+        "digest": "5e1128cea80c"
+      },
+      {
+        "path": ".github/workflows/govrule.yml",
+        "digest": "7e1fd9489eeb"
+      },
+      {
+        "path": ".gitignore",
+        "digest": "c0935e5e8937"
+      },
+      {
+        "path": "CHANGELOG.md",
+        "digest": "824ecfa60956"
+      },
+      {
+        "path": "LICENSE",
+        "digest": "a245ed68618c"
+      },
+      {
+        "path": "README.md",
+        "digest": "419cd12c4c3d"
+      },
+      {
+        "path": "corpus/smoke.yml",
+        "digest": "870365b7d805"
+      },
+      {
+        "path": "docs/INDEX.md",
+        "digest": "f6ce25b1176c"
+      },
+      {
+        "path": "docs/三仓对齐.md",
+        "digest": "0b4260a5caaf"
+      },
+      {
+        "path": "docs/事实源/README.md",
+        "digest": "7d34754555e6"
+      },
+      {
+        "path": "docs/历史/PLAN.md",
+        "digest": "15e19509a31d"
+      },
+      {
+        "path": "docs/历史/RELEASE.md",
+        "digest": "85a8fa77eab3"
+      },
+      {
+        "path": "docs/历史/SPIKE-RESULT.md",
+        "digest": "b041f9079316"
+      },
+      {
+        "path": "docs/历史/research/analysis.md",
+        "digest": "8f812e50abba"
+      },
+      {
+        "path": "docs/历史/research/pack.md",
+        "digest": "b5b83c0f4b39"
+      },
+      {
+        "path": "docs/历史/research/policy-dsl.md",
+        "digest": "e509e66066f7"
+      },
+      {
+        "path": "docs/历史/基于allin治理体系自制编程语言_分析报告.md",
+        "digest": "d24f26b8357c"
+      },
+      {
+        "path": "docs/版本策略.md",
+        "digest": "155d20c3d72f"
+      },
+      {
+        "path": "docs/空真目录.md",
+        "digest": "2fdc684c3c2d"
+      },
+      {
+        "path": "docs/规范/README.md",
+        "digest": "027254cb2661"
+      },
+      {
+        "path": "docs/规范/ROADMAP.md",
+        "digest": "8cf1dcd095fd"
+      },
+      {
+        "path": "docs/记录/2026-11-26-M1调研笔记.md",
+        "digest": "d6bbef45ff28"
+      },
+      {
+        "path": "docs/记录/2026-11-27-AST调研笔记.md",
+        "digest": "e903178abed5"
+      },
+      {
+        "path": "docs/记录/2026-11-27-CST调研笔记.md",
+        "digest": "10b472fd851c"
+      },
+      {
+        "path": "docs/记录/2026-11-27-YAML调研笔记.md",
+        "digest": "0136c9ffabef"
+      },
+      {
+        "path": "docs/记录/2026-11-27-分歧归因调研笔记.md",
+        "digest": "e0165e733d7f"
+      },
+      {
+        "path": "docs/记录/2026-11-27-单源派生调研笔记.md",
+        "digest": "03e65f9cf2ee"
+      },
+      {
+        "path": "docs/记录/2026-11-27-双跑对比调研笔记.md",
+        "digest": "0c6ad17fd539"
+      },
+      {
+        "path": "docs/记录/2026-11-27-声明漂移检测调研笔记.md",
+        "digest": "ac7a2bfc8828"
+      },
+      {
+        "path": "docs/记录/2026-11-27-失败记账调研笔记.md",
+        "digest": "5cc02d609413"
+      },
+      {
+        "path": "docs/记录/2026-11-27-子进程调研笔记.md",
+        "digest": "198a8091d112"
+      },
+      {
+        "path": "docs/记录/2026-11-27-存量封存调研笔记.md",
+        "digest": "0ef4825cab26"
+      },
+      {
+        "path": "docs/记录/2026-11-27-实验转正调研笔记.md",
+        "digest": "5f13a8d896d0"
+      },
+      {
+        "path": "docs/记录/2026-11-27-影子切换调研笔记.md",
+        "digest": "1188213149a2"
+      },
+      {
+        "path": "docs/记录/2026-11-27-执行结果表达调研笔记.md",
+        "digest": "ad92ea88fb16"
+      },
+      {
+        "path": "docs/记录/2026-11-27-抽样估计调研笔记.md",
+        "digest": "ff075e3d57ac"
+      },
+      {
+        "path": "docs/记录/2026-11-27-故障目录写法调研笔记.md",
+        "digest": "43ff118818e5"
+      },
+      {
+        "path": "docs/记录/2026-11-27-文本比对与路径调研笔记.md",
+        "digest": "f4551b917c26"
+      },
+      {
+        "path": "docs/记录/2026-11-27-文档引用校验调研笔记.md",
+        "digest": "8c29f7efdc4b"
+      },
+      {
+        "path": "docs/记录/2026-11-27-文档索引检查调研笔记.md",
+        "digest": "2ce7c61afc57"
+      },
+      {
+        "path": "docs/记录/2026-11-27-机制自证调研笔记.md",
+        "digest": "fa2c1eef1139"
+      },
+      {
+        "path": "docs/记录/2026-11-27-检测器验证调研笔记.md",
+        "digest": "5ecfffa5f15e"
+      },
+      {
+        "path": "docs/记录/2026-11-27-测量溯源调研笔记.md",
+        "digest": "b48c6e3bccc4"
+      },
+      {
+        "path": "docs/记录/2026-11-27-混淆凭据调研笔记.md",
+        "digest": "fe542cc4432d"
+      },
+      {
+        "path": "docs/记录/2026-11-27-自描述指标调研笔记.md",
+        "digest": "29432a1dfab1"
+      },
+      {
+        "path": "docs/记录/2026-11-27-规则存废调研笔记.md",
+        "digest": "b09a6de56c4a"
+      },
+      {
+        "path": "docs/记录/2026-11-27-规则自测调研笔记.md",
+        "digest": "cd4937bff39a"
+      },
+      {
+        "path": "docs/记录/2026-11-27-记录更正调研笔记.md",
+        "digest": "c4a85794d127"
+      },
+      {
+        "path": "docs/记录/2026-11-27-误报度量调研笔记.md",
+        "digest": "bd4fa6c00cdc"
+      },
+      {
+        "path": "docs/记录/2026-11-27-豁免治理调研笔记.md",
+        "digest": "1690cb6d9904"
+      },
+      {
+        "path": "docs/记录/2026-11-27-跨实现一致性调研笔记.md",
+        "digest": "25a6d1dc1382"
+      },
+      {
+        "path": "docs/记录/2026-11-27-跨语料验证调研笔记.md",
+        "digest": "d155e2812ff4"
+      },
+      {
+        "path": "docs/记录/2026-11-27-路径引用边界调研笔记.md",
+        "digest": "36f866c3817e"
+      },
+      {
+        "path": "docs/记录/2026-11-27-路径查询调研笔记.md",
+        "digest": "453b11ddba14"
+      },
+      {
+        "path": "docs/记录/2026-11-27-退出码语义调研笔记.md",
+        "digest": "e64c2ddb6bc2"
+      },
+      {
+        "path": "docs/记录/2026-11-27-部分结果上报调研笔记.md",
+        "digest": "16fac0aeadd5"
+      },
+      {
+        "path": "docs/记录/2026-11-27-阈值与多判据调研笔记.md",
+        "digest": "d6b23d246010"
+      },
+      {
+        "path": "docs/记录/2026-11-28-ERP视角与四仓映射调研.md",
+        "digest": "218409032ae8"
+      },
+      {
+        "path": "docs/记录/2026-11-28-M2判据分母修复调研笔记.md",
+        "digest": "8e55c8542fa0"
+      },
+      {
+        "path": "docs/记录/2026-11-28-agent控制面独立建仓调研.md",
+        "digest": "89b26620c983"
+      },
+      {
+        "path": "docs/记录/2026-11-28-venv自愈与PKM拆分调研.md",
+        "digest": "7c2bd9cf7efa"
+      },
+      {
+        "path": "docs/记录/2026-11-28-三仓职责分工调研笔记.md",
+        "digest": "5dcb3705382c"
+      },
+      {
+        "path": "docs/记录/2026-11-28-主机名注入调研笔记.md",
+        "digest": "370913eced46"
+      },
+      {
+        "path": "docs/记录/2026-11-28-五值地基调研笔记.md",
+        "digest": "982448c0d730"
+      },
+      {
+        "path": "docs/记录/2026-11-28-交付回执调研.md",
+        "digest": "69cc5995db89"
+      },
+      {
+        "path": "docs/记录/2026-11-28-交付门禁与消费复验调研.md",
+        "digest": "969dbc20da5b"
+      },
+      {
+        "path": "docs/记录/2026-11-28-分批掌权调研笔记.md",
+        "digest": "32f8ecc9c47e"
+      },
+      {
+        "path": "docs/记录/2026-11-28-删除留证调研笔记.md",
+        "digest": "03d1772a2c2b"
+      },
+      {
+        "path": "docs/记录/2026-11-28-判据收尾调研笔记.md",
+        "digest": "fe2da0008ac9"
+      },
+      {
+        "path": "docs/记录/2026-11-28-制品流水与签名身份调研.md",
+        "digest": "68b68d5b1913"
+      },
+      {
+        "path": "docs/记录/2026-11-28-可执行文档调研笔记.md",
+        "digest": "e560b204ca3f"
+      },
+      {
+        "path": "docs/记录/2026-11-28-多仓对齐调研笔记.md",
+        "digest": "585409c85ac9"
+      },
+      {
+        "path": "docs/记录/2026-11-28-数据文件路径调研笔记.md",
+        "digest": "30cc1178d226"
+      },
+      {
+        "path": "docs/记录/2026-11-28-文档引用口径调研笔记.md",
+        "digest": "376375d4187c"
+      },
+      {
+        "path": "docs/记录/2026-11-28-灰度状态持久化调研笔记.md",
+        "digest": "6d60a5fb7fda"
+      },
+      {
+        "path": "docs/记录/2026-11-28-版本号策略调研.md",
+        "digest": "b838beff4490"
+      },
+      {
+        "path": "docs/记录/2026-11-28-知识即物料调研.md",
+        "digest": "5530bc6537c1"
+      },
+      {
+        "path": "docs/记录/2026-11-28-空单元与切换判据调研笔记.md",
+        "digest": "2e181fe34943"
+      },
+      {
+        "path": "docs/记录/2026-11-28-跨仓联动调研笔记.md",
+        "digest": "b4bbdc3c8252"
+      },
+      {
+        "path": "docs/记录/2026-11-28-逐捕获求值调研笔记.md",
+        "digest": "d4ddf83b58b9"
+      },
+      {
+        "path": "docs/记录/README.md",
+        "digest": "9ea05fc377cd"
+      },
+      {
+        "path": "docs/设计决策.md",
+        "digest": "e8664c15b75d"
+      },
+      {
+        "path": "dualrun.py",
+        "digest": "7c9f61932f91"
+      },
+      {
+        "path": "evidence/exit-contract.yml",
+        "digest": "513cb9b1af6e"
+      },
+      {
+        "path": "evidence/flows.jsonl",
+        "digest": "3c6fb06d57f7"
+      },
+      {
+        "path": "evidence/identity/public.json",
+        "digest": "da2fd4af4a39"
+      },
+      {
+        "path": "evidence/rebuild_ledger.py",
+        "digest": "ebddf482a17c"
+      },
+      {
+        "path": "evidence/receipts/20261128T141613Z-37091b.json",
+        "digest": "5d391d768d50"
+      },
+      {
+        "path": "evidence/receipts/20261128T141725Z-7d007d.json",
+        "digest": "fdd7a5153f2b"
+      },
+      {
+        "path": "evidence/reference-map.yml",
+        "digest": "8f275fee43b6"
+      },
+      {
+        "path": "evidence/runs/20261128T112533Z-5ceafd.json",
+        "digest": "ceab315d4ae4"
+      },
+      {
+        "path": "evidence/runs/20261128T120900Z-6b0f24.json",
+        "digest": "28603a6c5a2f"
+      },
+      {
+        "path": "evidence/runs/20261128T130651Z-da1d6a.json",
+        "digest": "f5cd01a84955"
+      },
+      {
+        "path": "evidence/shadow-classes.yml",
+        "digest": "3885eb4f349a"
+      },
+      {
+        "path": "evidence/shadow-ledger.jsonl",
+        "digest": "7302eeb24eee"
+      },
+      {
+        "path": "evidence/triage/g19.command-targets.yml",
+        "digest": "59ca6b681624"
+      },
+      {
+        "path": "evidence/triage/py.imports.yml",
+        "digest": "6ce3ff35b48c"
+      },
+      {
+        "path": "examples/rules/g00-selfcheck.rule",
+        "digest": "b1b2ebbce209"
+      },
+      {
+        "path": "examples/rules/g04-push-evidence.rule",
+        "digest": "0168473a86bc"
+      },
+      {
+        "path": "examples/rules/g06-numbering.rule",
+        "digest": "59d840a320c6"
+      },
+      {
+        "path": "examples/rules/g07-facts-dated.rule",
+        "digest": "172db85663c1"
+      },
+      {
+        "path": "examples/rules/g10-failloud.rule",
+        "digest": "aa450458000a"
+      },
+      {
+        "path": "govrule/__init__.py",
+        "digest": "e75bb2a6bc2d"
+      },
+      {
+        "path": "govrule/__main__.py",
+        "digest": "935a1c1166b0"
+      },
+      {
+        "path": "govrule/_version.py",
+        "digest": "ec332e31cee4"
+      },
+      {
+        "path": "govrule/agent_contract.py",
+        "digest": "6d7d6eba6b3c"
+      },
+      {
+        "path": "govrule/assertions.py",
+        "digest": "dd3a4616777a"
+      },
+      {
+        "path": "govrule/astnodes.py",
+        "digest": "057581eafa4f"
+      },
+      {
+        "path": "govrule/baseline.py",
+        "digest": "9cc20629743f"
+      },
+      {
+        "path": "govrule/cli.py",
+        "digest": "d724320727e2"
+      },
+      {
+        "path": "govrule/codes.toml",
+        "digest": "19db0c91edaa"
+      },
+      {
+        "path": "govrule/diagnostics.py",
+        "digest": "6013fa30766e"
+      },
+      {
+        "path": "govrule/evaluator.py",
+        "digest": "ab84b71fd181"
+      },
+      {
+        "path": "govrule/facts.py",
+        "digest": "4b16ef2459cf"
+      },
+      {
+        "path": "govrule/flow.py",
+        "digest": "cdd90211f748"
+      },
+      {
+        "path": "govrule/identity.py",
+        "digest": "d77d74183995"
+      },
+      {
+        "path": "govrule/lexer.py",
+        "digest": "cd548bc7f176"
+      },
+      {
+        "path": "govrule/mdcommands.py",
+        "digest": "873172a99d03"
+      },
+      {
+        "path": "govrule/mdparse.py",
+        "digest": "3c6cc570a01e"
+      },
+      {
+        "path": "govrule/metrics.py",
+        "digest": "3190872f9edf"
+      },
+      {
+        "path": "govrule/observed_contract.py",
+        "digest": "82e70eda8554"
+      },
+      {
+        "path": "govrule/orders.py",
+        "digest": "a65874ecb7eb"
+      },
+      {
+        "path": "govrule/parser.py",
+        "digest": "8ce324e9b981"
+      },
+      {
+        "path": "govrule/proc.py",
+        "digest": "76b5cb55df2b"
+      },
+      {
+        "path": "govrule/py.typed",
+        "digest": "e3b0c44298fc"
+      },
+      {
+        "path": "govrule/pyast.py",
+        "digest": "6be43e5de1a1"
+      },
+      {
+        "path": "govrule/query.py",
+        "digest": "bd774cd12a68"
+      },
+      {
+        "path": "govrule/receipt.py",
+        "digest": "dc04a66421b4"
+      },
+      {
+        "path": "govrule/rollout.py",
+        "digest": "a630712c19a7"
+      },
+      {
+        "path": "govrule/runs.py",
+        "digest": "a3323f617d45"
+      },
+      {
+        "path": "govrule/sarif.py",
+        "digest": "a29f498523b4"
+      },
+      {
+        "path": "govrule/selftest.py",
+        "digest": "cac00c206b50"
+      },
+      {
+        "path": "govrule/shadow.py",
+        "digest": "101a190c6302"
+      },
+      {
+        "path": "govrule/stats.py",
+        "digest": "2ceb2cd64ca3"
+      },
+      {
+        "path": "govrule/textblock.py",
+        "digest": "ee90f303a878"
+      },
+      {
+        "path": "govrule/typeck.py",
+        "digest": "605898af47b2"
+      },
+      {
+        "path": "govrule/values.py",
+        "digest": "7aa00f1dfa66"
+      },
+      {
+        "path": "govrule/yamlite.py",
+        "digest": "c89483a308b7"
+      },
+      {
+        "path": "package.json",
+        "digest": "50f86a283621"
+      },
+      {
+        "path": "pyproject.toml",
+        "digest": "1bd20bac0a89"
+      },
+      {
+        "path": "rules-exec/g10-1-missing-rules.rule",
+        "digest": "3648f451f3e4"
+      },
+      {
+        "path": "rules-exec/g10-2-bad-rule.rule",
+        "digest": "3cebab3af3ea"
+      },
+      {
+        "path": "rules-exec/g10-3-missing-root.rule",
+        "digest": "5df5913908cb"
+      },
+      {
+        "path": "rules-exec/g12-integrity.rule",
+        "digest": "4b27a9095b07"
+      },
+      {
+        "path": "rules-exec/rollout.yml",
+        "digest": "697f632df7a2"
+      },
+      {
+        "path": "rules-exec/self-selftest.rule",
+        "digest": "d074d415bca2"
+      },
+      {
+        "path": "rules-external/allin-governance/g18-exceptions.rule",
+        "digest": "0487de8a8c99"
+      },
+      {
+        "path": "rules-external/allin/g14-preset-structure.rule",
+        "digest": "9d9b78c6b53c"
+      },
+      {
+        "path": "rules-external/allin/g16-gov-block.rule",
+        "digest": "b86f4277c420"
+      },
+      {
+        "path": "rules-external/allin/g17-registry-covers.rule",
+        "digest": "975914eabf2f"
+      },
+      {
+        "path": "rules-external/allin/yaml-subset.rule",
+        "digest": "8c616484bba1"
+      },
+      {
+        "path": "rules/RETIRED-py-imports.md",
+        "digest": "df635bdb1eee"
+      },
+      {
+        "path": "rules/agent-entrypoint.rule",
+        "digest": "32d88da8ec24"
+      },
+      {
+        "path": "rules/g01-dead-root.rule",
+        "digest": "65711114b82b"
+      },
+      {
+        "path": "rules/g03-credentials.rule",
+        "digest": "b99ded3f087f"
+      },
+      {
+        "path": "rules/g03b-encoded-credentials.rule",
+        "digest": "5eff418fe999"
+      },
+      {
+        "path": "rules/g05-big-file.rule",
+        "digest": "b3aded01d60b"
+      },
+      {
+        "path": "rules/g08-deletion-evidence.rule",
+        "digest": "e407ac333ca5"
+      },
+      {
+        "path": "rules/g13-docs-ext.rule",
+        "digest": "01684c201deb"
+      },
+      {
+        "path": "rules/g15-index-bijection.rule",
+        "digest": "451776a997df"
+      },
+      {
+        "path": "rules/g19-command-targets.rule",
+        "digest": "4ac7d887b018"
+      },
+      {
+        "path": "rules/g19-links-resolve.rule",
+        "digest": "7c3535f8d7ec"
+      },
+      {
+        "path": "rules/g20-counts.rule",
+        "digest": "7a4a53ec51a1"
+      },
+      {
+        "path": "rules/g20-facts.rule",
+        "digest": "64521059f3c6"
+      },
+      {
+        "path": "rules/g20-identity.rule",
+        "digest": "7d76fa3af8dc"
+      },
+      {
+        "path": "rules/ledger-ownership.rule",
+        "digest": "48f962d63245"
+      },
+      {
+        "path": "rules/py-syntax.rule",
+        "digest": "bd8b652275d1"
+      },
+      {
+        "path": "rules/registry-observed.rule",
+        "digest": "26e07b2ebb4c"
+      },
+      {
+        "path": "rules/registry-snapshot.rule",
+        "digest": "526fa2cc59e1"
+      },
+      {
+        "path": "rules/retired/py-imports.rule.disabled",
+        "digest": "0fd56147298a"
+      },
+      {
+        "path": "scripts/secret-scan-allowlist.txt",
+        "digest": "6b6d70b2ae8b"
+      },
+      {
+        "path": "tests/fixtures/badrule/bad.rule",
+        "digest": "15d2904bfe03"
+      },
+      {
+        "path": "tests/test_engine.py",
+        "digest": "4d8bd6bfd408"
+      },
+      {
+        "path": "tools/ci/nightly.py",
+        "digest": "e8b1abc4f6dd"
+      },
+      {
+        "path": "conformance/agent.entrypoint/contract.yml",
+        "digest": "8cd9d8029c8b"
+      },
+      {
+        "path": "conformance/g01.dead-root/absolute-root.yml",
+        "digest": "5adb22afcf7f"
+      },
+      {
+        "path": "conformance/g01.dead-root/backslash.yml",
+        "digest": "84808be1a199"
+      },
+      {
+        "path": "conformance/g01.dead-root/clean.yml",
+        "digest": "c8f5e3909233"
+      },
+      {
+        "path": "conformance/g01.dead-root/code-fence.yml",
+        "digest": "972a704529ca"
+      },
+      {
+        "path": "conformance/g01.dead-root/exists-abs.yml",
+        "digest": "2576c67e4ecd"
+      },
+      {
+        "path": "conformance/g01.dead-root/inline-code.yml",
+        "digest": "0941893a98ee"
+      },
+      {
+        "path": "conformance/g01.dead-root/relative-ignored.yml",
+        "digest": "88cce41be16f"
+      },
+      {
+        "path": "conformance/g01.dead-root/url-not-a-root.yml",
+        "digest": "134665313845"
+      },
+      {
+        "path": "conformance/g19.links-resolve/relative-missing.yml",
+        "digest": "fc2917ebf862"
+      },
+      {
+        "path": "conformance/g19.links-resolve/relative-ok.yml",
+        "digest": "41bd5024b46f"
+      },
+      {
+        "path": "conformance/g19.links-resolve/updir-ok.yml",
+        "digest": "1da56cd315ba"
+      },
+      {
+        "path": "conformance/ledger.ownership/clean.yml",
+        "digest": "aea72879de03"
+      },
+      {
+        "path": "conformance/ledger.ownership/cross.yml",
+        "digest": "4455677376ed"
+      },
+      {
+        "path": "conformance/registry.observed/clean.yml",
+        "digest": "3ed5ac8f3b59"
+      },
+      {
+        "path": "conformance/registry.observed/leak.yml",
+        "digest": "58766e7da04f"
+      },
+      {
+        "path": "conformance/registry.snapshot/missing-and-stale.yml",
+        "digest": "4ffbf468196d"
+      },
+      {
+        "path": "tools/gate/governance/GENERATED.json",
+        "digest": "57b3aedda881"
+      },
+      {
+        "path": "tools/gate/governance/README.md",
+        "digest": "cfd3adb7bff9"
+      },
+      {
+        "path": "tools/gate/governance/RULES.md",
+        "digest": "c7077114b204"
+      },
+      {
+        "path": "tools/gate/governance/baseline/g00-meta.txt",
+        "digest": "cea32f53dbf5"
+      },
+      {
+        "path": "tools/gate/governance/baseline/g01-paths.txt",
+        "digest": "88f0be220f01"
+      },
+      {
+        "path": "tools/gate/governance/baseline/g03-credentials.txt",
+        "digest": "7cbe2f947ee1"
+      },
+      {
+        "path": "tools/gate/governance/baseline/g04-push-evidence.txt",
+        "digest": "fa598d6a2f06"
+      },
+      {
+        "path": "tools/gate/governance/baseline/g05-hygiene.txt",
+        "digest": "8089162ba276"
+      },
+      {
+        "path": "tools/gate/governance/baseline/g06-numbering.txt",
+        "digest": "03474ef82fba"
+      },
+      {
+        "path": "tools/gate/governance/baseline/g07-doc-freshness.txt",
+        "digest": "5f5a91633eaa"
+      },
+      {
+        "path": "tools/gate/governance/baseline/g08-deletion-evidence.txt",
+        "digest": "6c1c007c4f68"
+      },
+      {
+        "path": "tools/gate/governance/baseline/g09-python-hygiene.txt",
+        "digest": "cdb1d5745b94"
+      },
+      {
+        "path": "tools/gate/governance/baseline/g10-failloud-probe.txt",
+        "digest": "dc468bc218fc"
+      },
+      {
+        "path": "tools/gate/governance/baseline/g11-undef-names.txt",
+        "digest": "4877cdc1b1c9"
+      },
+      {
+        "path": "tools/gate/governance/baseline/g12-integrity.txt",
+        "digest": "1abd8d14e9d8"
+      },
+      {
+        "path": "tools/gate/governance/baseline/g13-docs-only.txt",
+        "digest": "0f3a2705f073"
+      },
+      {
+        "path": "tools/gate/governance/baseline/g20-facts.txt",
+        "digest": "a552503a00d6"
+      },
+      {
+        "path": "tools/gate/governance/gates/g00_meta.py",
+        "digest": "951da11746bf"
+      },
+      {
+        "path": "tools/gate/governance/gates/g01_paths.py",
+        "digest": "c421e4e28910"
+      },
+      {
+        "path": "tools/gate/governance/gates/g03_credentials.py",
+        "digest": "51dc1c73770d"
+      },
+      {
+        "path": "tools/gate/governance/gates/g04_push_evidence.py",
+        "digest": "543b9cb15975"
+      },
+      {
+        "path": "tools/gate/governance/gates/g05_hygiene.py",
+        "digest": "b93a284a3aeb"
+      },
+      {
+        "path": "tools/gate/governance/gates/g06_numbering.py",
+        "digest": "147c01955a2a"
+      },
+      {
+        "path": "tools/gate/governance/gates/g07_doc_freshness.py",
+        "digest": "b1d8f25566d8"
+      },
+      {
+        "path": "tools/gate/governance/gates/g08_deletion_evidence.py",
+        "digest": "4dedc8efec21"
+      },
+      {
+        "path": "tools/gate/governance/gates/g09_python_hygiene.py",
+        "digest": "32fdc177d067"
+      },
+      {
+        "path": "tools/gate/governance/gates/g10_failloud_probe.py",
+        "digest": "4274a64c0756"
+      },
+      {
+        "path": "tools/gate/governance/gates/g11_undef_names.py",
+        "digest": "cfc044813c3d"
+      },
+      {
+        "path": "tools/gate/governance/gates/g12_integrity.py",
+        "digest": "d0ecb25ba36c"
+      },
+      {
+        "path": "tools/gate/governance/gates/g13_docs_only.py",
+        "digest": "c081af15112c"
+      },
+      {
+        "path": "tools/gate/governance/gates/g20_facts.py",
+        "digest": "3e529809261a"
+      },
+      {
+        "path": "tools/gate/governance/package.json",
+        "digest": "8fe43b33638a"
+      },
+      {
+        "path": "tools/gate/governance/registry.json",
+        "digest": "859a02d3a61f"
+      },
+      {
+        "path": "tools/gate/governance/run.ts",
+        "digest": "1c988efbda21"
+      },
+      {
+        "path": "tools/gate/governance/runtime/docs_contract.py",
+        "digest": "207783108b2a"
+      },
+      {
+        "path": "tools/gate/governance/runtime/govlib.py",
+        "digest": "42b81f6e63ff"
+      },
+      {
+        "path": "tools/gate/governance/runtime/selfcheck_fixtures.py",
+        "digest": "0e91c52ad751"
+      }
+    ]
+  },
+  "outputs": {
+    "verdict": "pass",
+    "exit": 0,
+    "findings": 0,
+    "status": "confirmed",
+    "produced": [],
+    "rules": [
+      {
+        "rule": "agent.entrypoint",
+        "verdict": "pass",
+        "scanned": 1,
+        "findings": 0
+      },
+      {
+        "rule": "g01.dead-root",
+        "verdict": "pass",
+        "scanned": 175,
+        "findings": 0
+      },
+      {
+        "rule": "g03.credentials",
+        "verdict": "pass",
+        "scanned": 229,
+        "findings": 0
+      },
+      {
+        "rule": "g05.big-file",
+        "verdict": "pass",
+        "scanned": 230,
+        "findings": 0
+      },
+      {
+        "rule": "g13.docs-ext",
+        "verdict": "pass",
+        "scanned": 75,
+        "findings": 0
+      },
+      {
+        "rule": "g15.index-bijection",
+        "verdict": "pass",
+        "scanned": 1,
+        "findings": 0
+      },
+      {
+        "rule": "g19.command-targets",
+        "verdict": "pass",
+        "scanned": 80,
+        "findings": 0
+      },
+      {
+        "rule": "g19.links-resolve",
+        "verdict": "pass",
+        "scanned": 75,
+        "findings": 0
+      },
+      {
+        "rule": "py.syntax",
+        "verdict": "pass",
+        "scanned": 38,
+        "findings": 0
+      },
+      {
+        "rule": "registry.observed",
+        "verdict": "skip",
+        "scanned": 0,
+        "findings": 0
+      }
+    ]
+  },
+  "environment": {
+    "python": "3.13.14",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "hostname": "desktop-8rsv60v"
+  },
+  "signature": {
+    "alg": "ed25519",
+    "key_fingerprint": "847a57879b89df74",
+    "sig": "ptbtv/xRgGxYUb/xhg4T2efEx7MU5Vi37mbl7SIIB+L97n8JAVIKee3i4D4XG1tg711jtNQYB0Ib9EXYP0C0AQ=="
+  }
+}
