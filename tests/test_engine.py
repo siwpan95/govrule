@@ -4882,23 +4882,3 @@ class TestLedgerGap(unittest.TestCase):
         assert "未入账 **1** 天" in out.read_text(encoding="utf-8")
 
 
-class TestMonthlyMerge(unittest.TestCase):
-    """多机合并：同一天不同机器并列，不跨机去重。"""
-
-    def test_same_day_two_hosts(self):
-        import tempfile
-        from govrule.ledger import merge
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        root = Path(tmp.name)
-        for host, text in (("A", "## A 的事\n- 本机 A 做了 X\n"),
-                           ("B", "## B 的事\n- 本机 B 做了 Y\n")):
-            d = root / host / ".workbuddy" / "memory"
-            d.mkdir(parents=True)
-            (d / "2026-11-05.md").write_text(text, encoding="utf-8")
-        data = merge({"A": root / "A", "B": root / "B"}, "2026-11")
-        assert data["day_count"] == 1
-        day = data["days"][0]
-        assert day["hosts"] == ["A", "B"]
-        assert len(day["sections"]) == 2, "两台机器的同日记录必须并列"
-        assert {s["host"] for s in day["sections"]} == {"A", "B"}

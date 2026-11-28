@@ -14,6 +14,7 @@ from __future__ import annotations
 import datetime as _dt
 import hashlib
 import os
+import sys
 import json
 import re
 from pathlib import Path
@@ -159,46 +160,9 @@ def ledger_dates(ledger: Path) -> set[str]:
     return set(LEDGER_DATE.findall(text))
 
 
-def merge(sources: dict[str, Path], month: str) -> dict:
-    """多机合并：**不跨机去重**——同一天两台机器做的是不同的事。
-
-    去重只在同一 host 内按章节做；不同 host 的同日记录并列。
-    """
-    by_date: dict[str, list[dict]] = {}
-    for host, path in sources.items():
-        one = scan(path, month, host=host)
-        for d in one["days"]:
-            by_date.setdefault(d["date"], []).append(d)
-    days = []
-    for date in sorted(by_date):
-        per_host = by_date[date]
-        days.append({
-            "date": date,
-            "hosts": [d["host"] for d in per_host],
-            "sources": sum(d["sources"] for d in per_host),
-            "duplicates": sum(d["duplicates"] for d in per_host),
-            "repos": sorted({r for d in per_host for r in d["repos"]}),
-            "commits": sorted({c for d in per_host for c in d["commits"]}),
-            "sections": [{"host": d["host"], **sec}
-                         for d in per_host for sec in d["sections"]],
-            "files": [f for d in per_host for f in d["files"]],
-        })
-    repos_count: dict[str, int] = {}
-    for d in days:
-        for r in d["repos"]:
-            repos_count[r] = repos_count.get(r, 0) + 1
-    return {
-        "month": month, "sources": {h: str(p) for h, p in sources.items()},
-        "days": days, "day_count": len(days),
-        "entry_count": sum(d["sources"] for d in days),
-        "duplicates": sum(d["duplicates"] for d in days),
-        "commits": len({c for d in days for c in d["commits"]}),
-        "repos": sorted(repos_count.items(), key=lambda x: -x[1]),
-    }
-
-
 def write(source: Path, month: str, out: Path, ledger: Path | None = None,
           host: str = "") -> dict:
+    """单机月账草稿。**不做跨机合并**：月账按机器归属（allin 铁律 6）。"""
     data = scan(source, month, host=host)
     if ledger:
         covered = ledger_dates(ledger)
@@ -228,25 +192,16 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.action == "draft":
         raw = args.source or [str(Path.home() / "WorkBuddy")]
-        sources: dict[str, Path] = {}
-        for item in raw:
-            if "=" in item:
-                h, p = item.split("=", 1)
-                sources[h] = Path(p)
-            else:
-                sources[args.host or "local"] = Path(item)
-        if len(sources) > 1:
-            data = merge(sources, args.month)
-            if args.ledger:
-                covered = ledger_dates(args.ledger)
-                data["ledger"] = str(args.ledger)
-                data["covered"] = sorted(d for d in covered if d.startswith(args.month))
-                data["unbooked"] = [d["date"] for d in data["days"] if d["date"] not in covered]
-            Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-            Path(args.out).write_text(render(data) + chr(10), encoding="utf-8")
+        if len(raw) > 1:
+            print("拒绝：一次只能生成一台机器的月账（--source 只接受一个）。"
+                  "月账按机器归属（allin 铁律 6），不做跨机合并。", file=sys.stderr)
+            return 2
+        item = raw[0]
+        if "=" in item:
+            host, path = item.split("=", 1)
         else:
-            data = write(next(iter(sources.values())), args.month, args.out,
-                         args.ledger, next(iter(sources)))
+            host, path = (args.host or "local"), item
+        data = write(Path(path), args.month, args.out, args.ledger, host)
         if args.json:
             print(json.dumps({k: v for k, v in data.items() if k != "days"},
                              ensure_ascii=False, indent=2))
