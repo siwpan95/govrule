@@ -1,0 +1,18 @@
+# 机器事实：文档声明的目录条目数必须与磁盘一致（g20 的可判子集 COUNT）
+#
+# 与参照 g20_facts 的对齐口径：
+#   - 行同时捕获「目录（组 1）+ 声称条数（组 2）」→ 实数条目必须相等。
+#   - 计数口径 "dirs" 只数子目录（缺省，对齐参照 mode=dirs）；"all" 数全部条目。
+#   - 口径与参照一致：`**N** 项` → all，`N 个仓/个目录` → dirs——由**规则作者**
+#     在正则里表达（捕获哪个数、用哪个口径），引擎不做中文启发式。
+#   - 目录捕获支持绝对（机器事实）与相对（仓内事实，按仓根解析）两种形态；
+#     目录缺失/非目录的行跳过：那是 g20-facts（capture_exists）的管辖区。
+
+rule g20-counts
+status experimental
+code    F-CAPTURE-COUNT
+scope   repo "docs/事实源/机器/**/*.md"
+select  each file
+assert  capture_count(files("docs/事实源/机器/**/*.md"), /([A-Za-z]:[\\\/][^`\s，。、；：（）【】「」]*|[\w][\w\-\\\/\.]*)/, /\*\*(\d+)\*\*\s*项/, "all")
+severity blocking
+applies platforms=[nt, posix]

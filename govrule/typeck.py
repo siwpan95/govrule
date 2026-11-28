@@ -162,7 +162,7 @@ def check(rule: Rule) -> list[Diagnostic]:
         if a.name not in {"bijection", "paired_shape", "all_resolve", "all_match",
                           "command_ok", "command_fails",
                           "python_ok", "imports_resolve",
-                          "yaml_ok", "expiry_ok",
+                          "yaml_ok", "expiry_ok", "capture_exists", "capture_count",
                           "yaml_fields", "yaml_expiry",
                           "yaml_expect", "covers",
                           "same_block", "path_exists"}:
@@ -217,6 +217,17 @@ def check(rule: Rule) -> list[Diagnostic]:
             return out
         for idx, arg in enumerate(a.args):
             ok_regex = (a.name == "all_match" and idx == 1 and isinstance(arg, Regex))
+            # capture_exists / capture_count：首参抽取调用，其余参数是正则与口径字符串
+            if a.name in {"capture_exists", "capture_count"}:
+                if idx == 0 and isinstance(arg, Call) and arg.name in {"files", "md-links", "md-commands"}:
+                    continue
+                if idx >= 1 and isinstance(arg, (Regex, Str)):
+                    continue
+                got = arg.name if isinstance(arg, Call) else type(arg).__name__
+                out.append(_err("E-TYPE-ASSERT", rule.line,
+                                f"{a.name} 需要 (抽取, /正则/[, /否定正则|口径字符串/])",
+                                "files(...) + Regex/Str", got))
+                continue
             if ok_regex:
                 continue
             if not isinstance(arg, Call) or arg.name not in {"files", "md-links", "md-commands"}:

@@ -271,3 +271,15 @@ title = "配对文档的结构形状不一致"
 kind = "finding"
 severity = "error"
 since = "0.2.0"
+
+[codes.F-PATH-CONTRADICTS]
+title = "机器事实声称路径已不存在，但实际存在"
+kind = "finding"
+severity = "error"
+since = "0.85.0"
+
+[codes.F-CAPTURE-COUNT]
+title = "机器事实声称的目录条目数与实际不符"
+kind = "finding"
+severity = "error"
+since = "0.85.0"

@@ -1,4 +1,17 @@
-# CHANGELOG
+## 0.85.0 —— 2026-11-28
+
+### 逐捕获求值：capture_exists / capture_count（g20 ✗ → ◐）
+
+M1 覆盖率再进一步：新增两个泛化断言，机器事实的**可机械判定面**（PATH-EXISTS + COUNT）首次可用 DSL 表达（REC-042）：
+
+- `capture_exists(files(...), /捕获/, /否定标记/, /肯定标记/)`——**极性标记必须显式**：行带「现已存在」→ 路径必须存在；行带「已不存在/已删」→ 必须**不存在**；两不带 =
+  叙事行跳过。实测 allin SIWPAN 分区：无门控 287 条，有门控 65 条（差值全是历史叙事与他机文件——后者待主机名注入，ROADMAP 已留 ✗）。
+- `capture_count(files(...), /目录捕获/, /条数捕获/, "dirs|all")`——声称条数 vs 实数条目。
+- 新码 `F-PATH-CONTRADICTS` / `F-CAPTURE-COUNT` 入闭集。
+- **实战首秀**：allin `docs/事实源/机器/SIWPAN/SIWPAN.md` 一条真漂移当场抓出并订正（`D:\projects\allin\...` → `D:\projects\repos\allin\...`，发布区迁移未同步事实源）；订正文案「已不存在」撞否定标记二次判红，改「废止」——极性标记词是受控词汇，写事实源时须避开非极性用途。
+- g20 DSL 规则（g20-facts / g20-counts）标 **experimental**：他机分区的机器盲扫（hostname 作用域缺口）未解决前不进默认门禁。
+
+selftest 41 例（+6 g20 用例）/ 216 引擎测试 / conformance 11 例 / 本仓门禁全绿。
 
 ## 0.84.0 —— 2026-11-28
 

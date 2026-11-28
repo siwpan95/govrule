@@ -1,0 +1,21 @@
+# 机器事实：文档声明的外部路径必须与磁盘一致（g20 的可判子集 PATH-EXISTS）
+#
+# 与参照 g20_facts 的对齐口径：
+#   - 正则完全镜像参照（ABS_PATH / POSITIVE / NEGATIVE），捕获组 1 = 路径。
+#   - 极性语义：行带「现已存在/现存/仍在位」→ 路径必须存在；
+#     行带「已不存在/已删/已移除」→ 路径必须**不存在**（声称已删还在 = 撒谎）。
+#   - 相对捕获按仓根解析（仓内事实），绝对捕获按本机（机器事实）。
+#   - SELF-IDENTITY（本机行必须带机器名）**未覆盖**：需要把当前主机名注入 DSL
+#     （机器事实源），属于下一层的输入问题，不是求值问题——见 ROADMAP g20 行。
+
+rule g20-facts
+status experimental
+code    F-PATH-MISSING
+scope   repo "docs/事实源/机器/**/*.md"
+select  each file
+assert  capture_exists(files("docs/事实源/机器/**/*.md"), /([A-Za-z]:[\\\/][^`\s，。、；：（）【】「」]*)/, /现已不存在|已不存在|均不存在|已删|已移除/, /现已存在|现存|仍在位|EXISTS/)
+severity blocking
+applies platforms=[nt, posix]
+
+# 不设豁免：机器事实是「按机分区、本机自查」的台账，豁免应当写进分区文件本身
+# （改成「已不存在」或删行），而不是在规则层给这台机器开口子。

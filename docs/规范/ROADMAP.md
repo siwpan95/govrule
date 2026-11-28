@@ -65,7 +65,7 @@
 | g14 preset 结构 | ◐ | `yaml_expect(...)` 路径查询：id 与 20 个插件 id 已判；与 bundle 的逐字一致性未做 |
 | g17 登记完备 | ✅ | `covers(..., siblings())`：78 个工作树全覆盖，与公共核「78 已登记」一致 |
 | g16 副本一致 | ✅ | `same_block(...)`：源 ⇄ bundle ⇄ 归档，68 行逐行一致 |
-| g20 机器事实 | ✗ | 需「正则捕获 + 逐捕获求值」（let-binding），`path_exists` 只能判显式路径 |
+| g20 机器事实 | ◐ | PATH-EXISTS + COUNT 已由 `capture_exists` / `capture_count` 覆盖（0.85.0，逐捕获求值）；SELF-IDENTITY（本机行须带机器名 + 主机名作用域）仍 ✗——需把当前主机名注入 DSL，属事实源输入问题 |
 
 **结论**：14/20 可表达，其中 g09 为部分覆盖（单文件面）。
 YAML 子集解析器对三个仓的 **278 份真实 YAML 全部解析成功**；与 PyYAML 差分：

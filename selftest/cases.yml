@@ -373,3 +373,59 @@ cases:
         ```bash
         python vanished.py
         ```
+
+  # ── g20 逐捕获求值（capture_exists / capture_count，0.85.0）──
+  - id: g20-capture-exists-positive
+    rule: g20-facts
+    expect: pass
+    files:
+      docs/事实源/机器/本机.md: |
+        # 本机事实
+
+        - 系统盘 C:\Windows 现已存在
+  - id: g20-capture-exists-negative-ok
+    rule: g20-facts
+    expect: pass
+    files:
+      docs/事实源/机器/本机.md: |
+        # 本机事实
+
+        - 旧址 G:\music\radio 已不存在
+  - id: g20-capture-exists-missing
+    rule: g20-facts
+    expect: F-PATH-MISSING
+    files:
+      docs/事实源/机器/本机.md: |
+        # 本机事实
+
+        - 工具链 C:\definitely-not-here-xyz 现已存在
+  - id: g20-capture-exists-contradicts
+    rule: g20-facts
+    expect: F-PATH-CONTRADICTS
+    files:
+      docs/事实源/机器/本机.md: |
+        # 本机事实
+
+        - 系统盘 C:\Windows 已不存在
+  - id: g20-capture-count-ok
+    rule: g20-counts
+    expect: pass
+    files:
+      data/one.txt: |
+        a
+      data/two.txt: |
+        b
+      docs/事实源/机器/本机.md: |
+        # 本机事实
+
+        - data 目录 **2** 项
+  - id: g20-capture-count-mismatch
+    rule: g20-counts
+    expect: F-CAPTURE-COUNT
+    files:
+      data/one.txt: |
+        a
+      docs/事实源/机器/本机.md: |
+        # 本机事实
+
+        - data 目录 **5** 项

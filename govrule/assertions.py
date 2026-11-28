@@ -28,7 +28,7 @@ from .values import Verdict
 SUPPORTED = {"bijection", "paired_shape", "all_resolve", "all_match",
              "command_ok", "command_fails",
              "python_ok", "imports_resolve",
-             "yaml_ok", "expiry_ok",
+             "yaml_ok", "expiry_ok", "capture_exists", "capture_count",
              "yaml_fields", "yaml_expiry", "yaml_expect", "covers", "same_block", "path_exists"}
 EXTRACTOR_ARITY = {"files": 1, "md-links": 1, "md-commands": 0}
 
@@ -114,6 +114,10 @@ def evaluate(rule: Rule, repo: Repo, scope_files: list[str], allow_exec: bool = 
         return _same_block(rule, repo)
     if a.name == "path_exists":
         return _path_exists(rule, repo)
+    if a.name == "capture_exists":
+        return _capture_exists(rule, repo, scope_files)
+    if a.name == "capture_count":
+        return _capture_count(rule, repo, scope_files)
     if a.name in {"yaml_fields", "yaml_expiry"}:
         return _ledger(rule, repo)
     if a.name in {"command_ok", "command_fails"}:
@@ -316,6 +320,126 @@ def _all_match(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
                                        expected=a.args[1].pattern, found="未命中"))
     verdict = Verdict.FAIL if findings else Verdict.PASS
     return RuleResult(rule.rule_id, verdict, len(items), findings=findings, matched=len(items))
+
+
+def _capture_exists(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
+    """逐捕获求值（g20 的可判子集 PATH-EXISTS）：行匹配正则 → 捕获组 1 是路径 → 按行的极性判存在。
+
+    `capture_exists(files(...), /<捕获路径的正则>/, /<否定标记>/, /<肯定标记>/)`——
+    与参照 g20 语义严格对齐：**行必须带极性标记才判**（肯定=必须存在，
+    否定=必须不存在；两不带 = 历史叙事/清单，不是承诺，跳过）。
+    实测教训：无标记即判会把历史叙事行全部卷进来（allin SIWPAN 分区 287 条里 275 条
+    是他机文件 + 无标记叙事）。
+    只判**绝对路径**捕获（相对路径属仓内事实，归 files()/g19 系）。
+    正则口径与参照 g20 对齐（ABS_PATH / POSITIVE / NEGATIVE）。
+    """
+    import re as _re
+    from pathlib import Path as _P
+    from .astnodes import Regex as _R
+    a = rule.assertion
+    assert isinstance(a, StructuredAssert)
+    if len(a.args) < 2 or not isinstance(a.args[0], Call) or \
+            not all(isinstance(a.args[i], _R) for i in range(1, len(a.args))):
+        raise DiagnosticError(Diagnostic("E-TYPE-ASSERT", "<rule>", rule.line, 1,
+                                         "capture_exists 需要 (抽取, /捕获正则/, /否定标记/, /肯定标记/)——标记正则 2-4 个",
+                                         'capture_exists(files("docs/**/*.md"), /...(...).../, /已不存在/, /现已存在/)', ""))
+    line_rx = _re.compile(a.args[1].pattern)
+    neg_rx = _re.compile(a.args[2].pattern) if len(a.args) >= 3 and isinstance(a.args[2], _R) else None
+    pos_rx = _re.compile(a.args[3].pattern) if len(a.args) >= 4 and isinstance(a.args[3], _R) else None
+    findings: list[Diagnostic] = []
+    matched = 0
+    for f in scope_files:
+        text = repo.read(f)
+        if text is None:
+            continue
+        for lineno, line in enumerate(text.splitlines(), 1):
+            m = line_rx.search(line)
+            if not m:
+                continue
+            raw = m.group(1)
+            target = raw.rstrip("`.,;:)]}'\"、）。】")
+            if not target or len(target) < 4 or not _P(target).is_absolute():
+                continue
+            neg = bool(neg_rx and neg_rx.search(line))
+            pos = bool(pos_rx and pos_rx.search(line))
+            if not neg and not pos:
+                continue   # 无极性标记 = 叙事/清单行，不是承诺（对齐参照 g20）
+            matched += 1
+            p = _P(target)
+            if not p.is_absolute():
+                p = Path(repo.root) / target   # 相对捕获按仓根解析（仓内事实）；绝对捕获按本机（机器事实）
+            exists = p.exists()
+            if neg and exists:
+                findings.append(Diagnostic("F-PATH-CONTRADICTS", f, lineno, 1,
+                                           "声称不存在但实际存在", expected="不存在", found=target))
+            elif pos and not exists:
+                findings.append(Diagnostic("F-PATH-MISSING", f, lineno, 1,
+                                           "机器事实要求的路径在本机不存在", expected="存在", found=target))
+    verdict = Verdict.FAIL if findings else Verdict.PASS
+    return RuleResult(rule.rule_id, verdict, len(scope_files), findings=findings,
+                      matched=matched, extracted=matched)
+
+
+def _capture_count(rule: Rule, repo: Repo, scope_files: list[str]) -> RuleResult:
+    """逐捕获求值（g20 的可判子集 COUNT）：行捕获「目录 + 声称条数」→ 实数条目必须相等。
+
+    `capture_count(files(...), /<捕获目录的正则>/, /<捕获条数的正则>/, "dirs")`——
+    第四参数可选计数口径："dirs" 只数子目录（缺省），"all" 数全部条目。
+    目录不存在/不是目录的行跳过（那是 capture_exists 的管辖区）。
+    """
+    import re as _re
+    from pathlib import Path as _P
+    from .astnodes import Regex as _R, Str as _S
+    a = rule.assertion
+    assert isinstance(a, StructuredAssert)
+    if len(a.args) < 3 or not isinstance(a.args[0], Call) or \
+            not isinstance(a.args[1], _R) or not isinstance(a.args[2], _R) or \
+            (len(a.args) >= 4 and not isinstance(a.args[3], _S)):
+        raise DiagnosticError(Diagnostic("E-TYPE-ASSERT", "<rule>", rule.line, 1,
+                                         "capture_count 需要 (抽取, /目录捕获/, /条数捕获/, 口径可选)",
+                                         'capture_count(files("docs/**/*.md"), /...(...).../, /**(\\d+)**\\s*个目录/, "dirs")', ""))
+    mode = a.args[3].value if len(a.args) >= 4 else "dirs"
+    if mode not in ("dirs", "all"):
+        raise DiagnosticError(Diagnostic("E-TYPE-ASSERT", "<rule>", rule.line, 1,
+                                         "capture_count 口径只支持 dirs / all", mode, ""))
+    dir_rx = _re.compile(a.args[1].pattern)
+    cnt_rx = _re.compile(a.args[2].pattern)
+    findings: list[Diagnostic] = []
+    matched = 0
+    for f in scope_files:
+        text = repo.read(f)
+        if text is None:
+            continue
+        for lineno, line in enumerate(text.splitlines(), 1):
+            m_dir = dir_rx.search(line)
+            m_cnt = cnt_rx.search(line)
+            if not m_dir or not m_cnt:
+                continue
+            target = m_dir.group(1).rstrip("`.,;:)]}'\"、）。】")
+            d = _P(target)
+            if len(target) < 4:
+                continue
+            if not d.is_absolute():
+                d = Path(repo.root) / target   # 相对捕获按仓根解析，同 capture_exists
+            if not d.is_dir():
+                continue
+            try:
+                claimed = int(m_cnt.group(1))
+            except (ValueError, IndexError):
+                continue
+            try:
+                entries = list(d.iterdir())
+            except OSError:
+                continue
+            actual = sum(1 for e in entries if e.is_dir()) if mode == "dirs" else len(entries)
+            matched += 1
+            if actual != claimed:
+                findings.append(Diagnostic("F-CAPTURE-COUNT", f, lineno, 1,
+                                           f"声称 {claimed}（口径 {mode}），实际 {actual}",
+                                           expected=str(claimed), found=str(d)))
+    verdict = Verdict.FAIL if findings else Verdict.PASS
+    return RuleResult(rule.rule_id, verdict, len(scope_files), findings=findings,
+                      matched=matched, extracted=matched)
 
 
 def _command(rule: Rule, repo: Repo, allow_exec: bool) -> RuleResult:
