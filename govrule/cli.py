@@ -1273,6 +1273,8 @@ def main(argv: list[str] | None = None) -> int:
     _rcv.add_argument("--module", default="")
     _rcv.add_argument("--index-url", default="https://pypi.org/simple")
     _rcv.add_argument("--trust", type=Path, default=None)
+    _rcv.add_argument("--token", type=Path, default=None)
+    _rcv.add_argument("--cafile", type=Path, default=None)
 
     idp = sub.add_parser("identity", allow_abbrev=False,
                          help="本地执行身份：init / show / verify（Ed25519）")
@@ -1700,6 +1702,10 @@ def main(argv: list[str] | None = None) -> int:
                     argv += ["--index-url", args.index_url]
                 if getattr(args, "trust", None):
                     argv += ["--trust", str(args.trust)]
+                if getattr(args, "token", None):
+                    argv += ["--token", str(args.token)]
+                if getattr(args, "cafile", None):
+                    argv += ["--cafile", str(args.cafile)]
             else:
                 argv += ["--receipt", str(args.receipt)]
                 for d in args.artifacts_dir:

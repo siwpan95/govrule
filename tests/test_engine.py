@@ -4222,3 +4222,28 @@ class TestCaIndex(unittest.TestCase):
         ca = self._setup(root, "2099-01-01")
         ok, reason, entry = _anchor_status(ca, root / "index.json")
         assert ok and entry["review_due"] == "2099-01-01"
+
+
+class TestConsumeTimestamp(unittest.TestCase):
+    """消费侧给 token 却不给 cafile：必须失败，不能只比 imprint 就算验过。"""
+
+    def test_token_without_cafile_fails(self):
+        import json
+        import tempfile
+        from govrule.receipt import consume_verify
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        rec = root / "r.json"
+        rec.write_text(json.dumps({
+            "schema": "govrule/receipt/v2", "receipt_id": "r1",
+            "subject": {"package": "definitely-not-a-real-pkg-xyz", "version": "0.0.0",
+                        "artifacts": [{"file": "x.whl", "sha256": "0" * 64}]},
+            "verification": [],
+        }), encoding="utf-8")
+        token = root / "t.tsr"
+        token.write_bytes(b"not-a-real-token")
+        res = consume_verify(rec, token=token, cafile=None)
+        ts_step = [s for s in res["steps"] if s["step"] == "timestamp"][0]
+        assert not ts_step["ok"] and "cafile" in ts_step["detail"]

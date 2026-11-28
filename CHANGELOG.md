@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## 1.13.0 —— 2026-11-28
+
+### 消费侧也看时间证明
+`receipt consume-verify` 新增 `--token` / `--cafile`：
+
+- 给了 token 但没给 cafile → **直接失败**（只比 imprint 等于没验链）；
+- 给了两者 → 用根证书 + token 内抽链、按 genTime 验，结果作为 `timestamp` 步骤计入总判定。
+
+实测 1.4.0 回执：download / digest / install / version / signature / timestamp **六步全 OK**，
+attested_time = `Nov 28 14:47:51 2026 GMT`，chain_verified = true。
+
+282 → 283 测试（token 无 cafile 必须失败）。
+
 ## 1.12.0 —— 2026-11-28
 
 ### CA 锚要能被复审，不然会冻结腐烂

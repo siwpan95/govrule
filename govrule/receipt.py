@@ -208,6 +208,8 @@ def main(argv: list[str] | None = None) -> int:
     cv.add_argument("--module", default="")
     cv.add_argument("--index-url", default="https://pypi.org/simple")
     cv.add_argument("--trust", type=Path, default=None, help="验证者登记表；给了就一并验签")
+    cv.add_argument("--token", type=Path, default=None, help="TSA token；给了就验时间证明")
+    cv.add_argument("--cafile", type=Path, default=None, help="验 token 链用的根证书")
     args = ap.parse_args(argv)
 
     if args.action == "record":
@@ -240,7 +242,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.action == "consume-verify":
         res = consume_verify(args.receipt, python=args.python, workdir=args.workdir,
                              module=args.module, index_url=args.index_url,
-                             trust=args.trust)
+                             trust=args.trust, token=args.token,
+                             cafile=args.cafile)
         for st in res.get("steps", []):
             print(f"{'OK  ' if st['ok'] else 'FAIL'} {st['step']:<9} {st['detail']}")
         if not res.get("ok"):
@@ -273,7 +276,8 @@ def _sha256_file(path: Path) -> str:
 def consume_verify(receipt_path: Path, *, python: str | None = None,
                    workdir: Path | None = None, module: str = "",
                    index_url: str = "https://pypi.org/simple",
-                   trust: Path | None = None) -> dict:
+                   trust: Path | None = None, token: Path | None = None,
+                   cafile: Path | None = None) -> dict:
     """消费侧复验：不信发布者，自己从索引重下再核对。
 
     步骤（REC-058 给的三步，加一步隔离安装）：
@@ -359,6 +363,17 @@ def consume_verify(receipt_path: Path, *, python: str | None = None,
                                              at=(data.get("signature") or {}).get("signed_at"))
         steps.append({"step": "signature", "ok": sig_ok, "detail": sig_reason})
         sig_note = sig_reason
+    if token is not None:
+        from . import timestamp as _ts
+        if cafile is None:
+            steps.append({"step": "timestamp", "ok": False,
+                          "detail": "给了 --token 但没有 --cafile，无法验链（只比 imprint 不够）"})
+        else:
+            tsv = _ts.verify(Path(receipt_path), Path(token), cafile=cafile, attime="auto")
+            steps.append({"step": "timestamp", "ok": bool(tsv.get("ok")),
+                          "detail": {"attested_time": tsv.get("attested_time"),
+                                     "chain_verified": tsv.get("chain_verified")}})
+
     ok = all(s["ok"] for s in steps)
     entry = {"phase": "consume", "verifier": "self", "target": f"{pkg}=={ver}",
              "cmd": "pip download + --require-hashes + -m --version",
