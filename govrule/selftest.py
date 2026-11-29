@@ -135,6 +135,24 @@ def _load_rules(rules_dir: Path):
     return rules
 
 
+def materialize(case: Case, root: Path) -> None:
+    """把用例里的文件写到 root。占位符在这一步才展开（仓里不出现真实坏串）。
+
+    单独抽出来给 `probe` 用：差分测试要求**同一份夹具**喂给两个实现，
+    复制一份落盘逻辑就会出现「夹具悄悄不同」的假分歧。
+    """
+    for rel, text in case.files.items():
+        p = Path(root) / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(text, int):
+            p.write_bytes(b"x" * text)
+        else:
+            body = str(text)
+            for k, v in SUBSTITUTIONS.items():
+                body = body.replace(k, v)
+            p.write_text(body, encoding="utf-8")
+
+
 def run_case(case: Case, rules_root: Path) -> CaseResult:
     if not case.rule:
         return CaseResult(case, False, "no-rule", "用例缺少 rule")
@@ -152,16 +170,7 @@ def run_case(case: Case, rules_root: Path) -> CaseResult:
 
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        for rel, text in case.files.items():
-            p = root / rel
-            p.parent.mkdir(parents=True, exist_ok=True)
-            if isinstance(text, int):
-                p.write_bytes(b"x" * text)
-            else:
-                body = str(text)
-                for k, v in SUBSTITUTIONS.items():
-                    body = body.replace(k, v)
-                p.write_text(body, encoding="utf-8")
+        materialize(case, root)
         result = evaluate(target, Repo(root, hostname=case.hostname,
                                        deletions=case.deletions), case.platform)
 

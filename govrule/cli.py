@@ -1478,6 +1478,16 @@ def main(argv: list[str] | None = None) -> int:
     lg.add_argument("--require-per-rule", type=int, default=1,
                     help="每条可比规则至少要有的「对齐仓」数量；无对齐时按「我方零命中」的 10 倍计")
 
+    pr = sub.add_parser("probe", allow_abbrev=False,
+                        help="差分探针：同一份夹具喂给 Python 门禁，比红绿")
+    pr.add_argument("--cases", type=Path, default=Path("selftest/cases.yml"))
+    pr.add_argument("--rules-root", default=".", type=Path)
+    pr.add_argument("--python", default="", help="跑门禁的解释器（默认 allin 的 venv）")
+    pr.add_argument("--gate-prefix", default="", help="门禁模块前缀")
+    pr.add_argument("--only", default="", help="只跑某个规则（子串）")
+    pr.add_argument("--json", action="store_true")
+    pr.add_argument("--strict", action="store_true", help="有分歧即 exit 1（默认只报告）")
+
     st = sub.add_parser("selftest", allow_abbrev=False, help="证明每条判据在坏输入下真的会红")
     st.add_argument("--json", action="store_true",
                     help="机读输出：每个数值自带 label 与 definition")
@@ -1507,6 +1517,18 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.cmd == "ledger":
             return _cmd_ledger(args)
+
+        if args.cmd == "probe":
+            from .probe import main as probe_main
+            extra = ["--cases", str(args.cases), "--rules-root", str(args.rules_root)]
+            if args.only:
+                extra += ["--only", args.only]
+            if args.python:
+                extra += ["--python", args.python]
+            if args.gate_prefix:
+                extra += ["--gate-prefix", args.gate_prefix]
+            extra += (["--json"] if args.json else []) + (["--strict"] if args.strict else [])
+            return probe_main(extra)
 
         if args.cmd == "selftest":
             return _cmd_selftest(args)

@@ -1,7 +1,7 @@
 {
   "generator": "allin-governance",
-  "version": "2.5.17",
-  "generated_at": "2026-11-29 10:27:47 +0800",
+  "version": "2.5.18",
+  "generated_at": "2026-11-29 10:46:24 +0800",
   "note": "快照清单。sha256 对不上 = 该文件被手改或被别的版本覆盖过。升级用 init --force。",
   "gates": [
     "g00-meta",
@@ -21,8 +21,8 @@
   ],
   "files": {
     "scripts/secret-scan-allowlist.txt": "sha256:6b6d70b2ae8b2f66b761bee10e5f89b7672a1a05fca1daf65f74ea2de75736f0",
-    "tools/gate/governance/README.md": "sha256:99ab92ff49a749c9c7c9bdf82b699a99f49cb289883ad0648dcfb8e4015e8840",
-    "tools/gate/governance/RULES.md": "sha256:a1f50fcaf6a8568a287faf131d36d957acf394f5cc5b9e6ce3515c4ada843a7b",
+    "tools/gate/governance/README.md": "sha256:362fc4d952d3f200d5a48b3b4b8fd2b817962152373228ddb0f098f22778df69",
+    "tools/gate/governance/RULES.md": "sha256:796d3f763b8a02235785657d496324ad797130182de7ba7b2324e576d6641bbc",
     "tools/gate/governance/baseline/g00-meta.txt": "sha256:cea32f53dbf55f505cd62624626d3f9de0655923723bb0e564312ff3ed96ba80",
     "tools/gate/governance/baseline/g01-paths.txt": "sha256:88f0be220f01c1fb169dd5a34f0368875ae3dc5b6718e40186d20e8d4d4bc45c",
     "tools/gate/governance/baseline/g03-credentials.txt": "sha256:7cbe2f947ee153e3b5a505e899604a0bf4e49773eb5f0a78dee43fd050f3b742",
@@ -39,7 +39,7 @@
     "tools/gate/governance/baseline/g20-facts.txt": "sha256:a552503a00d6f57fc8bf5bae4db164eb374e47698d92a0a1bc87d533543d5e6b",
     "tools/gate/governance/gates/g00_meta.py": "sha256:951da11746bf4bf1576198fd9ca91cc170c04e496196637cd9695d038a926977",
     "tools/gate/governance/gates/g01_paths.py": "sha256:c421e4e28910169d235a9523e638023fc4c8bb4579329a64caa5403ce3052d21",
-    "tools/gate/governance/gates/g03_credentials.py": "sha256:b19dc9ac33f6b47e9eda4c2fe87da31630988853d586a4d255f3a02e915afd3b",
+    "tools/gate/governance/gates/g03_credentials.py": "sha256:03c432c09a216c4735e4f27c5374a0e671f9a646ca5e7d87c1e52744ac3c73c7",
     "tools/gate/governance/gates/g04_push_evidence.py": "sha256:543b9cb15975c0898966d29b2e724da2562565de0d6b5677169d3e4a0e1ce35d",
     "tools/gate/governance/gates/g05_hygiene.py": "sha256:b93a284a3aeb5348680eef7185870685934c863efd90bed20245fc31f66ced8b",
     "tools/gate/governance/gates/g06_numbering.py": "sha256:147c01955a2adf75821df55dd759b26211fc74b6a6e1b3ec8a4e3002d951796e",
