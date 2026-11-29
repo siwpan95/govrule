@@ -1,15 +1,15 @@
 {
   "schema": "govrule/receipt-consume/v1",
   "receipt_id": "20261129T013839Z-f34a61",
-  "verified_at": "2026-11-29T01:38:51+00:00",
+  "verified_at": "2026-11-29T01:44:52+00:00",
   "verification": {
     "phase": "consume",
     "verifier": "self",
     "target": "allin-governance==2.5.14",
     "cmd": "pip download + --require-hashes + -m --version",
     "observed": "steps=6",
-    "status": "incomplete",
-    "ok": false,
+    "status": "pass",
+    "ok": true,
     "detail": [
       {
         "step": "download",
@@ -51,8 +51,12 @@
       },
       {
         "step": "timestamp",
-        "status": "skipped",
-        "detail": "未给 --token：未验时间证明"
+        "ok": true,
+        "detail": {
+          "attested_time": "Nov 29 01:44:39 2026 GMT",
+          "chain_verified": true
+        },
+        "status": "pass"
       }
     ]
   }

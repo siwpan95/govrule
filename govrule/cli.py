@@ -1255,6 +1255,8 @@ def main(argv: list[str] | None = None) -> int:
     _rr.add_argument("--no-fetch", action="store_true")
     _rr.add_argument("--orders-dir", type=Path, default=None)
     _rr.add_argument("--require-order", action="store_true")
+    _rr.add_argument("--allow-verify-fail", action="store_true")
+    _rr.add_argument("--tsa", default="")
     _rr.add_argument("--sign", action="store_true")
     _rr.add_argument("--identity-dir", type=Path, default=None)
     _rr.add_argument("--dir", type=Path, default=None)
@@ -1706,6 +1708,10 @@ def main(argv: list[str] | None = None) -> int:
                     argv += ["--orders-dir", str(args.orders_dir)]
                 if getattr(args, "require_order", False):
                     argv.append("--require-order")
+                if getattr(args, "allow_verify_fail", False):
+                    argv.append("--allow-verify-fail")
+                if getattr(args, "tsa", ""):
+                    argv += ["--tsa", args.tsa]
                 for a in args.artifact:
                     argv += ["--artifact", str(a)]
                 if args.sign:

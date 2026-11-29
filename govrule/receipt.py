@@ -193,6 +193,7 @@ def main(argv: list[str] | None = None) -> int:
     rec.add_argument("--no-fetch", action="store_true", help="不抓索引 JSON（离线/索引不可达时）")
     rec.add_argument("--orders-dir", type=Path, default=None)
     rec.add_argument("--require-order", action="store_true", help="必须绑定真实订单")
+    rec.add_argument("--tsa", default="", help="写入后向该 TSA 申请 RFC3161 时间戳（如 http://timestamp.digicert.com）")
     rec.add_argument("--allow-verify-fail", action="store_true",
                      help="验证命令失败也记录（默认拒绝：发布回执不能带失败证据进交付）")
     rec.add_argument("--sign", action="store_true")
@@ -237,7 +238,18 @@ def main(argv: list[str] | None = None) -> int:
         if args.sign:
             from . import identity
             r = identity.sign(r, args.identity_dir)
-        print(f"receipt: {write(r, args.dir)}")
+        path = write(r, args.dir)
+        print(f"receipt: {path}")
+        # 时间戳是**旁路文件**，不改回执本身：拿不到就告警，不让「网络抖动」变成
+        # 「交付失败」。消费侧要验链时用 `consume-verify --token <.tsr> --cafile <根>`。
+        if args.tsa:
+            from . import timestamp as _ts
+            try:
+                info = _ts.request(path, tsa=args.tsa, out_dir=path.parent)
+                token = Path(info.get("token", ""))
+                print(f"timestamp: {token}（{info.get('attested_time') or info.get('status')}）")
+            except Exception as exc:                      # noqa: BLE001
+                print(f"warning: 时间戳申请失败（不影响回执）：{exc}", file=sys.stderr)
         return 0
     if args.action == "list":
         rows = load_all(args.dir)

@@ -1,0 +1,63 @@
+{
+  "schema": "govrule/receipt-consume/v1",
+  "receipt_id": "20261129T014530Z-63d13d",
+  "verified_at": "2026-11-29T01:45:42+00:00",
+  "verification": {
+    "phase": "consume",
+    "verifier": "self",
+    "target": "allin-governance==2.5.14",
+    "cmd": "pip download + --require-hashes + -m --version",
+    "observed": "steps=6",
+    "status": "pass",
+    "ok": true,
+    "detail": [
+      {
+        "step": "download",
+        "ok": true,
+        "detail": {
+          "wheel_rc": 0,
+          "sdist_rc": 0
+        },
+        "status": "pass"
+      },
+      {
+        "step": "digest",
+        "ok": true,
+        "detail": {
+          "checked": {
+            "allin_governance-2.5.14-py3-none-any.whl": true
+          },
+          "not_downloaded": []
+        },
+        "status": "pass"
+      },
+      {
+        "step": "install",
+        "ok": true,
+        "detail": "",
+        "status": "pass"
+      },
+      {
+        "step": "version",
+        "ok": true,
+        "detail": "allin-governance 2.5.14",
+        "status": "pass"
+      },
+      {
+        "step": "signature",
+        "ok": true,
+        "detail": "ok",
+        "status": "pass"
+      },
+      {
+        "step": "timestamp",
+        "ok": true,
+        "detail": {
+          "attested_time": "Nov 29 01:45:44 2026 GMT",
+          "chain_verified": true
+        },
+        "status": "pass"
+      }
+    ]
+  }
+}

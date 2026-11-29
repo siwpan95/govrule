@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## 1.31.5 — 2026-11-29
+
+### 回执拒绝失败证据 + 可选 RFC3161 时间戳
+
+- `receipt record` 默认拒绝「验证命令非 0」的回执（上传后索引未刷新时踩到过，
+  失败证据被当成交付凭证、订单照样 delivered）；确需留档加 `--allow-verify-fail`；
+- `receipt record --tsa <url>`：写入后向 TSA 申请 RFC3161 时间戳，旁路存 `<sha256>.tsr`，
+  不改回执本体；申请失败只告警，不让网络抖动变成交付失败；
+- CLI 之前没转发 `--allow-verify-fail` / `--tsa`，一并补上（参数表与转发白名单两处）。
+
+实测：DigiCert TSA 时间戳 `chain_verified=True`；
+`consume-verify` 六项全过（download/digest/install/version/signature/timestamp）→ pass。
+312 单测通过。
+
 ## 1.31.4 — 2026-11-29
 
 ### `run --order-id` 不带 `--record-dir` 会出声
