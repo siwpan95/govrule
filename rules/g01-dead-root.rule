@@ -30,6 +30,12 @@ evidence cite=line.span expected="仓内相对路径或盘符变量" found=line.
 severity blocking
 applies platforms=[nt, posix]
 
+# 生成物整份豁免（口径同参照 g01 的 is_generated：文件头 2048 字符含标记）。
+# 派生索引（facts/kb*.json 等）必然抄着写作当天的历史路径，判它等于判
+# 「历史记录里有旧路径」——那是事实，不是缺陷。放在最前面：整份文件的结论
+# 优先于逐行豁免的分类，否则同一份生成物会被记成 generated 与 url 两种。
+exempt  generated   when generated()
+
 exempt  url         when matches(line, /:\/\//)
 # 曾有一条 `escape` 豁免把含 `\\` 的行整条放过。实测它让 JS 里
 # `F:\\Libre\\program` 这类**真实**路径漏报（影子比对抓到的），已删除。

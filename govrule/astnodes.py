@@ -101,6 +101,12 @@ class Evidence:
     found: Expr | None = None
 
 
+#: 谓词表（名字 → 参数个数）。**只有这一份**：求值器与类型检查都读它。
+#: 教训：两处各写一份，新增谓词时 check 会把规则判成「未知函数」——
+#: 1.31.9 加 `generated()` 时 47 个 selftest 用例就是这么一起红的。
+PREDICATE_ARITY = {"matches": 2, "is-dead": 1, "generated": 0}
+
+
 @dataclass
 class Rule:
     rule_id: str

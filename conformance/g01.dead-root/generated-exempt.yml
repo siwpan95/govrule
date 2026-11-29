@@ -1,0 +1,15 @@
+# 生成物整份豁免：文件头出现生成标记 → 整份不判（与参照 g01 的 is_generated 同口径）。
+# 里面故意放一条**必死**的盘符路径：靠「文件头声明」过关，而不是靠路径碰巧存在。
+# 少一行 _note，这个用例就该红——对照组是 backslash.yml（同样形状，无标记）。
+id: generated-exempt
+rule: g01.dead-root
+expect_exit: 0
+expect_reason: ok
+expect_findings: []
+ref_expect: agree
+files:
+  facts/kb.json: |
+    {
+      "_note": "DO NOT EDIT — 派生索引（原文在各仓 docs/）",
+      "old_root": "${DRIVE}:/archive/old-project/docs"
+    }

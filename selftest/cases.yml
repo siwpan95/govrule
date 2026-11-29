@@ -507,7 +507,7 @@ cases:
         # 机器事实（分区）
 
         > **时点** 2026-11-28
-        > 本机发布区在 D:\projects\repos
+        > 本机发布区在 ${TMPROOT}
   - id: g20-self-anchor-ok-byname
     rule: g20-identity
     expect: pass
@@ -517,7 +517,7 @@ cases:
         # 机器事实（分区）
 
         > **时点** 2026-11-28
-        > @SIWPAN 本机发布区在 D:\projects\repos
+        > @SIWPAN 本机发布区在 ${TMPROOT}
   - id: g20-self-anchor-ok-byhost
     rule: g20-identity
     expect: pass
@@ -527,7 +527,7 @@ cases:
         # 机器事实（分区）
 
         > **时点** 2026-11-28
-        > 本机发布区在 D:\projects\repos（@`SIWPAN` 自述）
+        > 本机发布区在 ${TMPROOT}（@`SIWPAN` 自述）
   - id: g20-self-ownership-missing
     rule: g20-identity
     expect: F-SELF-OWNERSHIP

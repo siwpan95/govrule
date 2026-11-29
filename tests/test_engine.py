@@ -4932,4 +4932,87 @@ class TestLedgerGap(unittest.TestCase):
         assert data["unbooked"] == ["2026-11-02"]
         assert "未入账 **1** 天" in out.read_text(encoding="utf-8")
 
+class TestNamespaceShadow(unittest.TestCase):
+    """R6：从父目录 `python -m govrule` 不得被同名目录遮蔽（实测现场，不是假想）。
 
+    现场：`python -m` 把 cwd 放进 sys.path[0]，发布区根下的 `govrule/`（**仓根**，
+    不是包）被当成命名空间包；`govrule.facts` 于是先命中仓根里的 `facts/` 数据目录，
+    报 `ImportError: cannot import name 'EXTRACTORS' from 'govrule.facts' (unknown location)`。
+    报错指向一个「看起来存在」的模块，比「直接报找不到」更难查。
+
+    这里跑的就是那条命令，cwd 取仓根的父目录——CI 的 checkout 布局下同样成立
+    （`pip install -e .` 装的是 meta-path finder，挡不住先命中的命名空间包）。
+    """
+
+    def test_module_entry_runs_from_parent_dir(self):
+        import os
+        import subprocess
+        repo = Path(__file__).resolve().parents[1]
+        env = dict(os.environ)
+        env.pop("PYTHONPATH", None)
+        proc = subprocess.run([sys.executable, "-m", "govrule", "--version"],
+                              cwd=str(repo.parent), env=env, capture_output=True,
+                              encoding="utf-8", errors="replace", timeout=180)
+        self.assertEqual(proc.returncode, 0, (proc.stderr or "")[-1200:])
+        self.assertIn("govrule", proc.stdout)
+
+GEN_RULE = """rule t.gen
+code    F-DEAD-ROOT
+scope   repo "**/*"
+select  each file
+extract text-lines()
+where   matches(line, /[A-Za-z]:/) and is-dead(line)
+assert  count == 0
+evidence cite=line.span expected="仓内相对路径" found=line.text
+severity blocking
+applies platforms=[nt, posix]
+
+exempt  generated   when generated()
+"""
+
+
+# 测试数据按行拼装：嵌在源码里的换行转义在 5000 行的文件里读不清，也容易被行尾策略改写
+_NL = chr(10)
+
+
+class TestGeneratedExemption(unittest.TestCase):
+    """R3：生成物整份豁免 —— 文件头声明「DO NOT EDIT」的文件不参与判定。
+
+    这条能力原先只有参照实现有（g01 的 `is_generated()`），DSL 表达不出来，
+    于是 agent 只能在自己的 `.govrule.yml` 里按路径排除 `facts/kb*.json`：
+    能用，但每个仓都要手写一遍，而且那是「按路径猜」，不是「按声明判」。
+    """
+
+    DEAD = "Z:/__govrule_no_such_dir__/x"
+
+    def _run(self, files: dict[str, str]):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        for rel, text in files.items():
+            target = root / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+        return evaluate(parse(GEN_RULE, "t.rule")[0], Repo(root))
+
+    def test_generated_file_is_exempt(self):
+        body = _NL.join(['{', '  "_note": "DO NOT EDIT — 派生索引",',
+                        '  "old": "' + self.DEAD + '"', '}', ''])
+        res = self._run({"facts/kb.json": body})
+        self.assertIs(res.verdict, Verdict.PASS)
+        self.assertEqual(res.exempted.get("generated"), 1)
+
+    def test_same_content_without_marker_fails(self):
+        # 对照组：少一行标记就必须红。没有这条，豁免测试证明不了任何东西。
+        body = _NL.join(['{', '  "old": "' + self.DEAD + '"', '}', ''])
+        res = self._run({"facts/kb.json": body})
+        self.assertIs(res.verdict, Verdict.FAIL)
+        self.assertEqual(len(res.findings), 1)
+
+    def test_marker_outside_head_does_not_exempt(self):
+        # 标记只在头 2048 字符内算（同参照口径）：否则「文末附注」也能整份豁免
+        filler = ("# " + "x" * 200 + _NL) * 12
+        res = self._run({"src/a.py": filler + "# DO NOT EDIT" + _NL
+                         + "path = '" + self.DEAD + "'" + _NL})
+        self.assertIs(res.verdict, Verdict.FAIL)
+        self.assertEqual(len(res.findings), 1)

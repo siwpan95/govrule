@@ -17,7 +17,8 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
-from .astnodes import Assertion, BinOp, Call, Ident, Int, Member, Regex, Rule, Str, StructuredAssert, Unary
+from .astnodes import (PREDICATE_ARITY, Assertion, BinOp, Call, Ident, Int, Member, Regex, Rule,
+                       Str, StructuredAssert, Unary)
 from .diagnostics import CODES, Diagnostic, DiagnosticError
 from .facts import EXTRACTORS, Item, Repo, extract_text_lines
 from .values import Verdict
@@ -257,6 +258,10 @@ def _value(expr, item: Item):
     if isinstance(expr, Call):
         if expr.name == "is-dead" and len(expr.args) == 1:
             return _is_dead(str(_value(expr.args[0], item)))
+        if expr.name == "generated" and not expr.args:
+            # 文件级事实，与 line 无关：判据关心的是「这份文件归谁维护」，
+            # 不是「这一行写了什么」。所以它是谓词，不是抽取器。
+            return item.generated
         if expr.name == "matches" and len(expr.args) == 2:
             subject = _value(expr.args[0], item)
             pattern = _value(expr.args[1], item)
@@ -264,7 +269,8 @@ def _value(expr, item: Item):
             return re.search(pattern, str(subject)) is not None
         raise DiagnosticError(Diagnostic(
             "E-PARSE-EXPR", item.path, item.line, item.col,
-            f"未知的函数 {expr.name}", expected="matches(值, /正则/)", found=expr.name))
+            f"未知的函数 {expr.name}",
+            expected=" / ".join(PREDICATE_ARITY), found=expr.name))
 
     if isinstance(expr, BinOp):
         if expr.op == "and":

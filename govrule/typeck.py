@@ -13,7 +13,8 @@
 
 from __future__ import annotations
 
-from .astnodes import BinOp, Call, Ident, Int, Member, Regex, Rule, Str, StructuredAssert, Unary
+from .astnodes import (PREDICATE_ARITY, BinOp, Call, Ident, Int, Member, Regex, Rule, Str,
+                       StructuredAssert, Unary)
 from .diagnostics import Diagnostic, code_status
 
 #: 取值函数的签名：名字 -> (最少参数, 最多参数, 允许的 flag)
@@ -63,7 +64,7 @@ def type_of(expr) -> str:
             return "bool"
         return "unknown"
     if isinstance(expr, Call):
-        if expr.name in {"matches", "is-dead"}:
+        if expr.name in PREDICATE_ARITY:
             return "bool"
         return "unknown"
     return "unknown"
@@ -120,8 +121,9 @@ def _check_expr(expr, rule: Rule, where: str) -> list[Diagnostic]:
         elif expr.attr not in {"text", "span", "name", "path", "size"}:
             out.append(_err("E-TYPE-BINDING", rule.line, f"line 没有属性 {expr.attr}",
                             "text/span/name/path/size", expr.attr))
-    if isinstance(expr, Call) and expr.name not in {"matches", "is-dead"}:
-        out.append(_err("E-TYPE-BINDING", rule.line, f"未知函数 {expr.name}", "matches / is-dead", expr.name))
+    if isinstance(expr, Call) and expr.name not in PREDICATE_ARITY:
+        out.append(_err("E-TYPE-BINDING", rule.line, f"未知函数 {expr.name}",
+                        " / ".join(PREDICATE_ARITY), expr.name))
     for child in _children(expr):
         out.extend(_check_expr(child, rule, where))
     return out

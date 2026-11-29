@@ -150,6 +150,10 @@ def materialize(case: Case, root: Path) -> None:
             body = str(text)
             for k, v in SUBSTITUTIONS.items():
                 body = body.replace(k, v)
+            # ${TMPROOT}：临时仓自己的绝对路径（正斜杠）。用例要断言「本机路径存在」时
+            # 必须用它——写死 `D:/projects/repos` 会让同一份用例只在作者那台机器上绿
+            # （实测：换机后 g20 两条 valid 用例直接误报 F-SELF-OWNERSHIP）。
+            body = body.replace("${TMPROOT}", str(Path(root).resolve()).replace("\\", "/"))
             p.write_text(body, encoding="utf-8")
 
 

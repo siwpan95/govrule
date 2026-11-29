@@ -1,5 +1,45 @@
 # CHANGELOG
 
+## 1.31.9 — 2026-11-29
+
+### 一处「能表达」一处「能用」：生成物整份豁免（R3）+ 父目录调用不再被遮蔽（R6）
+
+**R3 `generated()`：DSL 终于能表达「整份文件豁免」。**
+参照实现（allin-governance g01）一直有 `is_generated()`：文件头含生成标记就整份不判。
+DSL 表达不出来，agent 只能在 `.govrule.yml` 里按路径排除 `facts/kb*.json`——
+能用，但每个仓都得手写，而且是「按路径猜」，不是「按声明判」。
+
+- `Item.generated`：抽取时按文件算一次（头 2048 字符、小写包含标记）；标记集合与参照
+  `GENERATED_MARKERS` **逐字相同**（差一个词，shadow 就会把标记差异记成判定差异）；
+- `generated()` 是**谓词**不是抽取器：它答的是「这份文件归谁维护」，与 `line` 无关；
+- g01 把 `exempt generated when generated()` 放在豁免列表首位（整份结论优先于逐行分类）；
+- 效果：agent 删掉 `.govrule.yml` 后 g01 仍 pass，并如实报 `exempted [generated=8]`
+  ——豁免可见，不是「悄悄少了 8 条」；
+- conformance 增 `generated-exempt`（18 例）；单测 3 条，含「少一行标记就必须红」的对照组
+  和「标记在头 2048 字符之外不算」。
+
+**R6 从父目录 `python -m govrule` 不再被同名目录遮蔽。**
+`cd repos && python -m govrule` 报 `ImportError: cannot import name 'EXTRACTORS'
+from 'govrule.facts' (unknown location)`。根因两层：仓根目录（不是包）被当成命名空间包，
+而命名空间包的 `__path__` 是所有同名目录的合集，`govrule.facts` 于是先命中仓根里的
+`facts/` **数据目录**。报错指向一个「看起来存在」的模块，比「找不到」更难查。
+
+- `__main__.py` 检测到遮蔽后把 `__path__` 收窄到真包并执行真包 `__init__`——
+  不是给一句「请 cd 到仓根」，而是让它直接能用；
+- 回归测试跑的就是那条命令，cwd 取仓根的父目录（CI 的 checkout 布局下同样成立）。
+
+**顺带修掉一条与机器相关的自测误报（不是本次改动引入，是换机后暴露的）。**
+
+`selftest` 的 g20 两条 valid 用例把发布区写成作者机器的 `D:/projects/repos`，
+
+换台机器就没有这个目录，ownership 半边必然误报 `F-SELF-OWNERSHIP`——用例本身在判「跑测的机器」。
+
+新增 `${TMPROOT}` 占位符（临时仓自己的绝对路径，只在建临时仓时展开），三条用例改用它。
+
+
+
+317 测试通过（+4）；conformance 18 例；selftest 56 例**失败 0**（原 2）；四仓 `run` 全 pass。
+
 ## 1.31.8 — 2026-11-29
 
 ### 状态锁修两处真 bug（Windows EACCES + 陈旧锁接管不可能成功）
