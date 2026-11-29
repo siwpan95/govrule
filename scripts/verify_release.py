@@ -20,6 +20,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
+sys.path.insert(0, str(ROOT))
+from govrule.receipt import body as _body, package_version  # noqa: E402
+
 
 def find_receipt(version: str) -> Path | None:
     d = ROOT / "evidence" / "receipts"
@@ -33,9 +36,9 @@ def find_receipt(version: str) -> Path | None:
             data = json.loads(p.read_text(encoding="utf-8"))
         except Exception:                               # noqa: BLE001
             continue
-        if (data.get("subject") or {}).get("version") != version:
+        if package_version(data)[1] != version:
             continue
-        at = data.get("at", "")
+        at = _body(data).get("at", "")
         if at >= best_at:
             best, best_at = p, at
     return best
@@ -56,7 +59,7 @@ def pick_token(receipt: Path, token_arg: str | None) -> Path | None:
     d = ROOT / "evidence" / "timestamps"
     if not d.is_dir():
         return None
-    rid = json.loads(receipt.read_text(encoding="utf-8")).get("receipt_id", "")
+    rid = _body(json.loads(receipt.read_text(encoding="utf-8"))).get("receipt_id", "")
     sha = hashlib.sha256(receipt.read_bytes()).hexdigest()
     cands = sorted(d.glob(f"{sha}.tsr")) + sorted(d.glob(f"{rid}-*.tsr"))
     for cand in cands:
@@ -80,9 +83,9 @@ def latest_version() -> str | None:
             data = json.loads(p.read_text(encoding="utf-8"))
         except Exception:                               # noqa: BLE001
             continue
-        at = data.get("at", "")
+        at = _body(data).get("at", "")
         if at >= best_at:
-            best, best_at = (data.get("subject") or {}).get("version"), at
+            best, best_at = package_version(data)[1], at
     return best
 
 

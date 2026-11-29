@@ -23,7 +23,52 @@ import sys
 import subprocess
 from pathlib import Path
 
-SCHEMA = "govrule/receipt/v2"
+SCHEMA = "govrule/receipt/v3"
+
+#: in-toto Statement v1 的三件套（规范原文：`_type` 恒为这个 URI；`subject` 每项 MUST 带
+#: `digest`；`predicateType` 标识 predicate 的类型）。我们的业务字段一律放 `predicate`：
+#: 只认 Statement 的工具看得见标准面，看不见私货，也就不必为我们的字段做特例。
+STATEMENT_TYPE = "https://in-toto.io/Statement/v1"
+PREDICATE_TYPE = "https://govrule.dev/attestation/receipt/v3"
+
+
+def body(r: dict) -> dict:
+    """业务字段所在层：v3 在 `predicate`，v2 在顶层。
+
+    读侧兼容不是客气：`evidence/receipts/` 里已有的回执是既成事实，
+    flow / orders / verify_release 不该因为格式升级就集体失忆。
+    """
+    pred = r.get("predicate")
+    return pred if isinstance(pred, dict) else r
+
+
+def artifacts(r: dict) -> list[dict]:
+    """制品清单（file / bytes / sha256）。v3 在 predicate 里也留一份，供本地复算。"""
+    arts = body(r).get("artifacts")
+    if isinstance(arts, list):
+        return arts
+    subj = r.get("subject")
+    return (subj.get("artifacts") or []) if isinstance(subj, dict) else []
+
+
+def receipt_id(r: dict) -> str:
+    return str(body(r).get("receipt_id") or "")
+
+
+def package_version(r: dict) -> tuple[str, str]:
+    """包名与版本。v3 在 predicate 顶层，v2 在 `subject` 里（`subject` 是对象不是数组）。"""
+    b = body(r)
+    pkg, ver = b.get("package"), b.get("version")
+    subj = r.get("subject")
+    if isinstance(subj, dict):                       # v2：subject 装的是业务字段
+        pkg = pkg or subj.get("package")
+        ver = ver or subj.get("version")
+    return str(pkg or ""), str(ver or "")
+
+
+def links(r: dict) -> dict:
+    v = body(r).get("links")
+    return v if isinstance(v, dict) else {}
 
 
 def _now() -> str:
@@ -120,23 +165,35 @@ def build(package: str, version: str, artifacts: list[Path], index: str,
         })
 
     return {
+        # 标准面：只放 in-toto 认识的东西
         "schema": SCHEMA,
-        "receipt_id": _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-                      + "-" + secrets.token_hex(3),
-        "at": _now(),
-        "subject": {"package": package, "version": version, "artifacts": arts},
-        "links": {"order_id": order_id, "run_id": run_id, "verdict": verdict},
-        "delivery": {"index": index, "url": url, "observed": observed},
-        "verification": verifications,
-        "actor": {"id": actor or os.environ.get("GOVRULE_ACTOR", "unknown"),
-                  "identity_kind": "local-ed25519", "verified": False},
+        "_type": STATEMENT_TYPE,
+        # subject 只放 name + digest.sha256：规范明确「按 digest 匹配，与内容类型无关」，
+        # 字节数这类私货留给 predicate.artifacts，免得读 Strict 校验的实现被我们绊倒。
+        "subject": [{"name": a["file"], "digest": {"sha256": a["sha256"]}} for a in arts],
+        "predicateType": PREDICATE_TYPE,
+        # 业务面：我们自己要用的全在这里
+        "predicate": {
+            "receipt_id": _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+                          + "-" + secrets.token_hex(3),
+            "at": _now(),
+            "package": package,
+            "version": version,
+            "artifacts": arts,
+            "links": {"order_id": order_id, "run_id": run_id, "verdict": verdict},
+            "delivery": {"index": index, "url": url, "observed": observed},
+            "verification": verifications,
+            "actor": {"id": actor or os.environ.get("GOVRULE_ACTOR", "unknown"),
+                      "identity_kind": "local-ed25519", "verified": False},
+        },
     }
 
 
 def write(receipt: dict, base: Path | None = None) -> Path:
     d = Path(base) if base else Path("evidence/receipts")
     d.mkdir(parents=True, exist_ok=True)
-    target = d / f"{receipt['receipt_id']}.json"
+    # 文件名用读侧助手取：v3 的 receipt_id 在 predicate 下（曾经这里直接下标，换格式即 KeyError）
+    target = d / f"{receipt_id(receipt)}.json"
     tmp = target.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     os.replace(tmp, target)
@@ -144,6 +201,13 @@ def write(receipt: dict, base: Path | None = None) -> Path:
 
 
 def load_all(base: Path | None = None) -> list[dict]:
+    """读回执目录，**按 schema 认回执**。
+
+    这个目录里也可能躺着别的东西：`evidence/receipts/` 历史上同时收过时间戳记录
+    （`<sha256>.json`，字段是 tsa/serial/imprint）。它们没有 package/version，
+    混进列表会让 `receipt list` 直接 TypeError——实测就是这么崩的。
+    「目录里所有 json 都是回执」是个假设，不是事实。
+    """
     d = Path(base) if base else Path("evidence/receipts")
     if not d.is_dir():
         return []
@@ -152,16 +216,19 @@ def load_all(base: Path | None = None) -> list[dict]:
         if p.name.endswith(".consume.json"):
             continue
         try:
-            out.append(json.loads(p.read_text(encoding="utf-8")))
+            data = json.loads(p.read_text(encoding="utf-8"))
         except Exception:                               # noqa: BLE001
             continue
+        if not str(data.get("schema", "")).startswith("govrule/receipt/"):
+            continue
+        out.append(data)
     return out
 
 
 def verify_artifacts(receipt: dict, search_dirs: list[Path]) -> tuple[bool, list[str]]:
     """拿本地制品字节重算摘要——回执能不能站住，靠这个，不靠签字。"""
     problems = []
-    for art in receipt.get("subject", {}).get("artifacts", []):
+    for art in artifacts(receipt):
         found = None
         for d in search_dirs:
             cand = Path(d) / art.get("file", "")
@@ -257,13 +324,15 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(rows, ensure_ascii=False, indent=2))
             return 0
         for r in rows:
-            s = r.get("subject", {})
-            v = r.get("verification", [])
+            # v2 的 package/version 在 subject 里、v3 在 predicate 里：一律走读侧助手，
+            # 不要在展示层再写一遍「字段在哪」——那是三种写法里最容易忘的一种。
+            pkg, ver = package_version(r)
+            v = body(r).get("verification", [])
             if isinstance(v, dict):
                 v = [v]
             v = v or [{}]
-            print(f"{r['receipt_id']:<26} {s.get('package')}=={s.get('version'):<10} "
-                  f"{len(s.get('artifacts', []))} art. "
+            print(f"{receipt_id(r):<26} {pkg}=={ver:<10} "
+                  f"{len(artifacts(r))} art. "
                   f"verify={'ok' if any(x.get('ok') for x in v) else '未验/失败'}")
         return 0
 
@@ -324,11 +393,10 @@ def consume_verify(receipt_path: Path, *, python: str | None = None,
     import venv
 
     data = json.loads(Path(receipt_path).read_text(encoding="utf-8"))
-    subject = data.get("subject") or {}
-    pkg, ver = subject.get("package", ""), subject.get("version", "")
-    arts = subject.get("artifacts") or []
+    pkg, ver = package_version(data)
+    arts = artifacts(data)
     if not pkg or not ver or not arts:
-        return {"ok": False, "reason": "回执缺 subject.package/version/artifacts"}
+        return {"ok": False, "reason": "回执缺 package/version/artifacts（v3 在 predicate 下）"}
 
     py = python or sys.executable
     tmp = Path(workdir) if workdir else Path(tempfile.mkdtemp(prefix="govrule-consume-"))

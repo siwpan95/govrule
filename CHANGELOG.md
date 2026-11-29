@@ -1,5 +1,41 @@
 # CHANGELOG
 
+## 1.31.10 — 2026-11-29
+
+### 回执改成 in-toto Statement v1（R15）：标准面给工具，业务面给自己
+
+回执是这条链上唯一「要给第三方看」的产物，却一直是自定格式：别人要读先读我们的文档，
+SLSA / in-toto 的工具链一个也用不上。现在外层就是 Statement v1：
+
+```json
+{"schema": "govrule/receipt/v3",
+ "_type": "https://in-toto.io/Statement/v1",
+ "subject": [{"name": "govrule-1.31.10-py3-none-any.whl",
+              "digest": {"sha256": "..."}}],
+ "predicateType": "https://govrule.dev/attestation/receipt/v3",
+ "predicate": {"receipt_id": "...", "package": "...", "version": "...",
+               "artifacts": [...], "links": {...}, "delivery": {...},
+               "verification": [...], "actor": {...}}}
+```
+
+- `subject` 只放 `name` + `digest.sha256`：规范限定「按 digest 匹配，与内容类型无关」，
+  字节数这类私货留在 `predicate.artifacts`，不拿它去为难严格校验的实现；
+- 读侧五个助手（`body/artifacts/package_version/links/receipt_id`）同时认 v2 与 v3——
+  目录里已有的回执是既成事实，不该因为升级就失忆；写侧只写 v3；
+- **签名位置跟着走**：`actor` 在 `predicate` 里，`identity.sign/verify` 按同一层取字段。
+  这一处最容易漏：一处在顶层找 actor、另一处在 predicate 里签，结果是「签了但永远验不过」。
+
+换格式时暴露并修掉两个**既有** bug（与本次改动无关，是这条路走一遍才踩到的）：
+
+- `receipt.write` 直接下标 `receipt['receipt_id']` → 格式一变就 KeyError；
+- `receipt list` 把 `evidence/receipts/` 里所有 JSON 当回执，而该目录还躺着时间戳记录
+  （`<sha256>.json`，字段是 tsa/serial/imprint）→ 早已会 TypeError。现在按 schema 认回执。
+
+依据：in-toto Attestation Framework `spec/v1/statement.md`（2026-11-29 直读）。
+设计取舍与代价记在 `docs/设计决策.md` #10。
+
+323 测试通过（+6）；四仓 `run` 全 pass。
+
 ## 1.31.9 — 2026-11-29
 
 ### 一处「能表达」一处「能用」：生成物整份豁免（R3）+ 父目录调用不再被遮蔽（R6）

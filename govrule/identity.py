@@ -64,11 +64,22 @@ def _canonical(record: dict) -> bytes:
     return json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
+def _body(record: dict) -> dict:
+    """业务字段层：v3 回执（in-toto Statement）把业务放在 `predicate`，其余记录在顶层。
+
+    签名与验签都必须按同一层取字段：一处在顶层找 `actor`、另一处在 predicate 里签，
+    结果就是「签了但永远验不过」——这类错只在验签时才暴露，代价最高。
+    """
+    pred = record.get("predicate")
+    return pred if isinstance(pred, dict) else record
+
+
 def _record_kind(record: dict) -> str:
     """从记录自身判断它是什么：有 receipt_id 是回执，有 run_id 是执行记录。"""
-    if record.get("receipt_id"):
+    b = _body(record)
+    if b.get("receipt_id"):
         return "receipt-signing"
-    if record.get("run_id"):
+    if b.get("run_id"):
         return "record-signing"
     return "record-signing"
 
@@ -93,8 +104,11 @@ def sign(record: dict, base: Path | None = None,
                                          serialization.PublicFormat.Raw)
     # 先把 actor.verified 置为最终值，再签——否则签的是「改之前」的内容，必然验不过
     out = dict(record)
-    if isinstance(out.get("actor"), dict):
-        actor = dict(out["actor"])
+    if isinstance(out.get("predicate"), dict):
+        out["predicate"] = dict(out["predicate"])     # 别改调用方传进来的对象
+    body = _body(out)
+    if isinstance(body.get("actor"), dict):
+        actor = dict(body["actor"])
         if actor.get("id") in (None, "", "unknown"):
             # 签名时把登记名补上：verified=true 却 id=unknown 是自相矛盾
             pub_doc = d / "public.json"
@@ -102,7 +116,7 @@ def sign(record: dict, base: Path | None = None,
                 name = json.loads(pub_doc.read_text(encoding="utf-8")).get("name", "")
                 if name:
                     actor["id"] = name
-        out["actor"] = dict(actor, verified=True, key_fingerprint=fingerprint(pub))
+        body["actor"] = dict(actor, verified=True, key_fingerprint=fingerprint(pub))
     sig = priv.sign(_canonical(out))
     out["signature"] = {"alg": "ed25519", "key_fingerprint": fingerprint(pub),
                         # 签名时间：轮换/吊销后判「当时有效」要用它（TUF/Sigstore 同款要求）
@@ -656,7 +670,7 @@ def audit_legacy(trust_dir: Path, records_dirs: list[Path],
                     data = json.loads(rec.read_text(encoding="utf-8"))
                 except Exception:                       # noqa: BLE001
                     continue
-                actor = data.get("actor")
+                actor = _body(data).get("actor")
                 actor_fp = actor.get("key_fingerprint") if isinstance(actor, dict) else ""
                 sig_fp = (data.get("signature") or {}).get("key_fingerprint")
                 if fp not in {sig_fp, actor_fp}:

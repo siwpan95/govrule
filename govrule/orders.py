@@ -18,6 +18,8 @@ from pathlib import Path
 
 from zhuangtaiji.core.state_machine import GenericStateMachine
 
+from . import receipt as _rc
+
 SCHEMA = "govrule/order/v1"
 
 #: 状态表：意图 → 生产 → 质检 → 交付 → 关闭；拒绝/取消是旁路
@@ -108,20 +110,19 @@ def move(order_id: str, event: str, base: Path | None = None, actor: str = "",
         found = _find_receipt(receipt, receipt_dir)
         if found is None:
             return False, f"拒绝 {event}：回执不存在 {receipt}"
-        data = json.loads(found.read_text(encoding="utf-8"))
-        if data.get("schema", "").split("/")[-1] not in {"v1", "v2"}:
+        raw = json.loads(found.read_text(encoding="utf-8"))
+        if raw.get("schema", "").split("/")[-1] not in {"v1", "v2", "v3"}:
             return False, f"拒绝 {event}：{found} 不是回执文件"
         # 回执必须指向本订单：否则可以拿别人的交付凭证过关
-        linked = (data.get("links") or {}).get("order_id", "")
+        linked = _rc.links(raw).get("order_id", "")
         if linked != order_id:
             return False, (f"拒绝 {event}：回执 links.order_id={linked!r} 与订单 {order_id!r} 不符。"
                            "录制回执时加 --order-id，交付凭证不能张冠李戴")
-        receipt_id = data.get("receipt_id") or found.stem
+        rid = _rc.receipt_id(raw) or found.stem
+        pkg, ver = _rc.package_version(raw)
         rec.setdefault("receipts", []).append({
-            "receipt_id": receipt_id, "path": str(found),
-            "package": (data.get("subject") or {}).get("package", ""),
-            "version": (data.get("subject") or {}).get("version", ""),
-            "at": _now(),
+            "receipt_id": rid, "path": str(found),
+            "package": pkg, "version": ver, "at": _now(),
         })
     new_state, detail = m.trigger(event)
     if new_state is None:

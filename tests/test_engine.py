@@ -3921,8 +3921,10 @@ class TestReceipt(unittest.TestCase):
         r = receipt.build("pkg", "1.0.0", [art], "pypi",
                           verify_cmd=f'"{__import__("sys").executable}" -c "print(\'pkg 1.0.0\')"')
         r = identity.sign(r, root / "id")
-        assert any(v.get("ok") for v in r["verification"])
-        assert r["subject"]["artifacts"][0]["sha256"]
+        # 外层是 in-toto Statement（标准面），业务字段在 predicate 下
+        assert r["_type"] == receipt.STATEMENT_TYPE
+        assert r["subject"][0]["digest"]["sha256"]
+        assert any(v.get("ok") for v in receipt.body(r)["verification"])
 
         ok, problems = receipt.verify_artifacts(r, [dist])
         assert ok and not problems

@@ -89,21 +89,28 @@ def events_from_run(record: dict) -> list[dict]:
 
 
 def events_from_receipt(receipt: dict) -> list[dict]:
-    """回执 → deliver 事件：交付事实也进流水，链条才闭合。"""
-    rid = str(receipt.get("receipt_id") or "")
+    """回执 → deliver 事件：交付事实也进流水，链条才闭合。
+
+    字段取法统一走 `receipt` 的读侧助手（v3 在 predicate 下，v2 在顶层）：
+    流水是派生事实，不该因为回执换了外层格式就断链。
+    """
+    from . import receipt as _rc
+
+    rid = _rc.receipt_id(receipt)
     if not rid:
         return []
-    subj = receipt.get("subject") or {}
+    lk = _rc.links(receipt)
+    at = str(_rc.body(receipt).get("at") or "")
     evs = []
-    for a in subj.get("artifacts") or []:
+    for a in _rc.artifacts(receipt):
         evs.append({
             "schema": SCHEMA, "kind": "deliver",
-            "run_id": str((receipt.get("links") or {}).get("run_id") or ""),
-            "order_id": str((receipt.get("links") or {}).get("order_id") or ""),
+            "run_id": str(lk.get("run_id") or ""),
+            "order_id": str(lk.get("order_id") or ""),
             "receipt_id": rid,
             "target": {"path": a.get("file", ""), "revision": a.get("sha256", "")},
             "evidence_level": "observed", "emitter": "govrule",
-            "at": str(receipt.get("at") or ""),
+            "at": at,
         })
     for e in evs:
         e["event_id"] = hashlib.sha256(
