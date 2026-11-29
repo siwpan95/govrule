@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -39,6 +40,7 @@ from .values import Verdict
 GATE_MODULES = {
     "g01.dead-root": "g01_paths",
     "g03.credentials": "g03_credentials",
+    "g03b.encoded-credentials": "g03_credentials",
     "g05.big-file": "g05_hygiene",
     "g19.command-targets": "g19_docs_refs",
 }
@@ -46,7 +48,6 @@ GATE_MODULES = {
 #: 没有对照实现的规则：不是「漏测」，而是**另一边根本没有这条判据**。
 #: 如实列出来，比让它们从报告里消失更有信息量。
 NO_COUNTERPART = {
-    "g03b.encoded-credentials": "govrule 独有：Python g03 未实现 base64 复用检测",
     "g19.links-resolve": "门禁只判带顶层前缀的 path-ref；裸相对链接（`[A](missing.md)`）不在其判定面",
     "g08-deletion-evidence": "门禁要读 git 提交历史；夹具是无历史的临时仓，不可比",
 }
@@ -70,8 +71,12 @@ def _default_python() -> str:
     return sys.executable
 
 
-def _gate(python: str, prefix: str, module: str, root: Path) -> tuple[str, str]:
-    """跑一道 Python 门禁。返回 (状态, 说明)，状态 ∈ pass/fail/env/error。"""
+def _gate(python: str, prefix: str, module: str, root: Path) -> dict:
+    """跑一道 Python 门禁，区分**发现**与**阻断**。
+
+    `warned` 是门禁里与 govrule `severity=warn` 对齐的通道：只出现 WARN 不算阻断。
+    差分必须分两层比——只比退出码会把「两边都看见、都不拦」误判成「都没看见」。
+    """
     try:
         proc = subprocess.run(
             [python, "-m", f"{prefix}.{module}", "--root", str(root), "--quiet",
@@ -79,14 +84,21 @@ def _gate(python: str, prefix: str, module: str, root: Path) -> tuple[str, str]:
             capture_output=True, text=True, timeout=300,
         )
     except (OSError, subprocess.SubprocessError) as exc:
-        return "error", f"{type(exc).__name__}: {exc}"
-    tail = (proc.stdout or proc.stderr or "").strip().splitlines()
-    detail = tail[-1][:90] if tail else ""
-    if proc.returncode == 0:
-        return "pass", detail
-    if proc.returncode == 1:
-        return "fail", detail
-    return "env", f"exit {proc.returncode}：{detail}"
+        return {"state": "error", "detail": f"{type(exc).__name__}: {exc}",
+                "detected": False, "blocked": False}
+    out = (proc.stdout or "") + (proc.stderr or "")
+    lines = [ln for ln in out.splitlines() if ln.strip()]
+    detail = lines[0][:90] if lines else ""
+    blocked = any(ln.strip().startswith("BLOCK ") for ln in lines) or proc.returncode == 1
+    # `--quiet` 只打汇总行，WARN 明细被吞掉；所以在**整段输出**里认 `warned N`。
+    # 只认 WARN 行、或只搜被截断的 detail，都会把「有告警」判成「没看见」——差分结论直接反了。
+    m = re.search(r"warned (\d+)", out)
+    warned = any(ln.strip().startswith("WARN ") for ln in lines) or bool(m and int(m.group(1)))
+    if proc.returncode not in (0, 1):
+        return {"state": "env", "detail": f"exit {proc.returncode}：{detail}",
+                "detected": False, "blocked": False}
+    return {"state": "fail" if blocked else ("warn" if warned else "pass"),
+            "detail": detail, "detected": blocked or warned, "blocked": blocked}
 
 
 def _git_init(root: Path) -> str:
@@ -135,24 +147,32 @@ def run(cases_path: Path, rules_root: Path, *, python: str, prefix: str,
                              "gate_verdict": "n/a", "kind": "n/a",
                              "detail": f"git init 失败：{err}"})
                 continue
-            verdict = evaluate(target, Repo(root, hostname=case.hostname,
-                                            deletions=case.deletions), case.platform).verdict
-            gate_state, gate_detail = _gate(python, prefix, module, root)
+            result = evaluate(target, Repo(root, hostname=case.hostname,
+                                           deletions=case.deletions), case.platform)
+            gate = _gate(python, prefix, module, root)
 
-        gov = verdict.value
-        if gate_state in ("env", "error"):
-            kind, why = "n/a", gate_detail
-        elif gov == Verdict.FAIL.value and gate_state == "pass":
-            kind, why = "gate-miss", "govrule 红，门禁绿 —— 门禁没看见"
-        elif gov == Verdict.PASS.value and gate_state == "fail":
-            kind, why = "gate-extra", "govrule 绿，门禁红 —— 门禁更严"
-        elif gate_state == "fail":
-            kind, why = "agree", "两边都红"
+        # govrule 的 `severity warn` 让诊断进 `findings` 但带 `severity='warning'`；
+        # 判「是否阻断」要看 severity，不能看列表非空（否则 warn 规则会被算成阻断）。
+        gov_blocked = any(getattr(f, "severity", "error") == "error" for f in result.findings)
+        gov_detected = bool(result.findings or result.warned)
+        gov_state = "fail" if gov_blocked else ("warn" if gov_detected else "pass")
+        if gate["state"] in ("env", "error"):
+            kind, why = "n/a", gate["detail"]
+        elif gov_detected != gate["detected"]:
+            kind = "detect-miss" if gov_detected else "detect-extra"
+            why = ("govrule 看见了，门禁没看见" if gov_detected
+                   else "门禁看见了，govrule 没看见")
+        elif gov_blocked != gate["blocked"]:
+            kind, why = "block-mismatch", "发现一致，但一个拦一个不拦"
+        elif gov_state == gate["state"] == "warn":
+            kind, why = "agree", "两边都只告警（非阻断）"
+        elif gov_blocked:
+            kind, why = "agree", "两边都阻断"
         else:
-            kind, why = "agree", "两边都绿"
+            kind, why = "agree", "两边都干净"
         rows.append({"case": case.case_id, "rule": case.rule, "gate": module,
-                     "govrule": gov, "gate_verdict": gate_state,
-                     "kind": kind, "detail": f"{why}｜{gate_detail}"[:160]})
+                     "govrule": gov_state, "gate_verdict": gate["state"],
+                     "kind": kind, "detail": f"{why}｜{gate['detail']}"[:160]})
     skipped = []
     for case in manifest.cases:
         why = NO_COUNTERPART.get(case.rule)
@@ -184,8 +204,9 @@ def main(argv: list[str] | None = None) -> int:
     data = run(args.cases, args.rules_root, python=args.python,
                prefix=args.gate_prefix, only=args.only)
     rows = data["rows"]
-    miss = [r for r in rows if r["kind"] == "gate-miss"]
-    extra = [r for r in rows if r["kind"] == "gate-extra"]
+    miss = [r for r in rows if r["kind"] in ("gate-miss", "detect-miss")]
+    extra = [r for r in rows
+             if r["kind"] in ("gate-extra", "detect-extra", "block-mismatch")]
     na = [r for r in rows if r["kind"] == "n/a"]
     agree = [r for r in rows if r["kind"] == "agree"]
 
@@ -198,8 +219,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"差分探针：{len(rows)} 例 · 可比 {len(rows) - len(na)} · 一致 {len(agree)} · "
           f"门禁漏 {len(miss)} · 门禁严 {len(extra)} · n/a {len(na)}")
     for row in rows:
-        flag = {"agree": "ok  ", "gate-miss": "MISS", "gate-extra": "EXTRA",
-                "n/a": "n/a "}[row["kind"]]
+        flag = {"agree": "ok  ", "gate-miss": "MISS", "detect-miss": "MISS",
+                "gate-extra": "EXTRA", "detect-extra": "EXTRA",
+                "block-mismatch": "BLOCK", "n/a": "n/a "}[row["kind"]]
         print(f"{flag} {row['case']:<34}{row['rule']:<26}"
               f"{row['govrule']:<7}→{row['gate_verdict']:<6}{row['detail'][:70]}")
     for item in data.get("no_counterpart", []):

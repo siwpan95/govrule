@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## 1.31.7 — 2026-11-29
+
+### probe 分「发现 / 阻断」两层，g03b 进入对照表
+
+初版只比退出码，把「两边都看见、都不拦」误判成「都没看见」：g03b 是 `severity warn`，
+门禁警告不阻断，退出码 0。差分必须分两层。
+
+- govrule 侧按 `Diagnostic.severity` 判阻断（warn 规则不算阻断）；
+- 门禁侧读 `--quiet` 汇总里的 `warned N`（WARN 明细被 quiet 吞掉，只认 WARN 行会反判）；
+- 结果分 `detect-miss / detect-extra / block-mismatch` 三类，不再混成一个「不一致」；
+- g03b 进对照表：19 例可比、19 例一致（其中 base64 两条**两边都只告警**）。
+
+配套：`allin-governance 2.5.19` 给 g03 补上 base64 面（warn 通道），参照实现不再缺这条。
+
 ## 1.31.6 — 2026-11-29
 
 ### `probe`：用 Python 门禁当第二实现，差分校验声明式规则
