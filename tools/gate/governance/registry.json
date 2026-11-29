@@ -114,7 +114,7 @@
       ],
       "baseline": "governance/baseline/g03-credentials.txt",
       "selfcheck": true,
-      "remediation": "真密钥→立即作废轮换、收进受管库（如 ~/.dsvault），再清索引痕迹；合成样本/文档引用→行尾加 gov-credentials: allow 文档化豁免标记（拆串书写无效；git grep --cached 扫暂存区，改完先 git add 再验）。"
+      "remediation": "真密钥→立即作废并换新，旧值从文件里删掉（别只注释掉），再清索引痕迹；合成样本/文档引用→行尾加 gov-credentials: allow（拆串书写无效；扫的是暂存区，改完先 git add 再验）。例：`mykey = \"...\"  # gov-credentials: allow`。"
     },
     {
       "id": "g04-push-evidence",
@@ -174,7 +174,7 @@
         ".gitignore"
       ],
       "selfcheck": true,
-      "remediation": "被跟踪的产物/字节码→git rm --cached + 补 .gitignore 覆盖面；缺根三件套→补 LICENSE/README/.gitignore；超限大文件→先对账必要性再移出索引；归档目录补 README/MANIFEST；**三层分域 C 层入索引**（boundary）→ 一律 `git rm --cached` 并确认 .gitignore 覆盖，因为这类产物删掉即重生；若它其实是事实源，正确动作是**挪到 B/B' 那一侧**（如机扫基线就该住 `facts/machine/<machine_id>/`），而不是留在产物目录里靠豁免过日子。"
+      "remediation": "被跟踪的产物/缓存→`git rm --cached <path>` 并补 .gitignore（这类文件删了还会再生，别指望删一次就干净）；缺根三件套→补 LICENSE/README/.gitignore；超限大文件→先确认是否必需，必要时移出索引；归档目录补 README/MANIFEST。若它其实是**事实源**（例如机器扫描结果），应移到专门的 facts 目录并写清来源，而不是留在产物目录靠豁免过日子。"
     },
     {
       "id": "g06-numbering",

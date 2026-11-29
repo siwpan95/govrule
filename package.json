@@ -2,6 +2,8 @@
   "name": "govrule",
   "private": true,
   "scripts": {
-    "check:governance": "node tools/gate/governance/run.ts --no-profile"
+    "check:governance": "node tools/gate/governance/run.ts --no-profile",
+    "check:projects": "python tools/gate/governance/projects.py check",
+    "check": "npm run check:governance && npm run check:projects"
   }
 }
