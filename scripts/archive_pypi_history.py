@@ -86,7 +86,11 @@ def main(argv: list[str] | None = None) -> int:
             # 老版本没有 sha256（PyPI 只对较晚上传的给 digest），只有 md5_digest。
             # 不校验就归档等于不归档：这里按「sha256 优先、回落 md5、都没有才放弃校验」处理，
             # 并在 manifest 里如实记下用的是哪一种。
-            sha, md5 = f.get("sha256") or "", f.get("md5_digest") or ""
+            # 两种 JSON 结构：`releases` 里 digest 在顶层（sha256 / md5_digest），
+            # `urls` 里在 `digests` 对象下。都认，否则新版本归档会 KeyError。
+            digests = f.get("digests") or {}
+            sha = f.get("sha256") or digests.get("sha256") or ""
+            md5 = f.get("md5_digest") or digests.get("md5") or ""
             target = folder / name
             if target.is_file():
                 blob = target.read_bytes()
