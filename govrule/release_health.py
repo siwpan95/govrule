@@ -151,6 +151,7 @@ def audit(package: str, index: str = "pypi", *, expect_yanked: list[str] | None 
         rows.append({
             "version": version,
             "files": len(files),
+            "upload_date": (files[0].get("upload_time_iso_8601") or "")[:10],
             "yanked": from_json,
             "reason": reason,
             "simple_yanked": from_simple,
@@ -161,6 +162,14 @@ def audit(package: str, index: str = "pypi", *, expect_yanked: list[str] | None 
     wanted = [w.strip() for w in (expect_yanked or []) if w.strip()]
     gaps = [w for w in wanted if not any(r["version"] == w and r["yanked"] for r in rows)]
 
+    # 发布密度：一天发十几个版本不是勤奋，是把版本号当草稿纸。
+    # PyPI 的版本号永不复用，发出去的号就是烧掉的号——这条只在事后看得见，
+    # 所以让它每次 audit 都摆出来（阈值 3：正常一天一两版，超过就是连发）。
+    per_day: dict[str, int] = {}
+    for row in rows:
+        if row["upload_date"]:
+            per_day[row["upload_date"]] = per_day.get(row["upload_date"], 0) + 1
+
     receipts = _receipt_versions(repo) if repo else set()
     return {
         "package": package,
@@ -170,6 +179,7 @@ def audit(package: str, index: str = "pypi", *, expect_yanked: list[str] | None 
         "expect_yanked": wanted,
         "gaps": gaps,
         "stale": [r["version"] for r in rows if r["stale"]],
+        "busy_days": {d: c for d, c in sorted(per_day.items()) if c > 3},
         "without_receipt": [r["version"] for r in rows
                             if receipts and _normalize(r["version"]) not in receipts],
     }
@@ -195,6 +205,9 @@ def _print_audit(result: dict, limit: int) -> None:
             print(f"缺口：声明要 yank 但索引里仍是正常版本 → {', '.join(result['gaps'])}")
         else:
             print("核对：声明的 yank 全部已在索引生效")
+    if result["busy_days"]:
+        days = ", ".join(f"{d}×{c}" for d, c in result["busy_days"].items())
+        print(f"发布密度：{days}（同日 >3 版；版本号在 PyPI 上永不复用，能攒就攒）")
     if result["without_receipt"]:
         head = ", ".join(result["without_receipt"][:6])
         more = "" if len(result["without_receipt"]) <= 6 else " …"

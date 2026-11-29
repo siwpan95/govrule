@@ -15,3 +15,6 @@ baseline*.txt
 # 本地执行身份：私钥绝不入库，公钥登记可入库
 evidence/identity/ed25519.key
 evidence/identity/*.key
+
+# --- 分发物归档（scripts/archive_pypi_history.py 的默认落点）---
+archive/

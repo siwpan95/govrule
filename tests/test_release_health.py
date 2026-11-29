@@ -75,3 +75,22 @@ def test_yank_recipe_states_the_facts():
     assert "govrule release audit --package pkg --expect-yanked 1.0.0" in text
     # 这条最容易被误解：yank 拦不住精确 pin，写进输出才算真的讲清
     assert "拦不住精确 pin" in text
+
+def test_busy_days_exposed(monkeypatch):
+    """同日 >3 版要出现在结果里：版本号在 PyPI 上永不复用，连发是烧号。
+
+    阈值 3 不是拍的：正常节奏一天一两版，超过就是「改一行发一版」。
+    """
+    files = lambda day: [{"yanked": False, "yanked_reason": "",
+                         "upload_time_iso_8601": f"{day}T00:00:00Z"}]
+    monkeypatch.setattr(rh, "project_json", lambda index, package: {
+        "info": {"version": "1.4.0"},
+        "releases": {
+            "1.4.0": files("2026-11-29"),
+            "1.3.0": files("2026-11-27"), "1.2.0": files("2026-11-27"),
+            "1.1.0": files("2026-11-27"), "1.0.0": files("2026-11-27"),
+        },
+    })
+    monkeypatch.setattr(rh, "simple_index", lambda index, package: {})
+    result = rh.audit("pkg")
+    assert result["busy_days"] == {"2026-11-27": 4}
