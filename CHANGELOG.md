@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## 1.31.8 — 2026-11-29
+
+### 状态锁修两处真 bug（Windows EACCES + 陈旧锁接管不可能成功）
+
+CI 日志把「偶发」变成确定：并发时约 1/4 概率
+`PermissionError: [Errno 13] ... rollout.yml.lock`。根因是 Windows 上
+`os.open(O_CREAT|O_EXCL)` 撞到已存在文件抛 **EACCES** 而不是 `FileExistsError`。
+
+- `_try_create()`：EEXIST / EACCES 都按「有人持锁」回到等待，其它 errno 继续抛；
+- 陈旧锁接管：原实现 `os.open(...)` 丢了返回值（`os.write(None, ...)` 必炸），
+  而且**陈旧文件还在就永远建不出来**——改为先 `unlink` 再抢建；
+- 新增 `test_stale_lock_is_taken_over`（造 1 小时前的锁，要求接管成功且释放）。
+
+313 测试通过（+1）。
+
 ## 1.31.7 — 2026-11-29
 
 ### probe 分「发现 / 阻断」两层，g03b 进入对照表
