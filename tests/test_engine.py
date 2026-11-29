@@ -3574,6 +3574,30 @@ class TestRolloutLock(unittest.TestCase):
         self.assertEqual(states["x"].percent, want, "并发 advance 丢更新")
 
 
+    def test_stale_lock_is_taken_over(self):
+        """遗留锁接管：持锁进程不在了，等待者必须接管，而不是 TypeError / 死等。
+
+        2026-11-29：接管分支 `os.open(...)` 丢了返回值，`os.write(None, ...)` 必炸；
+        这条用例专门踩它。
+        """
+        import os as _os
+        import time as _time
+        from govrule import rollout as ro
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        cfg = Path(tmp.name) / "rollout.yml"
+        ro.load_state(cfg)
+        lock = Path(str(cfg) + ".lock")
+        lock.write_text("999999", encoding="utf-8")
+        old = _time.time() - 3600
+        _os.utime(lock, (old, old))
+
+        state = ro.advance(cfg, "x", now="2026-11-29T00:00:00+08:00")
+
+        self.assertEqual(state.percent, 1)
+        self.assertFalse(lock.exists(), "接管后必须释放锁")
+
+
 def _lock_worker(cfg: str, out: str):
     """子进程：升一档，把结果写回执。异常必须**带回父进程**，不能静静死掉。"""
     import sys

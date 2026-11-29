@@ -20,6 +20,7 @@ import datetime as _dt
 import hashlib
 import json
 import contextlib
+import errno
 import os
 import time as _time
 from dataclasses import dataclass
@@ -228,27 +229,45 @@ def state_lock(path: Path, timeout: float = 10.0):
     lock = Path(str(path) + ".lock")
     lock.parent.mkdir(parents=True, exist_ok=True)
     deadline = _time.monotonic() + timeout
+    def _try_create() -> int | None:
+        """独占建锁文件；「已被占用」返回 None，其它错误继续抛。
+
+        2026-11-29：Windows 上 `O_CREAT|O_EXCL` 撞到已存在的文件时抛的是
+        **PermissionError(EACCES)**，不是 FileExistsError —— 只 catch 后者会让
+        并发下的输家直接崩掉（CI 实测 1/4 概率）。EEXIST/EACCES 都按「有人持锁」处理。
+        """
+        try:
+            return os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except OSError as exc:
+            if exc.errno in (errno.EEXIST, errno.EACCES):
+                return None
+            raise
+
     fd = None
     while True:
-        try:
-            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        fd = _try_create()
+        if fd is not None:
             break
-        except FileExistsError:
+        try:
+            age = _time.time() - lock.stat().st_mtime
+        except OSError:
+            age = 0.0
+        if age > STALE_LOCK_SECONDS:
+            # 遗留锁接管：持锁进程已不存在（崩溃/断电）。
+            # 2026-11-29 两处修正：
+            #  ① 原实现 `os.open(...)` 丢了返回值，接着 `os.write(None, ...)` 必炸；
+            #  ② 更根本的是——陈旧锁文件还在，O_EXCL 永远建不出来，**接管不可能成功**。
+            #     必须先删陈旧锁再抢建；两个等待者同时删也只有一个能建成，另一个照常等。
             try:
-                age = _time.time() - lock.stat().st_mtime
+                os.unlink(lock)
             except OSError:
-                age = 0.0
-            if age > STALE_LOCK_SECONDS:
-                # 遗留锁接管：持锁进程已不存在（崩溃/断电）。接管动作本身
-                # 也用独占创建，避免两个等待者同时接管。
-                try:
-                    os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                    break
-                except FileExistsError:
-                    pass
-            if _time.monotonic() >= deadline:
-                raise LockTimeout(f"等锁超时：{lock}")
-            _time.sleep(0.05)
+                pass
+            fd = _try_create()
+            if fd is not None:
+                break
+        if _time.monotonic() >= deadline:
+            raise LockTimeout(f"等锁超时：{lock}")
+        _time.sleep(0.05)
     try:
         os.write(fd, str(os.getpid()).encode())
         yield
