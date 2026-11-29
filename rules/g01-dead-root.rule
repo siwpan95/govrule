@@ -21,7 +21,10 @@ code    F-DEAD-ROOT
 # evidence/** 同理但更硬：回执/时间戳记录的是**产出机**上真实跑过的命令行与产物路径，
 # 换台机（CI runner）那些路径当然不存在。2026-11-29 实测：同一份回执在本机绿、
 # 在 windows-latest 红——判据不该因为「谁在跑」而变。
-scope   repo "**/*" exclude ["**/evidence/**", "**/baseline/**", "**/node_modules/**", "**/.venv*/**", "**/__pycache__/**", "**/.pytest_cache/**", "**/dist/**", "**/build/**", "**/*.egg-info/**", "**/audit-fragments/**", "**/archive/**", "docs/md/**", "selftest/**", "conformance/**", "tools/gate/**"]
+# docs/历史/** 是同一类：SEAL-*.json 记的是封存机当时的发布区根（G:/repos）。
+# 那台机上路径存在就不报，换到没有 G:/repos 的机器就 blocking——纯看机器脸色。
+# 历史存档是事实记录，不是源码引用，整目录排除（.md 原本已按 doc warn 放行，JSON 不能单独倒霉）。
+scope   repo "**/*" exclude ["**/evidence/**", "**/baseline/**", "**/node_modules/**", "**/.venv*/**", "**/__pycache__/**", "**/.pytest_cache/**", "**/dist/**", "**/build/**", "**/*.egg-info/**", "**/audit-fragments/**", "**/archive/**", "docs/md/**", "docs/历史/**", "selftest/**", "conformance/**", "tools/gate/**"]
 select  each file
 extract text-lines(comments)
 where   matches(line, /(?<![A-Za-z0-9_])[A-Za-z]:[\\\/]+[A-Za-z0-9_.~]/) and is-dead(line)
