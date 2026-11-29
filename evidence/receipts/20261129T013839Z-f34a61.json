@@ -1,0 +1,50 @@
+{
+  "schema": "govrule/receipt/v2",
+  "receipt_id": "20261129T013839Z-f34a61",
+  "at": "2026-11-29T01:38:39+00:00",
+  "subject": {
+    "package": "allin-governance",
+    "version": "2.5.14",
+    "artifacts": [
+      {
+        "file": "allin_governance-2.5.14-py3-none-any.whl",
+        "bytes": 567193,
+        "sha256": "15db8799aab046791db5d50b48130aa316059cf38c432eb6116bc884ae9fef3e"
+      }
+    ]
+  },
+  "links": {
+    "order_id": "20261129-012818-6c27",
+    "run_id": "20261129T012911Z-f8cef4",
+    "verdict": ""
+  },
+  "delivery": {
+    "index": "https://pypi.org/simple/",
+    "url": "https://pypi.org/project/allin-governance/2.5.14/",
+    "observed": {}
+  },
+  "verification": [
+    {
+      "phase": "publish",
+      "verifier": "local",
+      "target": "installed-cli",
+      "cmd": "python -m pip download --no-deps --dest C:/Users/psw/AppData/Local/Temp/rcpt-dl allin-governance==2.5.14",
+      "observed": "Collecting allin-governance==2.5.14",
+      "ok": true,
+      "exit": 0
+    }
+  ],
+  "actor": {
+    "id": "华生@DESKTOP-8RSV60V",
+    "identity_kind": "local-ed25519",
+    "verified": true,
+    "key_fingerprint": "847a57879b89df74"
+  },
+  "signature": {
+    "alg": "ed25519",
+    "key_fingerprint": "847a57879b89df74",
+    "signed_at": "2026-11-29T01:38:39+00:00",
+    "time_assurance": "self_reported",
+    "sig": "gv1a6/bdW6Y1oJulXKqJDlq/LCwmtYq79UL35zC06wmQKP9ox0vbi8dwc78lQoUE09As0KUGEcRx582Zpp2mDw=="
+  }
+}

@@ -19,6 +19,7 @@ import hashlib
 import json
 import os
 import secrets
+import sys
 import subprocess
 from pathlib import Path
 
@@ -192,6 +193,8 @@ def main(argv: list[str] | None = None) -> int:
     rec.add_argument("--no-fetch", action="store_true", help="不抓索引 JSON（离线/索引不可达时）")
     rec.add_argument("--orders-dir", type=Path, default=None)
     rec.add_argument("--require-order", action="store_true", help="必须绑定真实订单")
+    rec.add_argument("--allow-verify-fail", action="store_true",
+                     help="验证命令失败也记录（默认拒绝：发布回执不能带失败证据进交付）")
     rec.add_argument("--sign", action="store_true")
     rec.add_argument("--identity-dir", type=Path, default=None)
     rec.add_argument("--dir", type=Path, default=None)
@@ -220,6 +223,17 @@ def main(argv: list[str] | None = None) -> int:
                   order_id=args.order_id, run_id=args.run_id, verdict=args.verdict,
                   fetch_index=not args.no_fetch, orders_dir=args.orders_dir,
                   require_order=args.require_order)
+        failed = [v for v in r.get("verification", []) if v.get("ok") is False]
+        # 2026-11-29 实测踩到：上传后索引未刷新，verify-cmd 报「找不到版本」，
+        # 回执仍被记下、订单照样进 delivered —— 等于把失败证据当交付凭证。
+        # 默认拒绝；确需留档（比如记录一次失败）再显式 --allow-verify-fail。
+        if failed and not args.allow_verify_fail:
+            print("拒绝记录：验证命令失败，回执不能作为交付凭证"
+                  f"（exit={failed[0].get('exit')}，observed={failed[0].get('observed', '')[:80]}）",
+                  file=sys.stderr)
+            print("  索引刚发布常需等待刷新；确认要留档失败证据时加 --allow-verify-fail",
+                  file=sys.stderr)
+            return 1
         if args.sign:
             from . import identity
             r = identity.sign(r, args.identity_dir)
