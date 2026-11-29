@@ -1,0 +1,38 @@
+{
+  "sealed_at": "2026-11-29T09:00:52+08:00",
+  "repos_root": "G:/repos",
+  "parked_root": "G:/repos-parked-20261129",
+  "repos": [
+    {
+      "name": "agent",
+      "head": "b1e8a211c2798cbf782c2333296a0ac3c142819c",
+      "branch": "master",
+      "tag": null,
+      "dirty": 0
+    },
+    {
+      "name": "allin",
+      "head": "ce40e58dcc254291f6cb2abdeafb4ec5ed8b2562",
+      "branch": "master",
+      "tag": null,
+      "dirty": 0
+    },
+    {
+      "name": "allin-governance",
+      "head": "37163cdacdfe9bf09f2dbc2eb3752dfcbc5dc5f8",
+      "branch": "master",
+      "tag": null,
+      "dirty": 0
+    },
+    {
+      "name": "govrule",
+      "head": "c3bd17387ae3cd72ff05176afafb0e5f32bc3c8b",
+      "branch": "main",
+      "tag": null,
+      "dirty": 0
+    }
+  ],
+  "repos_dir_count": 14,
+  "parked_count": 64,
+  "note": "封存以 SHA 为准（tag 会触发 check_tags 的命名判据；存档记录不需要 tag）"
+}

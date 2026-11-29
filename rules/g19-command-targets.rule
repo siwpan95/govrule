@@ -15,7 +15,11 @@ rule g19.command-targets
 code    F-CMD-TARGET
 # 冻结的历史树不判：docs/md/ 与归档目录里的命令属于「当时如此」，
 # 参照实现的 g19 也对 docs/md 做了同样的 carve-out（见 reference-map 的 note）。
-scope   repo "**/*.md" exclude ["docs/md/**", "**/node_modules/**", "**/.venv*/**", "**/archive/**"]
+# `docs/历史/**` 同样并入冻结区（2026-11-29）：工作区归档搬进来后实测 3 条阻断，
+# 全是当时在**别的仓**跑的命令（`scripts/release_preflight.py` 属 allin-governance，
+# `/g/repos/allin/scripts/...` 是绝对盘符）——判它等于逼人改历史快照。
+# 口径与 `docs/md/**` 一致：历史区不承诺命令仍可执行。
+scope   repo "**/*.md" exclude ["docs/md/**", "docs/历史/**", "**/node_modules/**", "**/.venv*/**", "**/archive/**"]
 select  each file
 assert  all_resolve(md-commands())
 # 降为 warn 的理由：命中率 25%（50 仓 303 条），抽样显示仍有「同名不同目录」的歧义，
