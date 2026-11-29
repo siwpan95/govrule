@@ -3533,35 +3533,62 @@ class TestP95Window(unittest.TestCase):
 
 
 class TestRolloutLock(unittest.TestCase):
-    """并发写锁：两个进程同时 advance，两次升档都必须落盘（丢更新是灰度事故）。"""
+    """并发写锁：四个进程同时 advance，四次升档都必须落盘（丢更新是灰度事故）。
+
+    2026-11-29 修（R8）：此前这个用例偶发失败，根因不在锁，在**测试自己**——
+    worker 里写死了本机绝对路径（盘符 + repos + govrule）加进 sys.path，且父进程只看最终档位、
+    **不看子进程退出码**。任何一个 worker 抛异常（导入失败、临时文件被占）都会被
+    报成「并发 advance 丢更新」，误导排查方向。
+    现在：root 从 __file__ 推导；worker 把 traceback 写进自己的小文件；
+    父进程先验「全员正常退出」，再判档位。
+    """
 
     def test_serialized_updates(self):
         import multiprocessing
-        import os as _os
         from govrule import rollout as ro
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         cfg = Path(tmp.name) / "rollout.yml"
         ro.load_state(cfg)  # 初始化文件
         # multiprocessing 在 Windows 用 spawn：目标函数必须可导入，故用模块级 worker
-        procs = [multiprocessing.Process(target=_lock_worker, args=(str(cfg),))
-                 for _ in range(4)]
+        outs = [Path(tmp.name) / f"w{i}.txt" for i in range(4)]
+        procs = [multiprocessing.Process(target=_lock_worker, args=(str(cfg), str(o)))
+                 for o in outs]
         for p_ in procs:
             p_.start()
         for p_ in procs:
-            p_.join(60)
+            p_.join(120)
+
+        alive = [p_ for p_ in procs if p_.is_alive()]
+        self.assertFalse(alive, f"{len(alive)} 个 worker 超时未退出")
+        failures = [o.read_text(encoding="utf-8", errors="replace")
+                    for o in outs if o.exists() and o.read_text(encoding="utf-8") != "ok"]
+        missing = [str(o) for o in outs if not o.exists()]
+        self.assertFalse(failures or missing,
+                         f"worker 未正常完成（{len(failures)} 失败 / {len(missing)} 无回执）："
+                         f"{(failures[0] if failures else '')[:400]}")
+
         states = ro.load_state(cfg)
         # 4 次升档沿档位序列推进：0→1→5→10→25。丢任何一次都不会是 25。
         want = ro.next_step(ro.next_step(ro.next_step(ro.next_step(0))))
         self.assertEqual(states["x"].percent, want, "并发 advance 丢更新")
 
 
-def _lock_worker(cfg: str):
+def _lock_worker(cfg: str, out: str):
+    """子进程：升一档，把结果写回执。异常必须**带回父进程**，不能静静死掉。"""
     import sys
-    sys.path.insert(0, r"G:\repos\govrule")
+    import traceback
     from pathlib import Path as _P
-    from govrule import rollout as ro
-    ro.advance(_P(cfg), "x", now="2026-11-28T00:00:00+08:00")
+    root = str(_P(__file__).resolve().parents[1])
+    if root not in sys.path:
+        sys.path.insert(0, root)          # 从 __file__ 推，不写死盘符
+    try:
+        from govrule import rollout as ro
+        ro.advance(_P(cfg), "x", now="2026-11-28T00:00:00+08:00")
+        _P(out).write_text("ok", encoding="utf-8")
+    except BaseException:                 # noqa: BLE001 —— 子进程里任何异常都要留证
+        _P(out).write_text(traceback.format_exc(), encoding="utf-8")
+        raise
 
 
 class TestNightlyOrchestrator(unittest.TestCase):

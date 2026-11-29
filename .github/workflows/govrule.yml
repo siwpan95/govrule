@@ -17,12 +17,18 @@ jobs:
     # 比例不在档位、direction 拼错这类问题在放量前就该拦住。
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
+      - name: 安装依赖（zhuangtaiji / cryptography / pytest）
+        # 2026-11-29 实测：此前没有安装步骤，`cryptography` 缺失 ⇒ 单测步骤直接失败，
+        # GitHub 上的 CI 从建仓起就是红的。判据要能红，也要**因为对的原因**红。
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
       - name: 单元测试（含并发锁用例）
-        run: python -m unittest discover -s tests
+        run: python -m pytest -q
       - name: rollout.yml 合法性
         run: python -m govrule rollout --config rules-exec/rollout.yml
 
@@ -33,10 +39,14 @@ jobs:
     needs: tests
     if: github.event_name == 'schedule'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
       - name: 夜间影子 + guarded 回滚
         run: python tools/ci/nightly.py
       - name: 留档 rollout 状态
