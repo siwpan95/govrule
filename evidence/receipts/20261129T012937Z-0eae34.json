@@ -1,0 +1,50 @@
+{
+  "schema": "govrule/receipt/v2",
+  "receipt_id": "20261129T012937Z-0eae34",
+  "at": "2026-11-29T01:29:37+00:00",
+  "subject": {
+    "package": "allin-governance",
+    "version": "2.5.14",
+    "artifacts": [
+      {
+        "file": "allin_governance-2.5.14-py3-none-any.whl",
+        "bytes": 567193,
+        "sha256": "15db8799aab046791db5d50b48130aa316059cf38c432eb6116bc884ae9fef3e"
+      }
+    ]
+  },
+  "links": {
+    "order_id": "20261129-012818-6c27",
+    "run_id": "20261129T012911Z-f8cef4",
+    "verdict": ""
+  },
+  "delivery": {
+    "index": "https://pypi.org/simple/",
+    "url": "https://pypi.org/project/allin-governance/2.5.14/",
+    "observed": {}
+  },
+  "verification": [
+    {
+      "phase": "publish",
+      "verifier": "local",
+      "target": "installed-cli",
+      "cmd": "python -m pip install --no-deps allin-governance==2.5.14",
+      "observed": "ERROR: Could not find a version that satisfies the requirement allin-governance==2.5.14 (from versions: 0.0.0a0, 0.0.0a1, 0.0.0a2, 0.0.0a3, 0.0.0a4, 0.0.0a5, 0.0.0a6, 0.0.0a7, 0.0.0a8, 0.0.0a9, 0.0.0a10, 1.0.0, 1.0.1, 1.0.2, 1.0.3, 1.1.0, 1.1.1, 1.1.2, 2.0.2, 2.1.0, 2.2.0, 2.2.1, 2.2.2, 2.3.0, 2.3.1, 2.4.0, 2.4.1, 2.4.2, 2.5.0, 2.5.1, 2.5.2, 2.5.3, 2.5.4, 2.5.5, 2.5.6, 2.5.7, 2.5.8, 2.5.9, 2.5.10, 2.5.11, 2.5.12, 2.5.13)",
+      "ok": false,
+      "exit": 1
+    }
+  ],
+  "actor": {
+    "id": "华生@DESKTOP-8RSV60V",
+    "identity_kind": "local-ed25519",
+    "verified": true,
+    "key_fingerprint": "847a57879b89df74"
+  },
+  "signature": {
+    "alg": "ed25519",
+    "key_fingerprint": "847a57879b89df74",
+    "signed_at": "2026-11-29T01:29:37+00:00",
+    "time_assurance": "self_reported",
+    "sig": "m1z+AhbmYRl6p7xcpiPnA2UhReGglezimLxZ5LtrbN2kh5SQd/okPjUqF+MyzlU+F3mHtIQUXzGOvIU4ChkKBw=="
+  }
+}

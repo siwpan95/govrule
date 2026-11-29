@@ -1,0 +1,710 @@
+{
+  "schema": "govrule/run-record/v2",
+  "run_id": "20261129T012911Z-f8cef4",
+  "kind": "run",
+  "order_id": "20261129-012818-6c27",
+  "parent_run_id": "",
+  "actor": {
+    "id": "华生@DESKTOP-8RSV60V",
+    "version": "",
+    "verified": true,
+    "key_fingerprint": "847a57879b89df74"
+  },
+  "started_at": "2026-11-29T01:29:11+00:00",
+  "finished_at": "2026-11-29T01:29:11+00:00",
+  "root": "..\\allin-governance",
+  "inputs": {
+    "rules_digest": "5d57bfae514c6ec1",
+    "git_head": "5d105f1",
+    "rule_count": 10,
+    "materials": [],
+    "read": [
+      {
+        "path": "agent.contract.yml",
+        "digest": "8b9c6389eaeb"
+      },
+      {
+        "path": ".github/workflows/release.yml",
+        "digest": "43e402215955"
+      },
+      {
+        "path": ".gitignore",
+        "digest": "9036263882fc"
+      },
+      {
+        "path": ".workflow/pipeline.yml",
+        "digest": "dee0146b0e0d"
+      },
+      {
+        "path": "CHANGELOG.md",
+        "digest": "4be2bc576466"
+      },
+      {
+        "path": "LICENSE",
+        "digest": "1eb5891c7a07"
+      },
+      {
+        "path": "P0-report.md",
+        "digest": "3a29fb049881"
+      },
+      {
+        "path": "PUBLISHING.md",
+        "digest": "82442423ae35"
+      },
+      {
+        "path": "README.md",
+        "digest": "9e4be81f69a9"
+      },
+      {
+        "path": "VERSION",
+        "digest": "e1ba832bf66e"
+      },
+      {
+        "path": "pyproject.toml",
+        "digest": "4135a233cd24"
+      },
+      {
+        "path": "scripts/migrate_p0.py",
+        "digest": "0969cf25377d"
+      },
+      {
+        "path": "scripts/release.sh",
+        "digest": "1b4ff24ba088"
+      },
+      {
+        "path": "scripts/release_preflight.py",
+        "digest": "7c96214ba707"
+      },
+      {
+        "path": "scripts/verify_gate_scope.py",
+        "digest": "da12d2dcc14e"
+      },
+      {
+        "path": "src/allin_governance/__init__.py",
+        "digest": "07c712cd5877"
+      },
+      {
+        "path": "src/allin_governance/__main__.py",
+        "digest": "a46af6f8f61b"
+      },
+      {
+        "path": "src/allin_governance/_facts/README.md",
+        "digest": "301a217e5826"
+      },
+      {
+        "path": "src/allin_governance/_facts/bootstrap_legacy_yaml.py",
+        "digest": "88df1e38c114"
+      },
+      {
+        "path": "src/allin_governance/_facts/build_licenses.py",
+        "digest": "0b9836436fd6"
+      },
+      {
+        "path": "src/allin_governance/_facts/build_machine_index.py",
+        "digest": "859a1fd44206"
+      },
+      {
+        "path": "src/allin_governance/_facts/build_ports.py",
+        "digest": "b0af6d63d8b4"
+      },
+      {
+        "path": "src/allin_governance/_facts/build_projects.py",
+        "digest": "d0a45e8436ee"
+      },
+      {
+        "path": "src/allin_governance/_facts/build_tiering.py",
+        "digest": "4fec1c28c9a5"
+      },
+      {
+        "path": "src/allin_governance/_facts/build_tools.py",
+        "digest": "75bbc241b0ed"
+      },
+      {
+        "path": "src/allin_governance/_facts/cli.py",
+        "digest": "4d5f8a1294e5"
+      },
+      {
+        "path": "src/allin_governance/_facts/exit_codes.py",
+        "digest": "3ca91b58b4db"
+      },
+      {
+        "path": "src/allin_governance/_facts/measure.py",
+        "digest": "f593e9c81e7e"
+      },
+      {
+        "path": "src/allin_governance/_facts/sha256util.py",
+        "digest": "20c81afb3ac3"
+      },
+      {
+        "path": "src/allin_governance/_facts/verify_facts.py",
+        "digest": "f09aaf0431ac"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/README.md",
+        "digest": "f234941f6a4e"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/RULES.md",
+        "digest": "049b12905385"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/exceptions.yml",
+        "digest": "68678033a4b6"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/gates/g00_meta.py",
+        "digest": "951da11746bf"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/gates/g01_paths.py",
+        "digest": "c421e4e28910"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/gates/g03_credentials.py",
+        "digest": "58302be011f8"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/gates/g04_push_evidence.py",
+        "digest": "543b9cb15975"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/gates/g05_hygiene.py",
+        "digest": "b93a284a3aeb"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/gates/g06_numbering.py",
+        "digest": "147c01955a2a"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/gates/g07_doc_freshness.py",
+        "digest": "b1d8f25566d8"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/gates/g08_deletion_evidence.py",
+        "digest": "4dedc8efec21"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/gates/g09_python_hygiene.py",
+        "digest": "f2decf02684b"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/gates/g10_failloud_probe.py",
+        "digest": "4274a64c0756"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/gates/g11_undef_names.py",
+        "digest": "cfc044813c3d"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/gates/g12_integrity.py",
+        "digest": "d0ecb25ba36c"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/gates/g13_docs_only.py",
+        "digest": "c081af15112c"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/gates/g14_preset.py",
+        "digest": "157b803933e7"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/gates/g15_docs_contract.py",
+        "digest": "a1f95676aff3"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/gates/g16_skill_preset_parity.py",
+        "digest": "7cf80f56c5c8"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/gates/g17_registry.py",
+        "digest": "f90ba28cdf6c"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/gates/g18_exceptions.py",
+        "digest": "7eca366a1e07"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/gates/g19_docs_refs.py",
+        "digest": "8ace781cc6f0"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/gates/g20_facts.py",
+        "digest": "3e529809261a"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/ledger/README.md",
+        "digest": "4c6b5fd52832"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/ledger/publish_area_exemptions.example.csv",
+        "digest": "23a12bef77a4"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/ledger/repo_hygiene_exemptions.example.csv",
+        "digest": "1b6a2f95f9e6"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/package.json",
+        "digest": "8fe43b33638a"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/preset/README.md",
+        "digest": "778be321e48e"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/preset/allin.patch.yml",
+        "digest": "a0196896a7cc"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/registry-known-gaps.txt",
+        "digest": "0f2b6252fc19"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/registry.json",
+        "digest": "0dec97d301a1"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/run.ts",
+        "digest": "1c988efbda21"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/runtime/docs_contract.py",
+        "digest": "207783108b2a"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/runtime/govlib.py",
+        "digest": "17f9163c3618"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/runtime/selfcheck_fixtures.py",
+        "digest": "0e91c52ad751"
+      },
+      {
+        "path": "src/allin_governance/_gitee/__init__.py",
+        "digest": "e3b0c44298fc"
+      },
+      {
+        "path": "src/allin_governance/_gitee/release.py",
+        "digest": "ed9cfe3d923e"
+      },
+      {
+        "path": "src/allin_governance/_github/__init__.py",
+        "digest": "72930e8bc862"
+      },
+      {
+        "path": "src/allin_governance/_github/github_release.py",
+        "digest": "a439b268eed7"
+      },
+      {
+        "path": "src/allin_governance/_github/sync_repos.py",
+        "digest": "fc0da7f367f0"
+      },
+      {
+        "path": "src/allin_governance/_ledger/__init__.py",
+        "digest": "e681cd9035ab"
+      },
+      {
+        "path": "src/allin_governance/_ml/__init__.py",
+        "digest": "6672cd34cd41"
+      },
+      {
+        "path": "src/allin_governance/_ml/dataset.py",
+        "digest": "22f3f0b284db"
+      },
+      {
+        "path": "src/allin_governance/_ml/fallback.py",
+        "digest": "33edd122aa90"
+      },
+      {
+        "path": "src/allin_governance/_ml/protocol.py",
+        "digest": "7755864cc696"
+      },
+      {
+        "path": "src/allin_governance/_ml/router.py",
+        "digest": "d98437f60f47"
+      },
+      {
+        "path": "src/allin_governance/_ml/textcnn.py",
+        "digest": "a500a1d29f8a"
+      },
+      {
+        "path": "src/allin_governance/_ml/train.py",
+        "digest": "243819b1b5e9"
+      },
+      {
+        "path": "src/allin_governance/_pack/__init__.py",
+        "digest": "813fad89706b"
+      },
+      {
+        "path": "src/allin_governance/_pack/builder.py",
+        "digest": "5d3841977941"
+      },
+      {
+        "path": "src/allin_governance/_publish/__init__.py",
+        "digest": "e3b0c44298fc"
+      },
+      {
+        "path": "src/allin_governance/_publish/pypi.py",
+        "digest": "a0290e9fe64d"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/.github/dependabot.yml",
+        "digest": "be6aaf5eea85"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/.github/workflows/ci.yml",
+        "digest": "5cbd7820220d"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/.gitignore",
+        "digest": "73a2d079e5d4"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/.pre-commit-config.yaml",
+        "digest": "748832638310"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/CHANGELOG.md",
+        "digest": "666c0f43df36"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/CONTRIBUTING.md",
+        "digest": "33e68efcb2ee"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/LICENSE",
+        "digest": "6862de130d25"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/README.md",
+        "digest": "0989b24c0a83"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/SECURITY.md",
+        "digest": "b05dd38df656"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/SKILL.md",
+        "digest": "85d716f8ce6f"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/_optional.py",
+        "digest": "e8dddde547ba"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/cli.py",
+        "digest": "7cc3736db905"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/main.py",
+        "digest": "a61b7dd4b607"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/pyproject.toml",
+        "digest": "2611e59ecf5f"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/repocheck-dbg.spec",
+        "digest": "9d17b8eaf593"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/repocheck.spec",
+        "digest": "54c534216222"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/report.py",
+        "digest": "e162222fdd7f"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/requirements-dev.txt",
+        "digest": "9820817b9404"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/requirements.txt",
+        "digest": "92d98e96aa01"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/rulebase.py",
+        "digest": "93cac11bfb7e"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/rules_ci.py",
+        "digest": "2a29be03bed2"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/rules_core.py",
+        "digest": "ae9506828488"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/rules_docs.py",
+        "digest": "0872b3ac38fe"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/rules_gate.py",
+        "digest": "036f1137a09d"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/rules_misc.py",
+        "digest": "d84717a38487"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/rules_tests.py",
+        "digest": "e60efca8da88"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/rules_vcs.py",
+        "digest": "953fcc732e89"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/scanctx.py",
+        "digest": "bc9fac003546"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/scanner.py",
+        "digest": "02ae77824afa"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/test_fixtures.py",
+        "digest": "8c085af33200"
+      },
+      {
+        "path": "src/allin_governance/_repocheck/test_scanner.py",
+        "digest": "4d28826871c7"
+      },
+      {
+        "path": "src/allin_governance/_secret_scan/__init__.py",
+        "digest": "e08766b95c58"
+      },
+      {
+        "path": "src/allin_governance/_secret_scan/scanner.py",
+        "digest": "3cc989594422"
+      },
+      {
+        "path": "src/allin_governance/_stdio.py",
+        "digest": "3129da4c15a9"
+      },
+      {
+        "path": "src/allin_governance/_toolkit/__init__.py",
+        "digest": "3da2695b72d8"
+      },
+      {
+        "path": "src/allin_governance/_toolkit/deps_doctor.py",
+        "digest": "90a56b5da4d5"
+      },
+      {
+        "path": "src/allin_governance/_toolkit/materials.py",
+        "digest": "a38f4292d27c"
+      },
+      {
+        "path": "src/allin_governance/_toolkit/pytrunner/__init__.py",
+        "digest": "17b355a7af38"
+      },
+      {
+        "path": "src/allin_governance/_toolkit/pytrunner/error_types.py",
+        "digest": "fe2c3bc70928"
+      },
+      {
+        "path": "src/allin_governance/_toolkit/pytrunner/log_manager.py",
+        "digest": "f86de1a39394"
+      },
+      {
+        "path": "src/allin_governance/_toolkit/pytrunner/test_probe.py",
+        "digest": "fb72252c805a"
+      },
+      {
+        "path": "src/allin_governance/_toolkit/scan_repos.py",
+        "digest": "f0de9e4207a2"
+      },
+      {
+        "path": "src/allin_governance/_toolkit/test_consumer.py",
+        "digest": "a5230080e578"
+      },
+      {
+        "path": "src/allin_governance/_toolkit/test_g03_hex_repeat.py",
+        "digest": "3c0132e4d34c"
+      },
+      {
+        "path": "src/allin_governance/_toolkit/test_materials.py",
+        "digest": "68f3dc65c58b"
+      },
+      {
+        "path": "src/allin_governance/_toolkit/test_repocheck_shape.py",
+        "digest": "2ae2a0e94b49"
+      },
+      {
+        "path": "src/allin_governance/_toolkit/test_scan_repos.py",
+        "digest": "c6bdc323de05"
+      },
+      {
+        "path": "src/allin_governance/_toolkit/test_venv_doctor.py",
+        "digest": "03e36a5c751b"
+      },
+      {
+        "path": "src/allin_governance/_toolkit/venv_doctor.py",
+        "digest": "04bf1efb190a"
+      },
+      {
+        "path": "src/allin_governance/cli.py",
+        "digest": "610f44636a64"
+      },
+      {
+        "path": "src/allin_governance/consumer.py",
+        "digest": "2c4f58b8a1ff"
+      },
+      {
+        "path": "src/allin_governance/init.py",
+        "digest": "4499f820b0ac"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/baseline/g01-paths.txt",
+        "digest": "1b356587b7ef"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/baseline/g03-credentials.txt",
+        "digest": "f79771ceee5a"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/baseline/g04-push-evidence.txt",
+        "digest": "6bb6f0026c8b"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/baseline/g05-hygiene.txt",
+        "digest": "6bb6f0026c8b"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/baseline/g06-numbering.txt",
+        "digest": "6bb6f0026c8b"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/baseline/g07-doc-freshness.txt",
+        "digest": "bf0dfce10e44"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/baseline/g08-deletion-evidence.txt",
+        "digest": "6c2da1c80e17"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/baseline/g09-python-hygiene.txt",
+        "digest": "016edec873df"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/baseline/g11-undef-names.txt",
+        "digest": "6bb6f0026c8b"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/baseline/g12-integrity.txt",
+        "digest": "6bb6f0026c8b"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/baseline/g13-docs-only.txt",
+        "digest": "6bb6f0026c8b"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/baseline/g15-docs-contract.txt",
+        "digest": "24d14008ebbc"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/baseline/g19-docs-refs.txt",
+        "digest": "6bb6f0026c8b"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/baseline/g20-facts.txt",
+        "digest": "6bb6f0026c8b"
+      },
+      {
+        "path": "src/allin_governance/_gatesuite/baseline/hardcoded_gate_baseline.csv",
+        "digest": "ec082b82de66"
+      }
+    ]
+  },
+  "outputs": {
+    "verdict": "pass",
+    "exit": 0,
+    "findings": 0,
+    "status": "confirmed",
+    "produced": [
+      {
+        "path": "../allin-governance/dist/allin_governance-2.5.14-py3-none-any.whl",
+        "digest": "15db8799aab0"
+      },
+      {
+        "path": "../allin-governance/dist/allin_governance-2.5.14.tar.gz",
+        "digest": "dea69bbef062"
+      }
+    ],
+    "rules": [
+      {
+        "rule": "agent.entrypoint",
+        "verdict": "pass",
+        "scanned": 1,
+        "findings": 0
+      },
+      {
+        "rule": "g01.dead-root",
+        "verdict": "pass",
+        "scanned": 134,
+        "findings": 0
+      },
+      {
+        "rule": "g03.credentials",
+        "verdict": "pass",
+        "scanned": 149,
+        "findings": 0
+      },
+      {
+        "rule": "g05.big-file",
+        "verdict": "pass",
+        "scanned": 149,
+        "findings": 0
+      },
+      {
+        "rule": "g13.docs-ext",
+        "verdict": "skip",
+        "scanned": 0,
+        "findings": 0
+      },
+      {
+        "rule": "g15.index-bijection",
+        "verdict": "skip",
+        "scanned": 0,
+        "findings": 0
+      },
+      {
+        "rule": "g19.command-targets",
+        "verdict": "pass",
+        "scanned": 14,
+        "findings": 0
+      },
+      {
+        "rule": "g19.links-resolve",
+        "verdict": "skip",
+        "scanned": 0,
+        "findings": 0
+      },
+      {
+        "rule": "py.syntax",
+        "verdict": "pass",
+        "scanned": 94,
+        "findings": 0
+      },
+      {
+        "rule": "registry.observed",
+        "verdict": "skip",
+        "scanned": 0,
+        "findings": 0
+      }
+    ]
+  },
+  "environment": {
+    "python": "3.13.14",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "hostname": "desktop-8rsv60v"
+  },
+  "signature": {
+    "alg": "ed25519",
+    "key_fingerprint": "847a57879b89df74",
+    "signed_at": "2026-11-29T01:29:11+00:00",
+    "time_assurance": "self_reported",
+    "sig": "MdyN7J9p1mjTLnzem9/0aIMeVnb/lm/QEkeDoJYSqGVZOV9tkCgJLejWjSAvZnBfAY1my4R84Sx0e/GAnC6PAg=="
+  }
+}

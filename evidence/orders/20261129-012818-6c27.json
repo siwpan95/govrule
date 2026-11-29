@@ -1,0 +1,62 @@
+{
+  "schema": "govrule/order/v1",
+  "order_id": "20261129-012818-6c27",
+  "order_type": "production_order",
+  "title": "发布 allin-governance 2.5.14（g03 同文件重复豁免 + 自身盘符修复）",
+  "state": "delivered",
+  "created_at": "2026-11-29T01:28:18+00:00",
+  "updated_at": "2026-11-29T01:30:14+00:00",
+  "actor": "unknown",
+  "history": [
+    {
+      "event": "approve",
+      "from": "draft",
+      "to": "approved",
+      "at": "2026-11-29T01:30:07+00:00",
+      "actor": "unknown",
+      "note": ""
+    },
+    {
+      "event": "start",
+      "from": "approved",
+      "to": "in_progress",
+      "at": "2026-11-29T01:30:07+00:00",
+      "actor": "unknown",
+      "note": ""
+    },
+    {
+      "event": "submit",
+      "from": "in_progress",
+      "to": "submitted",
+      "at": "2026-11-29T01:30:07+00:00",
+      "actor": "unknown",
+      "note": ""
+    },
+    {
+      "event": "verify_pass",
+      "from": "submitted",
+      "to": "verified",
+      "at": "2026-11-29T01:30:07+00:00",
+      "actor": "unknown",
+      "note": ""
+    },
+    {
+      "event": "deliver",
+      "from": "verified",
+      "to": "delivered",
+      "at": "2026-11-29T01:30:14+00:00",
+      "actor": "unknown",
+      "note": "",
+      "receipt_id": "20261129T012937Z-0eae34"
+    }
+  ],
+  "receipts": [
+    {
+      "receipt_id": "20261129T012937Z-0eae34",
+      "path": "evidence\\receipts\\20261129T012937Z-0eae34.json",
+      "package": "allin-governance",
+      "version": "2.5.14",
+      "at": "2026-11-29T01:30:14+00:00"
+    }
+  ]
+}

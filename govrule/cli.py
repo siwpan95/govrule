@@ -1923,6 +1923,12 @@ def main(argv: list[str] | None = None) -> int:
         code = EXIT_BLOCKING
 
     record_dir = getattr(args, "record_dir", None)
+    # 带订单号却没给记录目录 ⇒ 这次执行不会被留痕，订单永远停在 draft。
+    # 实测踩过（2026-11-29 发 2.5.14）：`--order-id` 照收，run-list 里查不到，
+    # 只能靠人事后对账发现。这里必须出声，且不改变退出码（判据本身没失败）。
+    if getattr(args, "order_id", "") and not record_dir:
+        print("warning: 传了 --order-id 但没给 --record-dir —— 本次执行不会被留痕，"
+              "订单无法推进（交付链路要求可追溯）", file=sys.stderr)
     if record_dir:
         from . import runs as _runs
         rec = _runs.build("run", args.root, args.rules, results, code,

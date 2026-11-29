@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 1.31.4 — 2026-11-29
+
+### `run --order-id` 不带 `--record-dir` 会出声
+
+首次真正把发布链跑通时踩到：`run --order-id ...` 照收，但没有 `--record-dir` 就不写
+run record，`run-list` 查不到、订单永远停在 draft，只能靠人事后对账发现。
+
+- 现在：带订单号却没给记录目录 ⇒ stderr 告警「本次执行不会被留痕」；
+- 退出码不变（判据本身没失败），不把流程问题伪装成判据失败；
+- 实测：`order 20261129-012818-6c27` 走完 approve→start→submit→verify_pass→deliver，
+  `agent status` 显示 delivered、gaps 为空。
+
 ## 1.31.3 — 2026-11-29
 
 ### `controlled_by` 按角色判：agent 自己由用户控制
