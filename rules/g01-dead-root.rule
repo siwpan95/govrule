@@ -18,7 +18,10 @@ rule g01.dead-root
 code    F-DEAD-ROOT
 # baseline/** 是**生成的数据**（CSV 快照），不是源码：里面的路径是历史登记值，
 # 判它等于判「历史记录里有旧路径」。参照也不扫这类文件。
-scope   repo "**/*" exclude ["**/baseline/**", "**/node_modules/**", "**/.venv*/**", "**/__pycache__/**", "**/.pytest_cache/**", "**/dist/**", "**/build/**", "**/*.egg-info/**", "**/audit-fragments/**", "**/archive/**", "docs/md/**", "selftest/**", "conformance/**", "tools/gate/**"]
+# evidence/** 同理但更硬：回执/时间戳记录的是**产出机**上真实跑过的命令行与产物路径，
+# 换台机（CI runner）那些路径当然不存在。2026-11-29 实测：同一份回执在本机绿、
+# 在 windows-latest 红——判据不该因为「谁在跑」而变。
+scope   repo "**/*" exclude ["**/evidence/**", "**/baseline/**", "**/node_modules/**", "**/.venv*/**", "**/__pycache__/**", "**/.pytest_cache/**", "**/dist/**", "**/build/**", "**/*.egg-info/**", "**/audit-fragments/**", "**/archive/**", "docs/md/**", "selftest/**", "conformance/**", "tools/gate/**"]
 select  each file
 extract text-lines(comments)
 where   matches(line, /(?<![A-Za-z0-9_])[A-Za-z]:[\\\/]+[A-Za-z0-9_.~]/) and is-dead(line)

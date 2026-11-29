@@ -1,6 +1,6 @@
 """月账草稿：把 WorkBuddy 的每日工作日志聚合成一个月的草稿。
 
-来源形态（2026-11 实测）：`C:/Users/psw/WorkBuddy/<会话目录>/.workbuddy/memory/YYYY-MM-DD.md`，
+来源形态（2026-11 实测）：`<WorkBuddy 根>/<会话目录>/.workbuddy/memory/YYYY-MM-DD.md`，
 192 个会话目录、跨 3 个月，同一日期可能出现在多个会话里（重复记录）。
 
 纪律：
