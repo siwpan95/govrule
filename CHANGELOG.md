@@ -1,5 +1,32 @@
 # CHANGELOG
 
+## 1.31.12 — 2026-11-29
+
+### yank 没有 API（实测确认），所以做「查得出来」：`release audit` / `yank-recipe`
+
+1.31.0 把三机月账合了（违反归属铁律 6），1.31.1 撤回能力，但 1.31.0 一直在索引里挂着，
+靠「记得去网页点 yank」。这轮把「能不能绕过」查清并落地：
+
+- PEP 592 只规范索引侧 `data-yanked`，没有写接口；
+- Warehouse 的 yank 是登录态表单（session + CSRF + Origin，`400 Bad CSRF Origin` 是实测报错）；
+- `pypi/warehouse#12708` 仍 open，PR #16912（`PATCH /api/projects/<pkg>/<ver>`）未合并，
+  生产 `GET /api/projects/govrule/1.31.0` 实测 **404**；
+- API token upload-only，换不来会话。
+
+新增 `govrule release`：
+
+- `audit --package X [--expect-yanked V ...]`：JSON API 与 simple index **两处**读 yank 状态
+  （只读一处会被 CDN 滞后骗），交叉不一致单独标出；声明的 yank 未生效即报缺口并退出 1；
+  `--check-receipts` 时才与 `evidence/receipts/` 对照（历史版本没回执是既成事实，默认不刷屏）；
+- `yank-recipe --package X --version V`：打印精确三步操作 + 事后验证命令 + 为什么不能脚本。
+
+**记一条容易误解的规范细节**：yank **拦不住精确 pin**（PEP 592 允许 `==` / `===` 仍装）。
+它的收益是「新装不误选」与「索引里留理由」；真正拦自己人的是消费者侧 `!=1.31.0`。
+
+依据：PEP 592（直读）、PyPI API 文档（端点清单无写操作）、warehouse issue #12708 / PR #16912、
+packaging-problems #633（CSRF 实测）。取舍记 `docs/设计决策.md` #11。
+
+332 测试通过（+7）；四仓 `run` 全 pass。
 ## 1.31.11 — 2026-11-29
 
 ### 修 1.31.10 在 CI 判红：源码注释里的盘符示例（判据没错，写法错了）

@@ -141,6 +141,29 @@ applies platforms=[nt, posix]
 | 换实现时 | `shadow` | 与参照实现比 `(path,line)` 与退出码，台账满 N 次零分歧才允许切换 |
 | 改规则后 | `selftest` | 证明每条判据在**坏输入**下真的会红（见下） |
 
+### 发版健康（`release`）
+
+yank 是 PyPI **只能网页点**的动作，没有 API：PEP 592 只规范索引侧的 `data-yanked`；
+Warehouse 的实现是登录态表单（要 session + CSRF + Origin，实测 `400 Bad CSRF Origin`）；
+`pypi/warehouse#12708` 仍 open，能提供 `PATCH /api/projects/<pkg>/<ver>` 的 PR #16912 未合并，
+生产上该端点 404（2026-11-29 实测）。API token 是 upload-only，换不来会话。
+
+所以把力气放在**查得出来**上：
+
+```bash
+govrule release audit --package govrule --expect-yanked 1.31.0
+govrule release yank-recipe --package govrule --version 1.31.0 --reason "……"
+```
+
+`audit` 从 JSON API 与 simple index **两处**读 yank 状态（只读一处会被 CDN 滞后骗），
+交叉核对不一致的版本单独标出；`--expect-yanked` 声明「这个版本应当已被 yank」，
+未生效即列出缺口并以退出码 1 结束——能进例行检查，而不是靠人记得。
+`yank-recipe` 打印精确的三步操作与事后验证命令。
+
+一条容易误解的规范细节：**yank 拦不住精确 pin**（PEP 592 允许 `==` / `===` 仍装）。
+它的收益是「不带 pin 的解析会跳过」+「索引与页面里留下理由」。
+真正能拦住自己人的是消费者侧写 `govrule>=1.31.11,!=1.31.0`。
+
 ### 规则自测
 
 ```bash

@@ -1283,6 +1283,23 @@ def main(argv: list[str] | None = None) -> int:
     _rcv.add_argument("--token", type=Path, default=None)
     _rcv.add_argument("--cafile", type=Path, default=None)
 
+    rel = sub.add_parser("release", allow_abbrev=False,
+                         help="发版健康：audit（索引侧 yank/文件/回执）与 yank-recipe")
+    _relsub = rel.add_subparsers(dest="action", required=True)
+    _ra = _relsub.add_parser("audit", help="查索引侧的版本状态与 yank 缺口")
+    _ra.add_argument("--package", required=True)
+    _ra.add_argument("--index", default="pypi")
+    _ra.add_argument("--expect-yanked", action="append", default=[],
+                     help="声明应当已 yank 的版本；未生效即缺口（可重复，缺口时退出码 1）")
+    _ra.add_argument("--repo", type=Path, default=None)
+    _ra.add_argument("--limit", type=int, default=15)
+    _ra.add_argument("--json", action="store_true")
+    _ry = _relsub.add_parser("yank-recipe", help="打印 yank 的精确操作与事后验证（没有 API）")
+    _ry.add_argument("--package", required=True)
+    _ry.add_argument("--version", required=True)
+    _ry.add_argument("--index", default="pypi")
+    _ry.add_argument("--reason", default="")
+
     idp = sub.add_parser("identity", allow_abbrev=False,
                          help="本地执行身份：init / show / verify（Ed25519）")
     idp.add_argument("action",
@@ -1776,6 +1793,23 @@ def main(argv: list[str] | None = None) -> int:
                     argv += ["--trust", str(args.trust)]
                 argv += ["--phase", args.phase]
             return _receipt.main(argv)
+
+        if args.cmd == "release":
+            from . import release_health as _release
+            argv = [args.action, "--package", args.package]
+            if args.action == "audit":
+                argv += ["--index", args.index, "--limit", str(args.limit)]
+                for v in args.expect_yanked:
+                    argv += ["--expect-yanked", v]
+                if args.repo:
+                    argv += ["--repo", str(args.repo)]
+                if args.json:
+                    argv.append("--json")
+            else:
+                argv += ["--version", args.version, "--index", args.index]
+                if args.reason:
+                    argv += ["--reason", args.reason]
+            return _release.main(argv)
 
         if args.cmd == "identity":
             from . import identity as _identity
