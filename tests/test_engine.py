@@ -5018,3 +5018,32 @@ class TestGeneratedExemption(unittest.TestCase):
                          + "path = '" + self.DEAD + "'" + _NL})
         self.assertIs(res.verdict, Verdict.FAIL)
         self.assertEqual(len(res.findings), 1)
+
+class TestPortableSource(unittest.TestCase):
+    """源码里不许出现盘符字面量——**不管它在本机存不存在**。
+
+    g01 判的是「父目录是否存在」，所以它在作者机上永远是绿的：路径当然存在。
+    1.31.10 就栽在这里：`__main__.py` 的文档字符串里写了「cd 到某个盘符路径」的
+    示例，CI runner 上没有那块盘，`TestNoFalsePositives` 立刻判红。
+
+    这条测试换一个判据：**形状**。源码要跨机可读，示例路径写 `<发布区>` 占位。
+    注释行不算（g01 也跳过 `#` 行）：注释里写历史路径是记账，不是可执行引用。
+    """
+
+    SRC = ("govrule/*.py", "scripts/*.py", "rules/*.rule")
+
+    def test_no_drive_literals_in_source(self):
+        import re
+
+        rx = re.compile(r"(?<![A-Za-z0-9_])[A-Za-z]:" + "[\\/]+")
+        root = Path(__file__).resolve().parents[1]
+        hits = []
+        for pattern in self.SRC:
+            for f in sorted(root.glob(pattern)):
+                for i, line in enumerate(
+                        f.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+                    if line.strip().startswith("#"):
+                        continue
+                    if rx.search(line):
+                        hits.append(f"{f.relative_to(root)}:{i}")
+        self.assertEqual(hits, [], "源码里的盘符字面量换机即死：" + ", ".join(hits))

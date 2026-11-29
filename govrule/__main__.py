@@ -4,7 +4,7 @@
 
 `python -m` 把 cwd 放进 `sys.path[0]`。从发布区根目录调用时：
 
-    cd G:/repos && python -m govrule --version
+    cd <发布区根目录> && python -m govrule --version
     ImportError: cannot import name 'EXTRACTORS' from 'govrule.facts' (unknown location)
 
 根因有两层：
@@ -13,7 +13,10 @@
    `repos/govrule/facts/` 这个数据目录——它也被当成命名空间包，自然没有 `EXTRACTORS`。
 
 第 2 条是最坑的地方：报错指向一个「看起来存在」的模块，读者会以为包坏了，
-而不是 cwd 用错了。所以这里不是给出「请 cd 到仓根」的提示，而是**让它能用**：
+而不是 cwd 用错了。
+
+（示例里的 cd 目标写成 `<发布区根目录>` 而不是具体盘符：这个文件会被 g01 扫，
+写死盘符的注释在没这块盘的机器上就是一条死根 —— 1.31.10 就这么在 CI 上判红过。）所以这里不是给出「请 cd 到仓根」的提示，而是**让它能用**：
 把 `__path__` 收窄到本文件所在的真包，再执行真包的 `__init__`，
 后续所有相对导入就都落到真包上。
 
