@@ -572,7 +572,12 @@ def _cmd_exposure(args) -> int:
                 [sys.executable, "-m", "govrule", "run", "--rules", str(args.rules),
                  "--root", str(root), "--platform", args.platform, "--json"]
                 + (["--include-experimental"] if args.include_experimental else []),
-                capture_output=True, text=True, timeout=getattr(args, "timeout", 120))
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=getattr(args, "timeout", 120),
+                # 子进程输出含中文。默认 text=True 按**本机 locale** 解码：
+                # 英文 Windows（cp1252）上直接解析失败，被记成「输出无法解析」——
+                # 实测 2026-11-29 GitHub windows-latest 的 9 条 exposure 用例全红。
+                env={**os.environ, "PYTHONIOENCODING": "utf-8"})
         except sp.TimeoutExpired:
             dropped.append((root.name, f"超时>{getattr(args, 'timeout', 120)}s"))
             continue
