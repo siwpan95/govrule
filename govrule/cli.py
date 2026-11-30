@@ -1122,70 +1122,39 @@ def _cmd_selftest(args) -> int:
     return EXIT_OK if not bad and not gaps else EXIT_TOOL_ERROR
 
 
-def _cmd_rollout(args) -> int:
-    """掌权比例状态机：show / advance / guard / reverse。
+def _cmd_rollout_plan(args) -> int:
+    """灰度**纯判定**出口（无状态）：agent 持有比例状态，判定仍由本仓给出。
 
-    guard 触发返回 EXIT_BLOCKING（1）而非 TOOL_ERROR：这是**策略性拦截**，
-    CI 应把它读成「守卫拦下了放量」，不是「命令写错了」。
+    输入是当前 percent / direction / rule 与观察信号，输出一行 JSON：
+    ``{"percent":..., "direction":..., "guard":..., "reverse_pair":...}``。
+    不读文件、不写文件——状态归 agent，解释权归 govrule，这就是契约边界。
+
+    guard 触发时 ``guard != []``：agent 据此把比例降到 0 并以策略性拦截
+    （EXIT_BLOCKING）回报 CI——不是「命令写错」。
     """
-    cfg = args.config
-    action = args.action
-    rule = args.rule
-    if action == "validate":
-        # 「rollout.yml 当 source of truth」的前提是它**总能被机检**：
-        # 比例不在档位序列、direction 非法、未知字段拼错——这些错在
-        # 「5% 放量被读成 0%」之前就该拦在 CI 里。
-        try:
-            from .yamlite import parse_all
-            data = parse_all(Path(cfg).read_text(encoding="utf-8"))[0].data or {}
-        except Exception as exc:                      # noqa: BLE001
-            print(f"INVALID {cfg}: 解析失败 {exc}", file=sys.stderr)
-            return EXIT_TOOL_ERROR
-        if int(data.get("version") or 0) != rollout_mod.ROLLOUT_CONFIG_VERSION:
-            print(f"INVALID {cfg}: version 应为 {rollout_mod.ROLLOUT_CONFIG_VERSION}",
-                  file=sys.stderr)
-            return EXIT_TOOL_ERROR
-        rules = data.get("rules") or {}
-        problems = []
-        for rid, st in rules.items():
-            pct = int(st.get("percent") or 0)
-            if pct not in rollout_mod.ROLLOUT_STEPS and pct != 0:
-                problems.append(f"{rid}: percent {pct} 不在档位序列 {rollout_mod.ROLLOUT_STEPS}")
-            d = str(st.get("direction") or "forward")
-            if d not in ("forward", "reverse"):
-                problems.append(f"{rid}: direction {d!r} 非法")
-        if problems:
-            for q in problems:
-                print(f"INVALID {cfg}: {q}", file=sys.stderr)
-            return EXIT_TOOL_ERROR
-        print(f"VALID {cfg}: {len(rules)} rule(s)，全员档位与方向合法")
+    if args.emit_steps:
+        print(json.dumps({"steps": list(rollout_mod.ROLLOUT_STEPS)}))
         return EXIT_OK
-    if action == "show":
-        states = rollout_mod.load_state(cfg)
-        st = states.get(rule, rollout_mod.RolloutState(rule=rule))
-        print(f"{rule}: percent={st.percent}% direction={st.direction} "
-              f"last_step_at={st.last_step_at or '-'} updated_at={st.updated_at or '-'}")
-        if st.guard_reason:
-            print(f"  guard_reason: {st.guard_reason}")
-        return EXIT_OK
-    if action == "advance":
-        st = rollout_mod.advance(cfg, rule)
-        print(f"{rule}: {st.percent}% (stepped up, direction={st.direction})")
-        return EXIT_OK
-    if action == "reverse":
-        st = rollout_mod.enable_reverse(cfg, rule)
-        pair = rollout_mod.reverse_pair(st)
-        print(f"{rule}: reverse shadow {pair}")
-        return EXIT_OK
-    st, changed = rollout_mod.apply_guard(
-        cfg, rule,
+    percent = int(args.percent)
+    direction = str(args.direction or "forward")
+    if direction not in ("forward", "reverse"):
+        print(f"direction 非法：{direction!r}", file=sys.stderr)
+        return EXIT_TOOL_ERROR
+    guard = rollout_mod.guard_reasons(
         new_divergence=args.new_divergence,
         void_rate=args.void_rate,
         ref_unavailable=args.ref_unavailable)
-    if changed:
-        print(f"GUARD {rule}: drop-to-0%  reason={st.guard_reason} at={st.updated_at}")
-        return EXIT_BLOCKING
-    print(f"GUARD {rule}: 指标正常，保持 {st.percent}%")
+    new_percent = rollout_mod.guard_action(
+        percent, new_divergence=args.new_divergence,
+        void_rate=args.void_rate, ref_unavailable=args.ref_unavailable)
+    out = {
+        "percent": new_percent,
+        "next": rollout_mod.next_step(percent),
+        "direction": direction,
+        "guard": guard,
+        "reverse_pair": rollout_mod.reverse_pair(direction, args.rule or ""),
+    }
+    print(json.dumps(out, ensure_ascii=False))
     return EXIT_OK
 
 
@@ -1324,17 +1293,6 @@ def main(argv: list[str] | None = None) -> int:
     rl.add_argument("--dir", type=Path, default=Path("evidence/runs"))
     rl.add_argument("--json", action="store_true")
 
-    lg = sub.add_parser("monthly", allow_abbrev=False, help="月账草稿：从 WorkBuddy 日报聚合")
-    _lg = lg.add_subparsers(dest="action", required=True)
-    _lgd = _lg.add_parser("draft")
-    _lgd.add_argument("--month", required=True)
-    _lgd.add_argument("--source", action="append", default=None,
-                      help="host=path；可重复")
-    _lgd.add_argument("--out", type=Path, required=True)
-    _lgd.add_argument("--ledger", type=Path, default=None)
-    _lgd.add_argument("--host", default="")
-    _lgd.add_argument("--json", action="store_true")
-
     kb = sub.add_parser("kb", allow_abbrev=False, help="知识库：build / search / list（给 agent 用）")
     kb.add_argument("action", choices=["build", "search", "list"])
     kb.add_argument("--root", default=".")
@@ -1416,14 +1374,12 @@ def main(argv: list[str] | None = None) -> int:
     sh.add_argument("--rev", default="HEAD", help="g08 显式 input：判哪个提交")
     sh.add_argument("--range", default=None, help="g08 显式 input：判提交范围 A..B")
 
-    rp = sub.add_parser("rollout", allow_abbrev=False,
-                        help="掌权比例状态与 CI guarded 回滚（rules-exec/rollout.yml）")
-    rp.add_argument("--config", type=Path, default=Path(rollout_mod.DEFAULT_ROLLOUT_CONFIG))
-    # 位置式是既有接口（远端 0.84–0.91 的用法）；validate 是本版新增动作
-    rp.add_argument("action", nargs="?", choices=["show", "advance", "guard", "reverse", "validate"],
-                    default="validate", help="默认 validate：只检查 rollout.yml 合法性")
-    # validate 只读全文件，不需要 --rule；其余动作才需要
-    rp.add_argument("--rule", help="被掌权的 rule_id（validate 不需要）")
+    rp = sub.add_parser("rollout-plan", allow_abbrev=False,
+                        help="灰度纯判定（无状态）：升档/熔断/反向影子的结论，状态由 agent 持有")
+    rp.add_argument("--percent", type=int, default=0, help="当前掌权比例 0..100")
+    rp.add_argument("--direction", default="forward", choices=["forward", "reverse"])
+    rp.add_argument("--rule", default="", help="被掌权的 rule_id")
+    rp.add_argument("--emit-steps", action="store_true", help="只输出档位序列 JSON（给 agent validate 用）")
     rp.add_argument("--new-divergence", action="store_true", help="guard: 观察到新分歧")
     rp.add_argument("--void-rate", type=float, default=0.0, help="guard: 参照侧 void 率")
     rp.add_argument("--ref-unavailable", action="store_true", help="guard: 参照不可用")
@@ -1555,8 +1511,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "selftest":
             return _cmd_selftest(args)
 
-        if args.cmd == "rollout":
-            return _cmd_rollout(args)
+        if args.cmd == "rollout-plan":
+            return _cmd_rollout_plan(args)
 
         if args.cmd == "baseline-write":
             if args.ci and args.allow_growth:
@@ -1839,17 +1795,6 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"{r['run_id']:<24} {r['order_id']:<22} {r['verdict']:<8} {r['actor']}")
             return 0
 
-        if args.cmd == "monthly":
-            from . import ledger as _ledger
-            argv = ["draft", "--month", args.month, "--out", str(args.out),
-                    "--host", args.host]
-            for src in (args.source or [str(Path.home() / "WorkBuddy")]):
-                argv += ["--source", src]
-            if args.ledger:
-                argv += ["--ledger", str(args.ledger)]
-            if args.json:
-                argv.append("--json")
-            return _ledger.main(argv)
         if args.cmd == "kb":
             from . import kb as _kb
             return _kb.main([args.action, "--root", args.root, "--budget", str(args.budget)]

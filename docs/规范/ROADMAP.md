@@ -5,6 +5,14 @@
 > 承载体 `govrule check`（类型）、`govrule shadow --require`（切换判据）
 > 引用格式 SPEC-001 §M1
 
+> **2026-11-30 归属校准（不回改下方历史条目）**：
+> 本仓契约 `forbids: 运行时事实状态`。灰度**状态真身**已迁往 `agent/state/rollout.yml`，
+> CLI `agent rollout show|advance|guard|reverse` 与夜间编排 `agent/tools/ci/nightly.py`
+> 同步迁走；本仓只保留**无状态判定** `govrule rollout-plan`（档位 / 分桶 / 熔断线 / 方向）。
+> 下文 §2 第 6–7 项与 §4 历史表中的 `rules-exec/rollout.yml`、`govrule rollout ...`
+> 均为**当时的实现记录**，现行口径以本段为准。
+> `monthly draft` 原型已删除：月账草稿统一走 `allin-governance ledger draft`。
+
 ## 0. 一句话
 
 **M0 是「能跑」，M1 是「能证明」，M2 是「能替换」，M3 是「能外发」。**

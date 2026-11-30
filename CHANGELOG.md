@@ -1,5 +1,28 @@
 # CHANGELOG
 
+## 1.31.14 — 2026-11-30
+
+### 按契约校准分工：状态出仓，判据留仓
+
+本仓 `agent.contract.yml` 的 `forbids` 明写「运行时事实状态」，但上一轮灰度工作把
+`RolloutState` + `load_state/save_state/state_lock` + `rules-exec/rollout.yml` +
+`rollout show|advance|guard|reverse` 整条状态链长进了本仓——判据仓持有装配状态，
+边界一旦破了就再也说不清「谁改了放量比例」。本次按 README 校准实现（不是反过来改
+README 给越界补票）：
+
+- **迁出**：状态文件、并发锁、CLI 状态机、夜间编排全部移到 `agent` 仓
+  （`agent/state/rollout.yml`、`agent rollout ...`、`agent/tools/ci/nightly.py`）。
+- **保留**：`govrule/rollout.py` 削成纯判定函数——`ROLLOUT_STEPS`、`in_rollout`、
+  `next_step`、`guard_action`、`guard_reasons`、`reverse_pair`，零 IO、零状态。
+- **新增无状态出口**：`govrule rollout-plan`（`--emit-steps` 给 agent validate 取档位）。
+  agent 拿判定结果自己落盘；本仓不可达时 agent 直接报错，不假装通过——判据解释权
+  仍单点在本仓，状态所有权单点在 agent。
+- **删除退役原型**：`govrule/ledger.py` 与 `monthly draft` CLI 一并移除；
+  `agent/HANDOFF.md` 早已判定它是原型、不再扩展，正牌能力在 `allin-governance ledger draft`。
+
+`docs/规范/ROADMAP.md` 顶部加归属校准横幅；历史条目按写作铁律保留当时事实、不回改。
+测试同步：纯判定测试留本仓，状态持久化 / 并发锁 / CLI / nightly 测试迁 agent。
+
 ## 1.31.13 — 2026-11-29
 
 ### 发版节奏：4 天 165 个版本，清到 28 个——并把「连发」做成可查的

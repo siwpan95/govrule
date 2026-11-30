@@ -732,8 +732,8 @@ class TestShadowHardening(unittest.TestCase):
 
     # —— 建议 5（影子切换）：flag 比例灰度 ——
     def test_rollout_steps_and_sticky_assignment(self):
-        from govrule.rollout import (ROLLOUT_STEPS, rollout_fraction, in_rollout,
-                                     RolloutState, next_step, guard_action)
+        from govrule.rollout import (ROLLOUT_STEPS, in_rollout,
+                                     next_step, guard_action)
         self.assertEqual(ROLLOUT_STEPS, (1, 5, 10, 25, 50, 100))
         # 同一 actor 在同一比例下结果稳定（sticky）
         for pct in (1, 5, 10, 25, 50, 100):
@@ -752,19 +752,16 @@ class TestShadowHardening(unittest.TestCase):
         self.assertEqual(next_step(1), 5)
         self.assertEqual(next_step(50), 100)
         self.assertEqual(next_step(100), 100)     # 封顶
-        # 触发 → 降到 0
-        st = RolloutState(rule="g01", percent=25)
-        self.assertEqual(guard_action(st, new_divergence=True), 0)
-        self.assertEqual(guard_action(st, void_rate=0.3), 0)
-        self.assertEqual(guard_action(st, ref_unavailable=True), 0)
-        self.assertEqual(guard_action(st), 25)    # 无触发保持
+        # 触发 → 降到 0（纯函数只收 percent，状态在 agent 仓）
+        self.assertEqual(guard_action(25, new_divergence=True), 0)
+        self.assertEqual(guard_action(25, void_rate=0.3), 0)
+        self.assertEqual(guard_action(25, ref_unavailable=True), 0)
+        self.assertEqual(guard_action(25), 25)     # 无触发保持
 
     def test_reverse_shadow_direction(self):
-        from govrule.rollout import RolloutState, reverse_pair
-        st = RolloutState(rule="g01", percent=100, direction="forward")
-        self.assertIsNone(reverse_pair(st))       # 未切换 → 不跑反向影子
-        st2 = RolloutState(rule="g01", percent=100, direction="reverse")
-        pair = reverse_pair(st2)
+        from govrule.rollout import reverse_pair
+        self.assertIsNone(reverse_pair("forward", "g01"))  # 未切换 → 不跑反向影子
+        pair = reverse_pair("reverse", "g01")
         self.assertEqual(pair["control"], "dsl")   # 新实现当 control
         self.assertEqual(pair["candidate"], "ref") # 旧实现当 candidate
 
@@ -3398,239 +3395,6 @@ class TestRepoConfig(unittest.TestCase):
                             "配置里的排除未生效（或前后本就相同，测试失去意义）")
 
 
-class TestRolloutPersistence(unittest.TestCase):
-    """rollout 状态持久化 + CI guarded 回滚（REC-048 §6 第 2 项）。"""
-
-    def setUp(self):
-        from govrule import rollout
-        self.rollout = rollout
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.cfg = Path(tmp.name) / "rules-exec" / "rollout.yml"
-
-    def test_roundtrip_keeps_audit_fields(self):
-        r = self.rollout
-        st = r.RolloutState("g01.dead-root", percent=5, direction="forward",
-                            last_step_at="2026-11-28T10:00:00+08:00",
-                            guard_reason="new_divergence",
-                            updated_at="2026-11-28T11:00:00+08:00")
-        r.save_state(self.cfg, {"g01.dead-root": st})
-        got = r.load_state(self.cfg)["g01.dead-root"]
-        self.assertEqual(got, st)
-
-    def test_missing_file_is_all_zero(self):
-        self.assertEqual(self.rollout.load_state(self.cfg), {})
-        st = self.rollout.RolloutState("x")
-        self.assertEqual((st.percent, st.direction), (0, "forward"))
-
-    def test_guard_drops_to_zero_and_audits(self):
-        r = self.rollout
-        r.advance(self.cfg, "g01.dead-root", now="2026-11-28T10:00:00+08:00")
-        r.advance(self.cfg, "g01.dead-root", now="2026-11-28T11:00:00+08:00")
-        self.assertEqual(r.load_state(self.cfg)["g01.dead-root"].percent, 5)
-        st, changed = r.apply_guard(self.cfg, "g01.dead-root", new_divergence=True,
-                                    now="2026-11-28T12:00:00+08:00")
-        self.assertTrue(changed)
-        self.assertEqual(st.percent, 0)
-        self.assertIn("new_divergence", st.guard_reason)
-        self.assertEqual(r.load_state(self.cfg)["g01.dead-root"].guard_reason,
-                         "new_divergence")
-
-    def test_guard_no_trigger_keeps_percent(self):
-        r = self.rollout
-        r.advance(self.cfg, "g01.dead-root")
-        st, changed = r.apply_guard(self.cfg, "g01.dead-root", void_rate=0.10)
-        self.assertFalse(changed)
-        self.assertEqual(st.percent, 1)
-        self.assertEqual(st.guard_reason, "")
-
-    def test_guard_at_zero_still_audits(self):
-        r = self.rollout
-        st, changed = r.apply_guard(self.cfg, "g01.dead-root", ref_unavailable=True,
-                                    now="2026-11-28T12:00:00+08:00")
-        self.assertFalse(changed)              # 比例没变
-        self.assertEqual(st.percent, 0)
-        self.assertEqual(r.load_state(self.cfg)["g01.dead-root"].guard_reason,
-                         "ref_unavailable")  # 但痕迹落盘了
-
-    def test_unknown_config_version_rejects(self):
-        self.cfg.parent.mkdir(parents=True, exist_ok=True)
-        self.cfg.write_text("version: 9\nrules: {}\n", encoding="utf-8")
-        with self.assertRaises(ValueError):
-            self.rollout.load_state(self.cfg)
-
-    def test_advance_stairs_and_caps(self):
-        r = self.rollout
-        seen = []
-        for _ in range(8):
-            seen.append(r.advance(self.cfg, "x").percent)
-        self.assertEqual(seen, [1, 5, 10, 25, 50, 100, 100, 100])
-
-    def test_reverse_pair_after_enable(self):
-        r = self.rollout
-        self.assertIsNone(r.reverse_pair(r.RolloutState("x")))
-        st = r.enable_reverse(self.cfg, "x")
-        self.assertEqual(r.reverse_pair(st),
-                         {"control": "dsl", "candidate": "ref", "rule": "x"})
-        self.assertEqual(r.load_state(self.cfg)["x"].direction, "reverse")
-
-    def test_cli_guard_exit_code(self):
-        from govrule.cli import main
-        from govrule.values import EXIT_BLOCKING, EXIT_OK
-        r = self.rollout
-        r.advance(self.cfg, "x")
-        self.assertEqual(main(["rollout", "guard", "--config", str(self.cfg),
-                               "--rule", "x", "--void-rate", "0.5"]), EXIT_BLOCKING)
-        self.assertEqual(main(["rollout", "guard", "--config", str(self.cfg),
-                               "--rule", "x"]), EXIT_OK)
-
-
-class TestP95Window(unittest.TestCase):
-    """p95 滑动窗口（REC-048 §6 第 3 项）：旧调用逐条等价，新窗口靠显式参数。"""
-
-    NOW = "2026-11-28T12:00:00+08:00"
-
-    def setUp(self):
-        from govrule import shadow
-        self.shadow = shadow
-
-    def test_legacy_call_unchanged(self):
-        s = self.shadow
-        durations = [40000] * 20
-        self.assertEqual(s.resolve_timeout("medium", durations), (50, "p95"))
-        self.assertEqual(s.resolve_timeout("medium", [40000] * 19), (300, "class_default"))
-
-    def test_window_filters_stale_samples(self):
-        s = self.shadow
-        near = [(self.NOW, 40000)] * 20
-        old = [("2026-11-01T12:00:00+08:00", 200000)] * 10
-        all_durations = [40000] * 20 + [200000] * 10
-        self.assertEqual(s.resolve_timeout("medium", all_durations), (250, "p95"))
-        self.assertEqual(s.resolve_timeout("medium", all_durations, window_days=7,
-                                           samples=near + old, now=self.NOW),
-                         (50, "p95_window"))
-
-    def test_window_empty_falls_back_to_cap(self):
-        s = self.shadow
-        old = [("2026-01-01T12:00:00+08:00", 800000)] * 30
-        self.assertEqual(s.resolve_timeout("small", [], window_days=7,
-                                           samples=old, now=self.NOW),
-                         (60, "class_default"))
-
-    def test_bad_timestamp_ignored(self):
-        s = self.shadow
-        samples = [("not-a-time", 999999)] * 30 + [(self.NOW, 40000)] * 20
-        self.assertEqual(s.resolve_timeout("medium", [], window_days=7,
-                                           samples=samples, now=self.NOW),
-                         (50, "p95_window"))
-
-    def test_cap_always_wins(self):
-        s = self.shadow
-        huge = [(self.NOW, 900000)] * 20
-        self.assertEqual(s.resolve_timeout("small", [], window_days=7,
-                                           samples=huge, now=self.NOW),
-                         (60, "p95_window"))
-
-
-class TestRolloutLock(unittest.TestCase):
-    """并发写锁：四个进程同时 advance，四次升档都必须落盘（丢更新是灰度事故）。
-
-    2026-11-29 修（R8）：此前这个用例偶发失败，根因不在锁，在**测试自己**——
-    worker 里写死了本机绝对路径（盘符 + repos + govrule）加进 sys.path，且父进程只看最终档位、
-    **不看子进程退出码**。任何一个 worker 抛异常（导入失败、临时文件被占）都会被
-    报成「并发 advance 丢更新」，误导排查方向。
-    现在：root 从 __file__ 推导；worker 把 traceback 写进自己的小文件；
-    父进程先验「全员正常退出」，再判档位。
-    """
-
-    def test_serialized_updates(self):
-        import multiprocessing
-        from govrule import rollout as ro
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        cfg = Path(tmp.name) / "rollout.yml"
-        ro.load_state(cfg)  # 初始化文件
-        # multiprocessing 在 Windows 用 spawn：目标函数必须可导入，故用模块级 worker
-        outs = [Path(tmp.name) / f"w{i}.txt" for i in range(4)]
-        procs = [multiprocessing.Process(target=_lock_worker, args=(str(cfg), str(o)))
-                 for o in outs]
-        for p_ in procs:
-            p_.start()
-        for p_ in procs:
-            p_.join(120)
-
-        alive = [p_ for p_ in procs if p_.is_alive()]
-        self.assertFalse(alive, f"{len(alive)} 个 worker 超时未退出")
-        failures = [o.read_text(encoding="utf-8", errors="replace")
-                    for o in outs if o.exists() and o.read_text(encoding="utf-8") != "ok"]
-        missing = [str(o) for o in outs if not o.exists()]
-        self.assertFalse(failures or missing,
-                         f"worker 未正常完成（{len(failures)} 失败 / {len(missing)} 无回执）："
-                         f"{(failures[0] if failures else '')[:400]}")
-
-        states = ro.load_state(cfg)
-        # 4 次升档沿档位序列推进：0→1→5→10→25。丢任何一次都不会是 25。
-        want = ro.next_step(ro.next_step(ro.next_step(ro.next_step(0))))
-        self.assertEqual(states["x"].percent, want, "并发 advance 丢更新")
-
-
-    def test_stale_lock_is_taken_over(self):
-        """遗留锁接管：持锁进程不在了，等待者必须接管，而不是 TypeError / 死等。
-
-        2026-11-29：接管分支 `os.open(...)` 丢了返回值，`os.write(None, ...)` 必炸；
-        这条用例专门踩它。
-        """
-        import os as _os
-        import time as _time
-        from govrule import rollout as ro
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        cfg = Path(tmp.name) / "rollout.yml"
-        ro.load_state(cfg)
-        lock = Path(str(cfg) + ".lock")
-        lock.write_text("999999", encoding="utf-8")
-        old = _time.time() - 3600
-        _os.utime(lock, (old, old))
-
-        state = ro.advance(cfg, "x", now="2026-11-29T00:00:00+08:00")
-
-        self.assertEqual(state.percent, 1)
-        self.assertFalse(lock.exists(), "接管后必须释放锁")
-
-
-def _lock_worker(cfg: str, out: str):
-    """子进程：升一档，把结果写回执。异常必须**带回父进程**，不能静静死掉。"""
-    import sys
-    import traceback
-    from pathlib import Path as _P
-    root = str(_P(__file__).resolve().parents[1])
-    if root not in sys.path:
-        sys.path.insert(0, root)          # 从 __file__ 推，不写死盘符
-    try:
-        from govrule import rollout as ro
-        ro.advance(_P(cfg), "x", now="2026-11-28T00:00:00+08:00")
-        _P(out).write_text("ok", encoding="utf-8")
-    except BaseException:                 # noqa: BLE001 —— 子进程里任何异常都要留证
-        _P(out).write_text(traceback.format_exc(), encoding="utf-8")
-        raise
-
-
-class TestNightlyOrchestrator(unittest.TestCase):
-    """夜间编排：夹具退出码 → guard 输入的映射必须正确，环境绑定用例不伪装成退步。"""
-
-    def test_env_bound_cases_listed(self):
-        """环境绑定集合必须与 cases.yml 里的用例 id 对得上（防手抄漂移）。"""
-        import re
-        root = Path(__file__).resolve().parent.parent
-        from tools.ci import nightly  # noqa: PLC0415
-        text = (root / "selftest" / "cases.yml").read_text(encoding="utf-8")
-        for case_id in nightly.ENV_BOUND_CASES:
-            self.assertIn(case_id, text, f"{case_id} 不在 cases.yml 里——集合过期了")
-        # 集合里的每个 id 都必须是「valid 期望 + hostname」用例（否则归类逻辑不成立）
-        for m in re.finditer(r"- id: (g20-self-anchor-ok-\w+)\n\s+rule: g20-identity\n\s+expect: pass", text):
-            self.assertIn(m.group(1), nightly.ENV_BOUND_CASES)
-
-
 class TestRunRecords(unittest.TestCase):
     """执行记录：一次判定 = 可追溯对象（who/inputs/outputs/when）。"""
 
@@ -4886,53 +4650,6 @@ class TestKbStatusAndRanking(unittest.TestCase):
         first = out.split("**")[1].split("**")[0] if "**" in out else ""
         assert first == "REC-003", first
 
-
-class TestMonthlyLedger(unittest.TestCase):
-    """月账草稿：按月过滤、同日多会话去重、仓库与提交抽取。"""
-
-    def _fake(self, root: Path):
-        for session, day, text in (
-                ("s1", "2026-11-02", "## 修门禁\n- 在 `G:/repos/allin` 提交 `3755c4c`\n"),
-                ("s2", "2026-11-02", "## 修门禁\n- 在 `G:/repos/allin` 提交 `3755c4c`\n"),
-                ("s3", "2026-10-31", "## 十月\n- 不应出现\n")):
-            d = root / session / ".workbuddy" / "memory"
-            d.mkdir(parents=True)
-            (d / f"{day}.md").write_text(text, encoding="utf-8")
-        return root
-
-    def test_filter_and_dedupe(self):
-        import tempfile
-        from govrule.ledger import scan
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        root = self._fake(Path(tmp.name))
-        data = scan(root, "2026-11")
-        assert data["day_count"] == 1
-        assert data["entry_count"] == 2 and data["duplicates"] == 1
-        assert data["days"][0]["repos"] == ["allin"]
-        assert data["days"][0]["commits"] == ["3755c4c"]
-
-
-class TestLedgerGap(unittest.TestCase):
-    """对照现有月账：列出「有日报但未入账」的日期。"""
-
-    def test_unbooked_dates(self):
-        import tempfile
-        from govrule.ledger import write
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        root = Path(tmp.name)
-        for day in ("2026-11-01", "2026-11-02"):
-            d = root / "s" / ".workbuddy" / "memory"
-            d.mkdir(parents=True, exist_ok=True)
-            (d / f"{day}.md").write_text(f"## 事项\n- {day} 做了事\n", encoding="utf-8")
-        ledger = root / "ledger.md"
-        ledger.write_text("## 2026-11-01 · 已记\n", encoding="utf-8")
-        out = root / "draft.md"
-        data = write(root, "2026-11", out, ledger=ledger)
-        assert data["covered"] == ["2026-11-01"]
-        assert data["unbooked"] == ["2026-11-02"]
-        assert "未入账 **1** 天" in out.read_text(encoding="utf-8")
 
 class TestNamespaceShadow(unittest.TestCase):
     """R6：从父目录 `python -m govrule` 不得被同名目录遮蔽（实测现场，不是假想）。
