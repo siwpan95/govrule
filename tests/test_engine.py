@@ -731,41 +731,6 @@ class TestShadowHardening(unittest.TestCase):
             self.assertIn("覆盖未达标", v2.reason)
 
     # —— 建议 5（影子切换）：flag 比例灰度 ——
-    def test_rollout_steps_and_sticky_assignment(self):
-        from govrule.rollout import (ROLLOUT_STEPS, in_rollout,
-                                     next_step, guard_action)
-        self.assertEqual(ROLLOUT_STEPS, (1, 5, 10, 25, 50, 100))
-        # 同一 actor 在同一比例下结果稳定（sticky）
-        for pct in (1, 5, 10, 25, 50, 100):
-            for actor in ("a", "b", "c", "repo-42"):
-                self.assertEqual(in_rollout("g01", actor, pct),
-                                 in_rollout("g01", actor, pct))
-        # 100% 全员掌权；0% 全员影子
-        self.assertTrue(all(in_rollout("g01", a, 100) for a in ("a", "b", "c")))
-        self.assertFalse(any(in_rollout("g01", a, 0) for a in ("a", "b", "c")))
-        # 比例单调：1% 命中的集合 ⊆ 5% 命中的集合
-        actors = [f"r{i}" for i in range(200)]
-        s1 = {a for a in actors if in_rollout("g01", a, 1)}
-        s5 = {a for a in actors if in_rollout("g01", a, 5)}
-        self.assertTrue(s1 <= s5)
-        # 阶梯推进与回滚
-        self.assertEqual(next_step(1), 5)
-        self.assertEqual(next_step(50), 100)
-        self.assertEqual(next_step(100), 100)     # 封顶
-        # 触发 → 降到 0（纯函数只收 percent，状态在 agent 仓）
-        self.assertEqual(guard_action(25, new_divergence=True), 0)
-        self.assertEqual(guard_action(25, void_rate=0.3), 0)
-        self.assertEqual(guard_action(25, ref_unavailable=True), 0)
-        self.assertEqual(guard_action(25), 25)     # 无触发保持
-
-    def test_reverse_shadow_direction(self):
-        from govrule.rollout import reverse_pair
-        self.assertIsNone(reverse_pair("forward", "g01"))  # 未切换 → 不跑反向影子
-        pair = reverse_pair("reverse", "g01")
-        self.assertEqual(pair["control"], "dsl")   # 新实现当 control
-        self.assertEqual(pair["candidate"], "ref") # 旧实现当 candidate
-
-
 class TestBijection(unittest.TestCase):
     def _repo(self, files):
         tmp = tempfile.TemporaryDirectory()

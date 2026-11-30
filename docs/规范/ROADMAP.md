@@ -6,11 +6,13 @@
 > 引用格式 SPEC-001 §M1
 
 > **2026-11-30 归属校准（不回改下方历史条目）**：
-> 本仓契约 `forbids: 运行时事实状态`。灰度**状态真身**已迁往 `agent/state/rollout.yml`，
-> CLI `agent rollout show|advance|guard|reverse` 与夜间编排 `agent/tools/ci/nightly.py`
-> 同步迁走；本仓只保留**无状态判定** `govrule rollout-plan`（档位 / 分桶 / 熔断线 / 方向）。
-> 下文 §2 第 6–7 项与 §4 历史表中的 `rules-exec/rollout.yml`、`govrule rollout ...`
-> 均为**当时的实现记录**，现行口径以本段为准。
+> 本仓契约 `forbids: 运行时事实状态`。灰度状态机**整体迁往 agent 仓**——
+> 判定（档位 / 分桶 / 熔断线 / 方向）、状态真身 `agent/state/rollout.yml`、
+> CLI `agent rollout show|advance|guard|reverse`、夜间编排 `agent/tools/ci/nightly.py`
+> 全部内嵌在控制面，一处实现；本仓不再持有也不再提供状态机能力。
+> 理由：一份停止演进的状态机若作为跨仓依赖引入，会锁死后续开发节奏。
+> 下文 §2 第 6–7 项与 §4 历史表中的 `govrule/rollout.py`、`rules-exec/rollout.yml`、
+> `govrule rollout ...` 均为**当时的实现记录**，现行口径以本段为准。
 > `monthly draft` 原型已删除：月账草稿统一走 `allin-governance ledger draft`。
 
 ## 0. 一句话

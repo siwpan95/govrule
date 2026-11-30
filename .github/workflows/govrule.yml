@@ -8,19 +8,18 @@ on:
     branches: [main, master]
   pull_request:
   schedule:
-    - cron: "0 22 * * *"   # 每天北京时间 06:00（UTC 22:00）跑夜间影子
+    - cron: "0 22 * * *"   # 每天北京时间 06:00（UTC 22:00）跑例行单测
 
 jobs:
   tests:
     # 显式 UTF-8：英文 Windows runner 默认 cp1252，**任何**中文输出（含 print）都会
     # UnicodeEncodeError。放 job 级而不是单步——2026-11-29 实测：只给单测加，
-    # 下一步 `rollout --config` 立刻在同一处栽倒。
+    # 下一步 rollout 步骤立刻在同一处栽倒（该步骤现已迁往 agent 仓）。
     env:
       PYTHONUTF8: "1"
       PYTHONIOENCODING: utf-8
-    # 每个 PR 都跑：单测 + rollout.yml 合法性。
-    # 「rollout.yml 是 source of truth」的前提是它总能被机检——
-    # 比例不在档位、direction 拼错这类问题在放量前就该拦住。
+    # 每个 PR 都跑：单测。灰度状态机已整体迁往 agent 仓（全内嵌、无跨仓依赖），
+    # 本仓 CI 不再检查 rollout.yml，也不再跑夜间编排——那两件事已在 agent 侧。
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
@@ -33,34 +32,5 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
-      - name: 单元测试（含并发锁用例）
+      - name: 单元测试
         run: python -m pytest -q
-      - name: rollout.yml 合法性
-        run: python -m govrule rollout --config rules-exec/rollout.yml
-
-  nightly-shadow:
-    env:
-      PYTHONUTF8: "1"
-      PYTHONIOENCODING: utf-8
-    # 夜间：夹具影子 → 按观察结果喂 guard（rollout.yml 是唯一事实源）。
-    # 编排逻辑在 tools/ci/nightly.py；本 job 只负责跑它、留档状态。
-    runs-on: windows-latest
-    needs: tests
-    if: github.event_name == 'schedule'
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.13"
-      - name: 安装依赖
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
-      - name: 夜间影子 + guarded 回滚
-        run: python tools/ci/nightly.py
-      - name: 留档 rollout 状态
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: rollout-state
-          path: rules-exec/rollout.yml

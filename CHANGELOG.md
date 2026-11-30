@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## 1.31.15 — 2026-11-30
+
+### 状态机整体出仓：从跨仓依赖改为代码内嵌
+
+1.31.14 把状态真身迁到 agent，却留下 `govrule rollout-plan` 作为无状态判定出口——
+agent 每次 advance/guard 都要 subprocess 回本仓。一份**不再演进的状态机**被当成
+运行时依赖，本仓不更新就锁死控制面的后续开发。
+
+本次把判定也一并迁走：`govrule/rollout.py`、`rollout-plan` CLI、两条纯函数测试、
+CI 里 `rollout.yml 合法性` 与 `nightly-shadow` 两个 job/step 全部删除。
+agent 侧判定/状态/锁/CLI 全内嵌，一处实现、零跨仓依赖、零两份漂移。
+本仓回归纯判据仓：312 passed，自身门禁 exit 0。
+
 ## 1.31.14 — 2026-11-30
 
 ### 按契约校准分工：状态出仓，判据留仓
@@ -12,11 +25,13 @@ README 给越界补票）：
 
 - **迁出**：状态文件、并发锁、CLI 状态机、夜间编排全部移到 `agent` 仓
   （`agent/state/rollout.yml`、`agent rollout ...`、`agent/tools/ci/nightly.py`）。
-- **保留**：`govrule/rollout.py` 削成纯判定函数——`ROLLOUT_STEPS`、`in_rollout`、
-  `next_step`、`guard_action`、`guard_reasons`、`reverse_pair`，零 IO、零状态。
-- **新增无状态出口**：`govrule rollout-plan`（`--emit-steps` 给 agent validate 取档位）。
-  agent 拿判定结果自己落盘；本仓不可达时 agent 直接报错，不假装通过——判据解释权
-  仍单点在本仓，状态所有权单点在 agent。
+- **整体迁出（2026-11-30 二次校准）**：状态机判定也随状态一起迁走，agent 侧**全内嵌**
+  （档位 / sha256 分桶 / drop-to-0 熔断 / 反向影子 + 状态 + 锁 + CLI）。
+  中途曾短暂保留 `govrule rollout-plan` 作为无状态判定出口，但那就把一份不再演进的
+  状态机变成了跨仓运行时依赖——agent 每次 advance/guard 都要 subprocess 调本仓，
+  本仓不更新就推不动。Fowler「Publish as little as you can as late as you can」正是此理，
+  故连判定出口一并删除：一处实现，零依赖，零漂移。
+- CI 同步：删除已迁走的 `rollout.yml 合法性` 与 `nightly-shadow` 两个 job/step。
 - **删除退役原型**：`govrule/ledger.py` 与 `monthly draft` CLI 一并移除；
   `agent/HANDOFF.md` 早已判定它是原型、不再扩展，正牌能力在 `allin-governance ledger draft`。
 

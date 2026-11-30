@@ -24,7 +24,6 @@ from . import baseline as bl_mod
 from .shadow import VOID_CODES
 from .selftest import SUBSTITUTIONS
 from . import sarif as sarif_mod
-from . import rollout as rollout_mod
 from . import shadow as shadow_mod
 from . import typeck as tc
 from .diagnostics import Diagnostic, DiagnosticError
@@ -1122,42 +1121,6 @@ def _cmd_selftest(args) -> int:
     return EXIT_OK if not bad and not gaps else EXIT_TOOL_ERROR
 
 
-def _cmd_rollout_plan(args) -> int:
-    """灰度**纯判定**出口（无状态）：agent 持有比例状态，判定仍由本仓给出。
-
-    输入是当前 percent / direction / rule 与观察信号，输出一行 JSON：
-    ``{"percent":..., "direction":..., "guard":..., "reverse_pair":...}``。
-    不读文件、不写文件——状态归 agent，解释权归 govrule，这就是契约边界。
-
-    guard 触发时 ``guard != []``：agent 据此把比例降到 0 并以策略性拦截
-    （EXIT_BLOCKING）回报 CI——不是「命令写错」。
-    """
-    if args.emit_steps:
-        print(json.dumps({"steps": list(rollout_mod.ROLLOUT_STEPS)}))
-        return EXIT_OK
-    percent = int(args.percent)
-    direction = str(args.direction or "forward")
-    if direction not in ("forward", "reverse"):
-        print(f"direction 非法：{direction!r}", file=sys.stderr)
-        return EXIT_TOOL_ERROR
-    guard = rollout_mod.guard_reasons(
-        new_divergence=args.new_divergence,
-        void_rate=args.void_rate,
-        ref_unavailable=args.ref_unavailable)
-    new_percent = rollout_mod.guard_action(
-        percent, new_divergence=args.new_divergence,
-        void_rate=args.void_rate, ref_unavailable=args.ref_unavailable)
-    out = {
-        "percent": new_percent,
-        "next": rollout_mod.next_step(percent),
-        "direction": direction,
-        "guard": guard,
-        "reverse_pair": rollout_mod.reverse_pair(direction, args.rule or ""),
-    }
-    print(json.dumps(out, ensure_ascii=False))
-    return EXIT_OK
-
-
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         allow_abbrev=False, prog="govrule", description="治理规则 DSL（M0 子集）")
@@ -1374,16 +1337,6 @@ def main(argv: list[str] | None = None) -> int:
     sh.add_argument("--rev", default="HEAD", help="g08 显式 input：判哪个提交")
     sh.add_argument("--range", default=None, help="g08 显式 input：判提交范围 A..B")
 
-    rp = sub.add_parser("rollout-plan", allow_abbrev=False,
-                        help="灰度纯判定（无状态）：升档/熔断/反向影子的结论，状态由 agent 持有")
-    rp.add_argument("--percent", type=int, default=0, help="当前掌权比例 0..100")
-    rp.add_argument("--direction", default="forward", choices=["forward", "reverse"])
-    rp.add_argument("--rule", default="", help="被掌权的 rule_id")
-    rp.add_argument("--emit-steps", action="store_true", help="只输出档位序列 JSON（给 agent validate 用）")
-    rp.add_argument("--new-divergence", action="store_true", help="guard: 观察到新分歧")
-    rp.add_argument("--void-rate", type=float, default=0.0, help="guard: 参照侧 void 率")
-    rp.add_argument("--ref-unavailable", action="store_true", help="guard: 参照不可用")
-
     chk = sub.add_parser("check", allow_abbrev=False, help="静态检查（不读仓，只判规则本身）")
     chk.add_argument("--rules", required=True, type=Path)
     chk.add_argument("--json", action="store_true")
@@ -1510,9 +1463,6 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.cmd == "selftest":
             return _cmd_selftest(args)
-
-        if args.cmd == "rollout-plan":
-            return _cmd_rollout_plan(args)
 
         if args.cmd == "baseline-write":
             if args.ci and args.allow_growth:
