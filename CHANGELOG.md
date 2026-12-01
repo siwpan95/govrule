@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 1.31.16 — 2026-12-01
+
+### Trusted Publishing 端到端验证版
+
+无功能变更。v1.31.15 及此前版本均为本地令牌上传，publish.yml（tag v* 唯一闸门、
+OIDC 零令牌、PEP 740 attestation）从未被 Actions 真正跑通过——本次在 PyPI 侧
+trusted publisher 注册完成后，以新版本 tag 触发，验证 OIDC 链路端到端可用。
+
 ## 1.31.15 — 2026-11-30
 
 ### 状态机整体出仓：从跨仓依赖改为代码内嵌
