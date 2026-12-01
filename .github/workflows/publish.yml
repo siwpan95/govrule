@@ -1,0 +1,73 @@
+name: publish
+
+# PyPI 发布（Trusted Publishing / OIDC，零长期令牌，自动附 PEP 740 attestation）。
+# tag = 唯一发布闸门。前置：pypi.org/manage/project/govrule/
+# settings/publishing/ 添加 trusted publisher（四字段逐字一致）：
+#   Owner=siwpan95  Repository=govrule  Workflow=publish.yml  Environment=pypi
+#
+# 版本校验特殊性：govrule 是 dynamic 版本（pyproject 内联表 attr 指向
+# govrule/_version.py），tomllib 读不到静态 version——直接读版本单源文件；
+# build 后再从 wheel 文件名二次核对。
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: 构建并经 Trusted Publishing 上传 PyPI
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: 版本与 tag 匹配（_version.py 单源）
+        run: |
+          PKG=$(python -c "
+          import pathlib,re
+          t=pathlib.Path('govrule/_version.py').read_text(encoding='utf-8')
+          print(re.search(r'^__version__\s*=\s*[\"\\']([^\"\\']+)[\"\\']', t, re.M).group(1))")
+          TAG="${GITHUB_REF_NAME#v}"
+          echo "_version.py=$PKG tag=$TAG"
+          if [ "$PKG" != "$TAG" ]; then
+            echo "::error::版本单源（$PKG）与 tag（$TAG）不一致——先 bump 再打 tag"
+            exit 1
+          fi
+
+      - name: 构建双产物 + twine check
+        run: |
+          python -m pip install --quiet --upgrade pip build twine
+          python -m build
+          python -m twine check dist/*
+          WHEEL=$(ls dist/*.whl)
+          WV=$(basename "$WHEEL" | cut -d- -f2)
+          if [ "$WV" != "${GITHUB_REF_NAME#v}" ]; then
+            echo "::error::wheel 版本（$WV）与 tag 不一致"
+            exit 1
+          fi
+
+      - name: 上传 PyPI（OIDC，attestations 默认开启）
+        uses: pypa/gh-action-pypi-publish@release/v1
+
+      - name: PyPI 落地校验（轮询 JSON API）
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          for i in $(seq 1 18); do
+            if curl -sf "https://pypi.org/pypi/govrule/$VER/json" > /dev/null; then
+              echo "PyPI JSON 已出现 govrule $VER"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::3 分钟内 PyPI JSON 未出现 govrule $VER"
+          exit 1
