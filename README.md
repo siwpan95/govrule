@@ -28,10 +28,12 @@ combine(a, b) 取最坏（Fail > Unknown > Skip > Pass）
 `--max-findings` 只影响打印。任何为了输出好看而做的截断，一旦进了判据，
 就会把「截断」读成「漏报」——这是实测踩过的坑。
 
-**3. 零运行期依赖**
+**3. 运行期依赖收敛**
 
-标准库之外一律不引。YAML 自己写子集解析器（`yamlite`），JSONPath 自己写子集（`query`）。
-每破例一次，后面每个「顺手用一下」都会跟着破例。
+标准库之外只保留 `cryptography`（RFC3161 时间戳/签名验证所需）。状态机已从
+`zhuangtaiji` 1.1.1 内嵌到 `govrule/_vendor_zhuangtaiji.py`，不再作为运行时依赖；
+YAML 仍自写子集解析器（`yamlite`），JSONPath 仍自写子集（`query`）。
+每增加一个依赖，都要先证明「不加就做不到」。
 
 **4. 读不懂就报错，不降级**
 
@@ -250,3 +252,6 @@ g00 g04 g06 g07 g09 g14（◐，需 `--allow-exec` / 网络 / 无双语料 / 仅
 ## 许可
 
 MIT-0。
+
+内嵌的 `govrule/_vendor_zhuangtaiji.py` 保留上游 `zhuangtaiji` 1.1.1 的 MIT 许可与
+版权声明（见文件头）；MIT-0 不改变该文件的原始版权归属。

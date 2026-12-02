@@ -2,7 +2,8 @@
 
 语义来自 REC-055/056 的更正：
 - **order 是意图**（谁想在何时产出/变更什么），**run 是报工**（实际发生了什么）；
-- 状态迁移用 `zhuangtaiji` 的配置驱动 FSM（"吃掉"该包：只依赖 PyPI，不自研状态机）；
+- 状态迁移用内嵌的 zhuangtaiji 1.1.1 配置驱动 FSM（已从运行时依赖改为代码内嵌，
+  不再随 PyPI 更新；来源与许可见 `_vendor_zhuangtaiji.py`）；
 - 合法迁移表是判据的一部分：非法事件返回失败，**状态不变**（不静默吞掉）。
 
 存储：每个订单一个 JSON，只追加 history；不改写历史行。
@@ -16,7 +17,7 @@ import os
 import secrets
 from pathlib import Path
 
-from zhuangtaiji.core.state_machine import GenericStateMachine
+from ._vendor_zhuangtaiji import GenericStateMachine
 
 from . import receipt as _rc
 

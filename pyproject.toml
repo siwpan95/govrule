@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "govrule"
 dynamic = ["version"]
-description = "治理规则 DSL：四值判据 + 证据 + 基线棘轮（离线、零第三方依赖）"
+description = "治理规则 DSL：四值判据 + 证据 + 基线棘轮（离线；仅 cryptography 一个运行依赖）"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT-0"
@@ -21,12 +21,14 @@ classifiers = [
   "Topic :: Software Development :: Quality Assurance",
 ]
 
-# 运行期零第三方依赖：这是从 allin-governance 继承的产品不变量，
-# 不是「暂时没用到」。加依赖要先证明「不加就做不到」。
-dependencies = ["zhuangtaiji>=1.1", "cryptography>=41"]
+# 运行期依赖收敛：状态机已内嵌（_vendor_zhuangtaiji.py），不再依赖 zhuangtaiji。
+# cryptography 用于 RFC3161 时间戳/签名验证；下限抬到 49.0.0，
+# 避开 CVE-2026-69248（影响 45.0.0–48.0.0，49.0.0 修复）。
+# 新增依赖仍须先证明「不加就做不到」。
+dependencies = ["cryptography>=49.0.0"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "pip-audit==2.10.1"]
 
 [project.scripts]
 govrule = "govrule.cli:main"

@@ -435,7 +435,7 @@ def consume_verify(receipt_path: Path, *, python: str | None = None,
     vpy = venv_dir / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     # 安装也必须打权威索引：镜像滞后会被误读成「包不存在 / 摘要不符」
     # --no-deps 是边界不是偷懒：回执只覆盖本项目的制品，
-    # 传递依赖（zhuangtaiji/cryptography）没有哈希，--require-hashes 会拒绝整单。
+    # 传递依赖（cryptography）没有哈希，--require-hashes 会拒绝整单。
     # 只用刚验过的字节：--no-index + find-links，避免"验完再联网取一份"
     proc = subprocess.run([str(vpy), "-m", "pip", "install", "-q", "--no-deps",
                            "--require-hashes", "--no-index", "--find-links", str(tmp),

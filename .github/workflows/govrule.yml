@@ -10,6 +10,9 @@ on:
   schedule:
     - cron: "0 22 * * *"   # 每天北京时间 06:00（UTC 22:00）跑例行单测
 
+permissions:
+  contents: read
+
 jobs:
   tests:
     # 显式 UTF-8：英文 Windows runner 默认 cp1252，**任何**中文输出（含 print）都会
@@ -21,12 +24,13 @@ jobs:
     # 每个 PR 都跑：单测。灰度状态机已整体迁往 agent 仓（全内嵌、无跨仓依赖），
     # 本仓 CI 不再检查 rollout.yml，也不再跑夜间编排——那两件事已在 agent 侧。
     runs-on: windows-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.13"
-      - name: 安装依赖（zhuangtaiji / cryptography / pytest）
+      - name: 安装依赖（cryptography / pytest / pip-audit）
         # 2026-11-29 实测：此前没有安装步骤，`cryptography` 缺失 ⇒ 单测步骤直接失败，
         # GitHub 上的 CI 从建仓起就是红的。判据要能红，也要**因为对的原因**红。
         run: |
@@ -34,3 +38,7 @@ jobs:
           python -m pip install -e ".[dev]"
       - name: 单元测试
         run: python -m pytest -q
+      - name: 校验状态机已内嵌
+        run: python -c "import sys, govrule.orders; assert 'zhuangtaiji' not in sys.modules, sorted(sys.modules)"
+      - name: 依赖漏洞审计
+        run: python -m pip_audit --skip-editable

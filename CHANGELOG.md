@@ -1,5 +1,23 @@
 # CHANGELOG
 
+## 1.32.0 — 2026-12-02
+
+### 状态机内嵌：移除 `zhuangtaiji` 运行时依赖
+
+- `govrule/orders.py` 改为从 `govrule/_vendor_zhuangtaiji.py` 导入平面 FSM；
+  内嵌源码取自归档的 `zhuangtaiji` 1.1.1（MIT，退役前 HEAD `c796809`），
+  只保留 govrule 实际使用的平面 FSM 核心。
+- `pyproject.toml` 删除 `zhuangtaiji>=1.1`，运行期只保留 `cryptography>=49.0.0`。
+  该下限避开 CVE-2026-69248（影响 45.0.0–48.0.0，49.0.0 修复）。
+- README 的「零运行期依赖」不变量改为「运行期依赖收敛」，避免文档与元数据继续矛盾。
+
+### CI 安全基线
+
+- `govrule.yml` 增加 `permissions: contents: read`、`timeout-minutes` 与
+  完整 SHA 固定的 checkout/setup-python。
+- 增加 `pip-audit` 依赖审计步骤；`dev` extras 固定 `pip-audit==2.10.1`。
+- `release-verify.yml` 的 checkout/setup-python 同步改为完整 SHA，并增加 job 超时。
+
 ## 1.31.16 — 2026-12-01
 
 ### Trusted Publishing 端到端验证版
