@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 1.33.0 — 2026-12-02
+
+### run / flow 增加可复算证据与 reason
+
+- `python -m govrule run` 新增 `--reason` 与 `--reused`；run record 的 `evidence.check`
+  记录声明/观测输入摘要、环境摘要、`independent/reused` 与 reason。
+- `python -m govrule flow build` 新增 `--reason`，report 事件带 reason 并进入 event_id。
+- 借鉴 Neutrino `standard-checks` 的输入快照/环境哈希/复用语义，保持 govrule 四值与离线纪律。
+- 314 tests passed。
+
 ## 1.32.1 — 2026-12-02
 
 ### 文档与 CI 收尾
