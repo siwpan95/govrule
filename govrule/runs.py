@@ -57,8 +57,21 @@ def build(kind: str, root: Path, rules_dir: Path, results, code: int,
           order_id: str = "", parent_run_id: str = "",
           materials: list[str] | None = None,
           read_paths: list[str] | None = None,
-          produced: list[str] | None = None) -> dict:
+          produced: list[str] | None = None,
+          reason: str = "", reused: bool = False) -> dict:
     findings = sum(len(r.findings) for r in results)
+    materials_digest = [{"path": m, "digest": _file_digest(Path(root) / m)}
+                        for m in (materials or [])]
+    read_digest = [{"path": m, "digest": _file_digest(Path(root) / m)}
+                   for m in (read_paths or [])]
+    environment = {
+        "python": _platform.python_version(),
+        "platform": _platform.platform(),
+        "hostname": _platform.node().lower(),
+    }
+    env_digest = "sha256:" + hashlib.sha256(
+        json.dumps(environment, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
     return {
         "schema": SCHEMA,
         "run_id": _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -79,12 +92,10 @@ def build(kind: str, root: Path, rules_dir: Path, results, code: int,
             "git_head": git_head(root),
             "rule_count": len(results),
             # 物料引用 = 被检的文档/规则文件 + 内容摘要；「用了什么」不能只留路径
-            "materials": [{"path": m, "digest": _file_digest(Path(root) / m)}
-                          for m in (materials or [])],
+            "materials": materials_digest,
             # 观测 vs 声明：materials 是命令行声明的，read 是判据真正读过的。
             # 流水只能拿 read 当「实际消费」，否则漏传即静默少记（调研实测缺口）。
-            "read": [{"path": m, "digest": _file_digest(Path(root) / m)}
-                     for m in (read_paths or [])],
+            "read": read_digest,
         },
         "outputs": {
             "verdict": verdict,
@@ -97,10 +108,18 @@ def build(kind: str, root: Path, rules_dir: Path, results, code: int,
             "rules": [{"rule": r.rule_id, "verdict": r.verdict.value,
                        "scanned": r.scanned, "findings": len(r.findings)} for r in results],
         },
-        "environment": {
-            "python": _platform.python_version(),
-            "platform": _platform.platform(),
-            "hostname": _platform.node().lower(),
+        "environment": environment,
+        # Neutrino standard-checks 的可复算证据语义：声明输入 + 环境摘要 +
+        # 独立/复用，避免“测试过了”却说不清用的是哪份输入、哪台机器。
+        "evidence": {
+            "schema": "govrule/check-evidence/v1",
+            "inputs_declared": materials_digest,
+            "inputs_observed": read_digest,
+            "environment": environment,
+            "environment_digest": env_digest,
+            "independent": not reused,
+            "reused": bool(reused),
+            "reason": reason[:1000],
         },
     }
 

@@ -1150,6 +1150,9 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--sign", action="store_true",
                      help="用本地 Ed25519 私钥签记录（actor.verified 仅在签名后为 true）")
     run.add_argument("--identity-dir", type=Path, default=None, help="身份目录（默认 evidence/identity）")
+    run.add_argument("--reason", default="", help="为什么执行本次判定/检查（进 run record 的 evidence）")
+    run.add_argument("--reused", action="store_true",
+                     help="复用既有结果（evidence.independent=false；默认独立执行）")
     run.add_argument("--record-dir", type=Path, default=None,
                      help="把本次判定写成执行记录（ERP 式可追溯：who/inputs/outputs/when）")
     run.add_argument("--rule", action="append", default=[],
@@ -1273,7 +1276,9 @@ def main(argv: list[str] | None = None) -> int:
     fl.add_argument("--runs-dir", type=Path, default=Path("evidence/runs"))
     fl.add_argument("--out", type=Path, default=Path("evidence/flows.jsonl"))
     fl.add_argument("--receipts-dir", type=Path, default=Path("evidence/receipts"))
+    fl.add_argument("--reason", default="", help="为什么重建流水（进 report 事件，可追溯）")
     fl.add_argument("--json", action="store_true")
+
 
     od = sub.add_parser("order", allow_abbrev=False,
                         help="订单状态机（意图）：open / move / list")
@@ -1756,8 +1761,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "flow":
             from . import flow as _flow
             return _flow.main([args.action, "--runs-dir", str(args.runs_dir),
-                               "--out", str(args.out),
-                               "--receipts-dir", str(args.receipts_dir)] + (["--json"] if args.json else []))
+            "--out", str(args.out),
+            "--receipts-dir", str(args.receipts_dir),
+            "--reason", getattr(args, "reason", "") or ""] + (["--json"] if args.json else []))
+
 
         if args.cmd == "order":
             from . import orders as _orders
@@ -1899,7 +1906,9 @@ def main(argv: list[str] | None = None) -> int:
                           parent_run_id=getattr(args, "parent_run_id", ""),
                           materials=getattr(args, "material", []) or [],
                           read_paths=read_log,
-                          produced=getattr(args, "produce", []) or [])
+                          produced=getattr(args, "produce", []) or [],
+                          reason=getattr(args, "reason", "") or "",
+                          reused=getattr(args, "reused", False))
         if getattr(args, "sign", False):
             from . import identity as _identity
             rec = _identity.sign(rec, getattr(args, "identity_dir", None))

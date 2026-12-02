@@ -41,7 +41,7 @@ def load(path: Path) -> list[dict]:
     return out
 
 
-def events_from_run(record: dict) -> list[dict]:
+def events_from_run(record: dict, reason: str = "") -> list[dict]:
     """run record → 事件。三类：
 
     - consume（observed）：inputs.read[]——判据真的读过的文件；
@@ -80,10 +80,12 @@ def events_from_run(record: dict) -> list[dict]:
                    "revision": hashlib.sha256(payload).hexdigest()[:12]},
         "evidence_level": "observed", "emitter": "govrule", "at": at,
         "verdict": (record.get("outputs") or {}).get("verdict", ""),
+        "reason": reason[:1000],
     })
     for e in evs:
         e["event_id"] = hashlib.sha256(
-            json.dumps([e["run_id"], e["kind"], e["target"]["path"], e["target"]["revision"]])
+            json.dumps([e["run_id"], e["kind"], e["target"]["path"], e["target"]["revision"],
+                        e.get("reason", "")])
             .encode("utf-8")).hexdigest()[:16]
     return evs
 
@@ -119,7 +121,8 @@ def events_from_receipt(receipt: dict) -> list[dict]:
     return evs
 
 
-def build(runs_dir: Path, out: Path, receipts_dir: Path | None = None) -> dict:
+def build(runs_dir: Path, out: Path, receipts_dir: Path | None = None,
+          reason: str = "") -> dict:
     existing = load(out)
     seen = {e.get("event_id") for e in existing}
     current = {_identity(e): e for e in existing if not e.get("invalidated_by")}
@@ -132,7 +135,7 @@ def build(runs_dir: Path, out: Path, receipts_dir: Path | None = None) -> dict:
                 rec = json.loads(run_file.read_text(encoding="utf-8"))
             except Exception:                           # noqa: BLE001
                 continue
-            for e in events_from_run(rec):
+            for e in events_from_run(rec, reason=reason):
                 if e["event_id"] in seen:
                     skipped += 1
                     continue
@@ -169,11 +172,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--runs-dir", type=Path, default=Path("evidence/runs"))
     ap.add_argument("--out", type=Path, default=Path("evidence/flows.jsonl"))
     ap.add_argument("--receipts-dir", type=Path, default=Path("evidence/receipts"))
+    ap.add_argument("--reason", default="", help="为什么重建流水（写进 report 事件）")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
 
     if args.action == "build":
-        res = build(args.runs_dir, args.out, args.receipts_dir)
+        res = build(args.runs_dir, args.out, args.receipts_dir, reason=args.reason)
         print(f"flow: +{res['added']} / 跳过 {res['skipped']} -> {res['out']}")
         return 0
     rows = load(args.out)
