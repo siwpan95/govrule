@@ -2,9 +2,8 @@
 """内嵌的 zhuangtaiji 平面状态机（vendored）。
 
 来源：zhuangtaiji 1.1.1，MIT License，Copyright (c) 2026 siwpan。
-归档：``D:\\projects\\_archived\\zhuangtaiji``；退役记录见
-``D:\\projects\\repos\\allin\\tools\\archive\\retired\\zhuangtaiji-RETIRE.md``
-（退役前 HEAD ``c796809``）。
+归档：发布区外的 ``_archived/zhuangtaiji``；退役记录见
+``allin/tools/archive/retired/zhuangtaiji-RETIRE.md``（退役前 HEAD ``c796809``）。
 
 为什么内嵌：状态机已冻结、不再演进。继续通过 PyPI 依赖引入，会把一份不再更新的
 外部包变成 govrule 的运行时前置；备份源码随仓内嵌后，行为可审计、可复现，也不再
