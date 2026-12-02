@@ -54,6 +54,15 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
           exit "$status"
+      - name: 发布失败测试注解
+        if: failure()
+        shell: bash
+        run: |
+          if [ -f pytest.log ]; then
+            grep -E '^(FAILED|ERROR) ' pytest.log | head -n 20 | while IFS= read -r line; do
+              echo "::error title=pytest failure::$line"
+            done
+          fi
       - name: 校验状态机已内嵌
         run: python -c "import sys, govrule.orders; assert 'zhuangtaiji' not in sys.modules, sorted(sys.modules)"
       - name: 依赖漏洞审计
