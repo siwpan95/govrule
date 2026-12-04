@@ -12,7 +12,7 @@
 ## 0. 结论先行
 
 1. **不把 govrule 做成 OPA/Cedar 那样的通用策略引擎。** 它们的强项是「任意结构化输入 + 通用策略语言」；govrule 的强项是**四值裁决 + 可复算证据 + 双签回执 + 时间戳**。丢掉后者去追前者，等于用短板换别人的长板。
-2. **要抽的是「域无关的判据内核」**：对象（ObjectRef）→ 事实（Facts）→ 断言（Assertion）→ 裁决（Verdict）→ 证据（Evidence）。域只提供「有哪些对象、怎么取事实、哪些断言可用」，不碰内核。
+2. **要抽的是「域无关的判据内核」**：对象（ObjectRef）→ 事实（Facts，拆 `input` / `data`）→ 断言（Assertion）→ 裁决（Verdict，含 `determining` / `obligations`）→ 证据（Evidence）。域只提供「有哪些对象、怎么取事实、哪些断言可用」，不碰内核。
 3. **存量规则零改动**：`.rule` v1 默认 `domain repo`；v2 语法 opt-in；规则摘要按 `digest_version` 分代，旧证据标 legacy 而不是作废。
 4. **先做 docs 域**（allin 文档枢纽），再做 release/asset。理由：docs 域已有 13/20 道门禁可表达，是现成的对照面；release 域有 in-toto/SLSA 现成证据模型可对齐。
 5. **验收一律看退出码与双跑分歧率**，不看自评。
@@ -72,12 +72,15 @@
 
 ### 3.1 内核接口（Python Protocol，草案）
 
+> `domain.yml` 是**策略**（PAP 产物），不是普通数据：它决定「哪些断言可用、严重度怎么映射」，
+> 必须进规则摘要、走评审，并在证据里留 digest。把它当配置随手改，等于绕过判据评审。
+
 ```python
 class Adapter(Protocol):
     domain: str
     facts_schema: str                 # 例如 govrule/facts/repo@1
     def universe(self, root: Path, cfg: dict) -> Iterable[ObjectRef]: ...
-    def facts(self, ref: ObjectRef) -> dict: ...          # 必须可 JSON 序列化
+    def facts(self, ref: ObjectRef) -> dict: ...   # {"input": {...}, "data": {...}}
     def evidence(self, ref: ObjectRef, facts: dict) -> dict: ...  # 指针+摘要，不存正文
 ```
 
@@ -94,11 +97,17 @@ class Adapter(Protocol):
 - `id` 域内唯一、跨域不保证唯一；证据里必须带 `domain`，否则不同域的 `id` 会撞；
 - `digest` 是**对象内容摘要**，不是路径摘要；改名不改内容时 `id` 变、`digest` 不变，可用于追改名。
 
-### 3.3 事实模型
+### 3.3 事实模型：`input` 与 `data` 必须分开
+
+| 桶 | 含义 | 进摘要 | 生命周期 |
+|---|---|---|---|
+| `input` | 本次判定依赖的对象事实（该对象的文件清单、链接图、哈希） | **是**（`input_digest`） | 随判定走，不可跨运行复用 |
+| `data` | 跨运行的参照表（registry、词表、机器分区） | 记 `data_revision`，不并入 `input_digest` | 有版本，变了要重判 |
 
 - 版本化：`facts_schema: "govrule/facts/<domain>@<n>"`；
-- 只放「可复算」的派生值：文件清单、链接图、哈希、计数、时间戳；
-- 禁止放「当时观察到的系统状态」（进程、网络）——那类只能进证据的 `observed` 段并标 `not_recomputable`。
+- 只放「可复算」的派生值；禁止放「当时观察到的系统状态」（进程、网络）——那类只能进证据的
+  `observed` 段并标 `not_recomputable`；
+- 依据：OPA 的 `input` 与 base `data` 二分、Cedar 由应用自行装配实体切片，方向一致（见 §10）。
 
 ### 3.4 证据 envelope v2（草案）
 
@@ -107,8 +116,11 @@ class Adapter(Protocol):
   "schema": "govrule/evidence/v2",
   "domain": "docs", "object": {"id": "...", "digest": "..."},
   "rule": {"id": "g15.index-bijection", "digest": "…", "digest_version": 2},
-  "inputs": {"declared": ["docs/INDEX.md", "docs/**/*.md"], "digest": "…"},
+  "inputs": {"declared": ["docs/INDEX.md", "docs/**/*.md"],
+             "input_digest": "…", "data_revision": "registry@2026-12-01"},
   "observed": {"facts_digest": "…"},
+  "determining": [{"fact": "index.links", "op": "bijection", "value": "…"}],
+  "obligations": [{"kind": "fix", "target": "docs/INDEX.md", "code": "F-BIJ-LEFT-ONLY"}],
   "env": {"tool": "govrule 1.34.0", "python": "3.13.12", "os": "nt"},
   "verdict": "Pass", "findings": [],
   "time": {"signed_at": "…", "tsa": "…"}
@@ -122,6 +134,7 @@ class Adapter(Protocol):
 ## 4. 规则语言 v2（opt-in）
 
 ```text
+dsl_version 2
 rule docs.index-bijection
 domain  docs
 code    F-BIJ-LEFT-ONLY
@@ -132,6 +145,8 @@ granularity doc
 severity blocking
 ```
 
+- 规则包自带 `dsl_version`，**优先于 CLI 版本**（OPA bundle 的 `rego_version` 同款）；
+  CLI 只能拒绝「不认识的更高版本」，不能替规则降级；
 - `domain` 缺省 = `repo`，v1 规则原样解析；
 - 断言名带域前缀（`docs.*` / `release.*`），内核只认白名单；
 - `select` 的枚举单位从 `file` 扩展为 `doc | artifact | clause`，由适配器定义；
@@ -187,6 +202,7 @@ severity blocking
 | 机制 | 规则 |
 |---|---|
 | 语义化版本 | 1.x 只加 opt-in 能力；2.0 才要求 `domain` 必填，且提前一个大版本公告 |
+| 扩展单调 | **扩展只能更严**：新增字段/断言不得让既有 DENY 变 ALLOW（SLSA 单调原则） |
 | 规则摘要 | `digest_version` 分代；v1 摘要算法不动，v2 规则单独记 |
 | 证据 | v2 是新文件，不覆盖 v1；读取端按 `schema` 分派 |
 | conformance | 按域建套件：`conformance/<domain>/`；`--suite` 可多选 |
@@ -237,19 +253,23 @@ severity blocking
 
 | 来源 | 用于 | 原句 |
 |---|---|---|
-| OPA 文档 <https://www.openpolicyagent.org/docs> | 决策与执行分离、域无关输入 | “OPA decouples policy decision-making from policy enforcement… OPA and Rego are domain-agnostic” |
-| Cedar 文档 <https://docs.cedarpolicy.com/> | 业务逻辑与授权逻辑分离；schema 只校验策略 | “decouple your business logic from the authorization logic”；“Cedar doesn’t use the schema when evaluating… uses the schema to validate the policies only” |
+| OPA 文档 <https://www.openpolicyagent.org/docs> | 决策与执行分离 | “OPA decouples policy decision-making from policy enforcement.” |
+| OPA Philosophy <https://www.openpolicyagent.org/docs/philosophy> | 域无关的输入模型 | “OPA itself is not tied to any particular domain model.” |
+| Cedar 文档 <https://docs.cedarpolicy.com/> | 业务逻辑与授权逻辑分离 | “decouple your business logic from the authorization logic” |
+| Cedar 术语/校验 <https://docs.cedarpolicy.com/> | schema 用于校验策略 | “Cedar can use the schema to validate your authorization policies.”（“schema 不参与求值”是**推断**，不作原句引） |
 | Cedar 授权语义 <http://docs.cedarpolicy.com/auth/authorization.html> | 默认拒绝 / forbid 优先 / skip-on-error | “forbid policies effectively define permission guardrails” |
 | in-toto Statement v1 <https://in-toto.io/Statement/v1> | 证据 subject 按 digest 匹配 | “Subject artifacts are matched purely by digest, regardless of content type” |
 | SLSA Provenance v1 <https://slsa.dev/provenance/v1> | 证据的 buildDefinition/runDetails 结构 | “externalParameters… MUST be included in the provenance and MUST be verified downstream” |
 
+> 配套调研（含 XACML / CEL / ShEx / JSON Schema / TUF 等 3–5 条一手来源与逐字原句）：
+> `docs/记录/2026-12-05-通用域判据引擎调研.md`（INDEX `REC-077`）。
 > 本地既有依据（不再外引）：RFC 3161 时间戳、Ed25519 双签与轮换链、四值裁决与 `digest_version`，见 `docs/设计决策.md` 与 `docs/规范/ROADMAP.md`。
 
 ---
 
 ## 11. 待决问题（开工前必须回答）
 
-1. `domain.yml` 放规则目录还是独立 `domains/`？影响打包与 `--rules` 语义；
+1. `domain.yml` 放规则目录还是独立 `domains/`？影响打包与 `--rules` 语义；作为**策略**，它是否要单独的审批与签名？
 2. 证据 v2 的 `object.digest` 用内容摘要还是 `(path, blob)` 双摘要？后者能追改名，但体积翻倍；
 3. docs 域对照期，allin 门禁与 govrule 谁是权威？建议 allin 权威、govrule 影子；
 4. `asset` 域的多媒体元数据解析是否允许引入第三方库？当前纪律是「不加就做不到」才加；
