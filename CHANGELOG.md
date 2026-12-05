@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## 1.36.0 — 2026-12-06
+
+### P0 内核抽取第一刀：域适配器骨架（SPEC-002 §3）
+
+- 新增 `govrule/domains/`：`ObjectRef`（域无关对象引用，digest 与 tnt 同口径）、
+  `Adapter` Protocol（universe/facts/evidence 三接口）、域注册表（新域 = 新适配器 +
+  注册一行，内核不改）。
+- `repo` 域适配器：universe 走 `Repo.files("**/*")`（与 evaluator 判定域**同源**，
+  非 git 目录回落文件系统）；facts 严格 input/data 二分、只收可复算派生值
+  （bytes/lines/digest，摘要复用 `tnt.digest_bytes` 单实现）；evidence 是指针
+  + 摘要，不存正文。
+- `domain.yml` 读取与结构校验（schema `govrule/domain/v1`，P0 只做读取；
+  进摘要/走评审随 P1 的 dsl_version 2 与证据 v2 接）。
+- 状态纪律：facts/evidence 前必须 universe 绑定仓根，违反 fail-loud 不猜 cwd。
+- 18 例新测试（含负向夹具）；全量 **377 passed**；18 条存量规则与自跑零变化。
+
 ## 1.35.0 — 2026-12-05
 
 ### agent.registry-boundary：tnt registry 结构契约（T1 / 取消特权）
