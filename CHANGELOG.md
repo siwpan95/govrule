@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## 1.34.0 — 2026-12-05
+
+### tnt token：跨仓引用的最小寻址单元（SPEC-003）
+
+- 新增 `govrule token` 子命令三动词：`compute`（文件 / 目录集合清单口径，digest 按当前字节、
+  commit 缺省取 HEAD）、`verify`（digest+size 双闸；strict 锚定 git commit，
+  宽检回落工作树并标注 eol 漂移）、`resolve`（registry 按 id 查询）。
+- 新增 `govrule/tnt.py`（零第三方依赖）；退出码 0 一致 / 1 双闸不一致 / 2 用法或环境错，fail-closed 不猜路径。
+- 规范入库：`docs/规范/SPEC-003-tnt四仓token规范.md`（格式 v0、digest 口径、eol 纪律、
+  commit 锚定语义、registry 归 agent 与 agent 自受检条款）。
+- 四仓试点 5 token 实测；跨仓 strict verify 抓到 agent 仓 `core.autocrlf=true` 的 eol 漂移
+  （13405B vs 13300B），归一后 strict 通过——详见 `docs/记录/2026-12-05-tnt-token-T0实测.md`。
+- 29 例新增测试（含 10 类负向夹具）；全量 **343 tests passed**；自家门禁 blocking 0。
+
 ## 1.33.0 — 2026-12-02
 
 ### run / flow 增加可复算证据与 reason
