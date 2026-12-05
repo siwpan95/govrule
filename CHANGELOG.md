@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## 1.37.0 — 2026-12-06
+
+### 证据 v2：ObjectRef + facts + 可复算指针（SPEC-002 §5 P0 第二切片）
+
+- 新增 `govrule evidence-v2 build|verify`：v1 判定 → 三件套证据包
+  （`schema: govrule/evidence/v2`），findings 以 `object_id` 外键引用对象，
+  同一 locator 跨规则共享一个对象（dedupe）。
+- 证据不存正文：对象只有引用（含 digest）与事实（input/data 二分）；
+  `verify` 逐对象重算 digest/size，复算与 tnt 同口径（复用 digest_bytes）。
+- 伪路径/缺失文件不冒充可复算：digest 留空、verify 显式列出（不静默吞）。
+- 并行产物：run 的 v1 输出零改动（零分歧前提）。11 例新测试，
+  全量 **388 passed**；端到端实测（真规则→证据包→复算+篡改检测）通过。
+
 ## 1.36.0 — 2026-12-06
 
 ### P0 内核抽取第一刀：域适配器骨架（SPEC-002 §3）

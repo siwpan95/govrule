@@ -699,6 +699,47 @@ def _cmd_token(args) -> int:
         return exc.exit_code
 
 
+def _cmd_evidence_v2(args) -> int:
+    """证据 v2：build（v1 判定 → 三件套证据包）/ verify（复算包内 digest）。
+
+    并行产物：不改变 run 的 v1 输出一个字节（SPEC-002 P0 的零分歧前提）。
+    """
+    from . import evidence_v2 as ev2
+    if args.action == "verify":
+        if args.pack is None:
+            print("[evidence-v2] verify 需要 --pack <证据包.json>", file=sys.stderr)
+            return EXIT_TOOL_ERROR
+        try:
+            pack = json.loads(args.pack.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"[evidence-v2] 证据包不可读：{exc}", file=sys.stderr)
+            return EXIT_TOOL_ERROR
+        problems = ev2.verify_pack(pack, args.root)
+        for p in problems:
+            print("  " + p)
+        print(f"== evidence-v2 verify: {len(problems)} problem(s) over "
+              f"{len(pack.get('objects') or [])} object(s)")
+        return EXIT_OK if not problems else EXIT_BLOCKING
+
+    rules = load_rules(args.rules)
+    repo = Repo(args.root)
+    platform = "nt" if os.name == "nt" else "posix"
+    results = []
+    for rule in rules:
+        if args.only and args.only not in rule.rule_id:
+            continue
+        results.append(evaluate(rule, repo, platform, False))
+    pack = ev2.build(results, args.root)
+    if args.json:
+        print(json.dumps(pack, ensure_ascii=False, indent=2))
+    else:
+        digest_ok = sum(1 for o in pack["objects"]
+                        if (o["ref"].get("digest") or "").startswith("sha256:"))
+        print(f"objects {len(pack['objects'])}（可复算 {digest_ok}）| "
+              f"findings {len(pack['findings'])} | schema {pack['schema']}")
+    return EXIT_OK
+
+
 def _cmd_ledger(args) -> int:
     """影子台账的放行判据：**连续 N 次没有漏报**（only_ref=0）。
 
@@ -1323,6 +1364,15 @@ def main(argv: list[str] | None = None) -> int:
     kb.add_argument("--index", type=Path, default=None)
     kb.add_argument("--json", action="store_true")
 
+    ev = sub.add_parser("evidence-v2", allow_abbrev=False,
+                        help="证据 v2：ObjectRef+facts+可复算指针（SPEC-002 P0，并行产物）")
+    ev.add_argument("action", choices=["build", "verify"])
+    ev.add_argument("--rules", type=Path, default=Path("rules"))
+    ev.add_argument("--root", type=Path, default=Path("."))
+    ev.add_argument("--pack", type=Path, default=None, help="verify 模式：证据包 JSON 路径")
+    ev.add_argument("--only", default="", help="只跑规则 id 含该子串的规则")
+    ev.add_argument("--json", action="store_true")
+
     tn = sub.add_parser("token", allow_abbrev=False,
                         help="tnt token：compute / verify / resolve（SPEC-003，v0）")
     _tnsub = tn.add_subparsers(dest="action", required=True)
@@ -1514,6 +1564,9 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     try:
+        if args.cmd == "evidence-v2":
+            return _cmd_evidence_v2(args)
+
         if args.cmd == "token":
             return _cmd_token(args)
 
