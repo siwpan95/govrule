@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## 2.1.1 — 2026-12-06
+
+### fix：规则级 severity=warn 真正生效（两条路径都补齐）
+
+- **修复**：规则文件的 `severity warn`（如 g19.command-targets）此前形同虚设——
+  ① extract/where 型规则的分流没看 rule.severity，命中一律进 blocking；
+  ② 结构化断言（all_resolve 等）整个绕过 evaluator 分流，更无 severity 概念。
+  实测代价：g19 的命中在 peer 仓被误计 blocking（peasy-ai 43→37 / ai-dacao 151→23）。
+- 语义落定：warn 规则命中 → warned（报告不阻断），verdict=PASS；
+  matched=曝光量（findings+warned）；`run --json` 补 `warned` 字段；
+  exposure / triage 的「命中」= findings + warned（信号不因分级蒸发）。
+- 全量 **404 passed**；dual-run 20 规则 0 分歧；五仓判定零变化。
+
 ## 2.1.0 — 2026-12-06
 
 ### pkm.entry-boundary：知识资产声明判据（PKM 拆解 S1）

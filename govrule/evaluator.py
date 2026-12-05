@@ -131,19 +131,27 @@ def evaluate(rule: Rule, repo: Repo, platform: str = "nt", allow_exec: bool = Fa
     hits = [it for it in items if _truthy(rule.where, it, repo)] if rule.where else items
 
     # 豁免先于判定：豁免不是「事后剔除」，它改变判定集合本身。
+    #
+    # 规则级 severity=warn（2026-12-06 修复）：此前只有**豁免**的 severity 参与分流，
+    # 规则文件的 `severity warn` 形同虚设——g19.command-targets 明明声明「报告但不阻断」，
+    # 实测 56 条命中被计成 blocking（peasy-ai 43 / ai-dacao 151 的存量大头）。
+    # 现按规则级 severity 分流：warn 规则的全部命中进 warned、不进 findings，
+    # verdict 由 blocking 数决定（PASS 但报告带出 warned）。
+    rule_is_warn = getattr(rule, "severity", "blocking") != "blocking"
     blocking: list[Item] = []
     warned: list[Item] = []
     exempted: Counter = Counter()
     for it in hits:
         ex = _first_exemption(rule, it)
         if ex is None:
-            blocking.append(it)
+            (warned if rule_is_warn else blocking).append(it)
         elif ex.severity == "warn":
             warned.append(it)
         else:
             exempted[ex.name] += 1
 
     count = len(blocking)
+    exposed = count + len(warned)      # 曝光量 = 命中总数（warn 也是命中，进报告）
     extracted = len(items)
 
     if scanned == 0:
@@ -151,16 +159,16 @@ def evaluate(rule: Rule, repo: Repo, platform: str = "nt", allow_exec: bool = Fa
         from .assertions import _empty_scope_verdict
         v = _empty_scope_verdict(rule, repo, "scope 命中 0 个可读文件；判不了不等于没违规")
         return RuleResult(rule.rule_id, v.verdict, 0, note=v.note,
-                          matched=count, exempted=exempted, extracted=extracted)
+                          matched=exposed, exempted=exempted, extracted=extracted)
 
     if _satisfied(rule.assertion, count):
-        return RuleResult(rule.rule_id, Verdict.PASS, scanned, matched=count,
+        return RuleResult(rule.rule_id, Verdict.PASS, scanned, matched=exposed,
                           warned=[_finding(rule, it, "warning") for it in warned],
                           exempted=exempted, extracted=extracted)
 
     # 判定集合必须完整：显示截断是渲染层的事，不是判定层的事。
     findings = [_finding(rule, it) for it in blocking]
-    return RuleResult(rule.rule_id, Verdict.FAIL, scanned, findings=findings, matched=count,
+    return RuleResult(rule.rule_id, Verdict.FAIL, scanned, findings=findings, matched=exposed,
                       extracted=extracted,
                       warned=[_finding(rule, it, "warning") for it in warned],
                       exempted=exempted)

@@ -525,7 +525,10 @@ def _cmd_triage(args) -> int:
     hits: dict[str, list] = {}
     for rp in roots:
         res = run_rules(args.rules, rp, args.platform, False, True)
-        f = [x for r in res if r.rule_id == args.rule for x in r.findings]
+        # 命中 = findings + warned（warn 规则的信号同样是候选样本——
+        # 复核的是「判据发得对不对」，不是「severity 高不高」；2026-12-06）
+        f = [x for r in res if r.rule_id == args.rule
+             for x in list(r.findings) + list(r.warned)]
         if f:
             hits[rp.name] = f
     if not hits:
@@ -602,7 +605,7 @@ def _cmd_exposure(args) -> int:
             slot = per_rule.setdefault(row["rule"], {"examined": 0, "hits": 0,
                                                      "repos": 0, "empty": 0})
             slot["examined"] += row.get("examined") or 0
-            slot["hits"] += len(row.get("findings") or [])
+            slot["hits"] += len(row.get("findings") or []) + len(row.get("warned") or [])
             slot["repos"] += 1
             if not row.get("examined"):
                 slot["empty"] += 1
@@ -2149,6 +2152,9 @@ def main(argv: list[str] | None = None) -> int:
                     "matched": r.matched,
                     "examined": r.extracted,
                     "findings": [f.render() for f in r.findings],
+                    # severity=warn 规则的命中：报告但不阻断。曝光统计要用到它——
+                    # 「命中」是判据发出的信号，不该因 severity 分流而蒸发（2026-12-06）。
+                    "warned": [f.render() for f in r.warned],
                     "note": r.note,
                 }
                 for r in results

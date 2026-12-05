@@ -92,6 +92,23 @@ def items_from(expr, repo: Repo, scope_files: list[str]) -> list[Item]:
 
 
 def evaluate(rule: Rule, repo: Repo, scope_files: list[str], allow_exec: bool = False) -> RuleResult:
+    """结构化断言的统一入口：分发后按**规则级 severity** 分流。
+
+    severity=warn 的规则（如 g19.command-targets）命中不得计入阻断——
+    findings 全转 warned，verdict 降为 PASS（报告但不出红），matched 保持命中数。
+    2026-12-06：此前该语义只在「extract/where 型规则」的分流里实现，
+    结构化断言（all_resolve 等）完全绕过——实测 g19 的命中被误计 blocking。
+    """
+    res = _dispatch(rule, repo, scope_files, allow_exec)
+    if getattr(rule, "severity", "blocking") != "blocking" and res.findings:
+        res = RuleResult(res.rule_id, Verdict.PASS, res.scanned,
+                         warned=list(res.findings) + list(res.warned),
+                         matched=res.matched, extracted=res.extracted,
+                         exempted=res.exempted, note=res.note)
+    return res
+
+
+def _dispatch(rule: Rule, repo: Repo, scope_files: list[str], allow_exec: bool = False) -> RuleResult:
     a = rule.assertion
     assert isinstance(a, StructuredAssert)
     if a.name not in SUPPORTED:
