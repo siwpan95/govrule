@@ -417,6 +417,10 @@ def _assume_holds(name: str, root: Path) -> bool:
         return (root / "docs").is_dir()
     if name == "has_git":
         return (root / ".git").exists()
+    if name == "has_tnt_registry":
+        # SPEC-003 §3：agent.registry-boundary 只对「声明了 tnt registry 的仓」适用
+        # （当前即 agent）。其他仓没有这个文件 = 判据不适用（skip），不是违规。
+        return (root / "tnt-registry.yml").is_file()
     return True
 
 

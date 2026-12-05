@@ -166,6 +166,7 @@ def check(rule: Rule) -> list[Diagnostic]:
                           "python_ok", "imports_resolve",
                           "yaml_ok", "expiry_ok", "capture_exists", "capture_count", "self_identity",
                           "ledger_ownership", "snapshot_coverage", "observed_contract", "agent_contract",
+                          "registry_boundary",
                           "deletion_evidence",
                           "yaml_fields", "yaml_expiry",
                           "yaml_expect", "covers",
@@ -270,6 +271,14 @@ def check(rule: Rule) -> list[Diagnostic]:
                 out.append(_err("E-TYPE-ASSERT", rule.line,
                                 "observed_contract 需要 (抽取, 最大天数)",
                                 "files(...) + Int", got))
+                continue
+            if a.name == "registry_boundary":
+                if idx == 0 and isinstance(arg, Call) and arg.name in {"files", "md-links", "md-commands"}:
+                    continue
+                got = arg.name if isinstance(arg, Call) else type(arg).__name__
+                out.append(_err("E-TYPE-ASSERT", rule.line,
+                                "registry_boundary 需要 (抽取,)",
+                                "files(...)", got))
                 continue
             if a.name == "snapshot_coverage":
                 # (files(...), 整数天数)

@@ -343,3 +343,9 @@ title = "agent 总控契约缺字段 / 边界漂移（controlled_by 非 agent �
 kind = "finding"
 severity = "error"
 since = "0.96.0"
+
+[codes.F-AGENT-REGISTRY]
+title = "agent 的 tnt registry 结构违规（schema 漂移 / 缺字段 / id 与 digest 不自洽 / append-only 被破坏）"
+kind = "finding"
+severity = "error"
+since = "1.34.0"

@@ -1,0 +1,15 @@
+# 审批半边：agent 的 tnt registry 结构契约（SPEC-003 §3「取消特权」的 govrule 侧）
+#
+# agent 是控制面 + registry 宿主 ——「取消特权」意味着它同时是**被治理方**：
+# registry 是 agent 名下唯一的数据持有物，本判据守它的结构纪律。
+# 「每条 digest 在源仓可重算」属执行面（govrule token verify / T1 agent token），
+# 不在本判据 —— 结构面与执行面分工与 g20 相同。
+
+rule agent.registry-boundary
+code    F-AGENT-REGISTRY
+scope   repo "tnt-registry.yml"
+assert  registry_boundary(files("tnt-registry.yml"))
+evidence cite=line.span expected="schema v0 + tokens 非空 + 每条五字段齐 + id 与 digest 自洽 + superseded 带 superseded_by" found=line.text
+severity blocking
+applies platforms=[nt, posix]
+assumes has_tnt_registry
