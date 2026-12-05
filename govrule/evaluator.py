@@ -55,7 +55,7 @@ class RuleResult:
 _REPO_CFG_CACHE: dict[str, dict] = {}
 
 
-def _repo_excludes(repo: Repo, rule_id: str) -> tuple[str, ...]:
+def repo_excludes(repo: Repo, rule_id: str) -> tuple[str, ...]:
     """读目标仓根下的 `.govrule.yml`，取出该规则（或 "*"）的额外排除。
 
     为什么放在目标仓而不是规则里：同一套判据在 A 仓要扫 `docs/记录/`、在 B 仓要冻结它。
@@ -87,15 +87,29 @@ def _repo_excludes(repo: Repo, rule_id: str) -> tuple[str, ...]:
     return tuple(globs)
 
 
-def evaluate(rule: Rule, repo: Repo, platform: str = "nt", allow_exec: bool = False) -> RuleResult:
+def scope_files(rule: Rule, repo: Repo) -> list[str]:
+    """规则的对象枚举（v1 内建路径）：scope 的 (pattern, exclude) + 仓级 .govrule.yml。
+
+    域驱动路径（GOVRULE_DOMAIN_V2=1）由适配器按**同一语义**枚举；
+    `govrule dual-run` 逐规则比对两条路径——等价性是被验证的，不是被假设的。
+    """
+    extra = repo_excludes(repo, rule.rule_id)
+    return repo.files(rule.scope.pattern, tuple(rule.scope.exclude) + extra)
+
+
+def evaluate(rule: Rule, repo: Repo, platform: str = "nt", allow_exec: bool = False,
+             scope_files_fn=None) -> RuleResult:
     if platform not in rule.platforms:
         return RuleResult(rule.rule_id, Verdict.SKIP, 0, note=f"platform {platform} not in {rule.platforms}")
 
     assert rule.scope is not None and rule.assertion is not None
     # 目标仓可以声明自己的冻结区（`.govrule.yml`）：规则本身不该知道
     # 「这个仓的历史记录只增不改」，那是仓的政策，不是判据的性质。
-    extra = _repo_excludes(repo, rule.rule_id)
-    files = repo.files(rule.scope.pattern, tuple(rule.scope.exclude) + extra)
+    #
+    # scope_files_fn 是**域驱动路径**的注入口（SPEC-002 P0，GOVRULE_DOMAIN_V2=1）：
+    # 由域适配器按同一 (pattern, exclude) 语义枚举对象。缺省走 v1 内建——
+    # 两条路径的等价性由 `govrule dual-run` 在五仓上逐规则比对，不靠口头保证。
+    files = scope_files_fn(rule, repo) if scope_files_fn is not None else scope_files(rule, repo)
 
     if isinstance(rule.assertion, StructuredAssert):
         from .assertions import evaluate as evaluate_structured

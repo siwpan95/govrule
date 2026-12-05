@@ -47,7 +47,9 @@ class RepoAdapter:
     # -- 接口 ---------------------------------------------------------- #
 
     def universe(self, root: Path, cfg: dict) -> Iterable[ObjectRef]:
-        """枚举被跟踪文件。cfg 支持 ``exclude``（glob 列表，与仓级政策同口径）。
+        """枚举对象。cfg 支持 ``pattern``（scope 的 glob）与 ``exclude``（glob 列表）——
+        与 evaluator.scope_files 的 (pattern, exclude) 语义**逐字节同构**，
+        这是 GOVRULE_DOMAIN_V2 双跑零分歧的前提（dual-run 逐规则验证）。
 
         digest 留空（惰性）：万级文件的仓在枚举阶段全量哈希，会把「列对象」
         变成「算全仓」，不是 P0 该付的代价。facts() 负责按需算出。
@@ -56,8 +58,9 @@ class RepoAdapter:
         self._repo = Repo(self._root)
         if not self._root.is_dir():
             raise DomainError(f"根不是目录：{self._root}")
+        pattern = str(cfg.get("pattern") or "**/*")
         excludes = tuple(str(x) for x in (cfg.get("exclude") or ()))
-        for rel in self._repo.files("**/*", excludes):
+        for rel in self._repo.files(pattern, excludes):
             yield ObjectRef(domain=self.domain, id=rel, kind="file", locator=rel)
 
     def facts(self, ref: ObjectRef) -> dict:

@@ -82,7 +82,8 @@ def run_rules(rules_dir: Path, root: Path, platform: str = "nt", allow_exec: boo
         deletions = collect_deletions(root, revision, revision_range)
     repo = Repo(root, hostname=_resolve_hostname(hostname), deletions=deletions,
                 read_log=read_log if read_log is not None else [])
-    return [evaluate(r, repo, platform, allow_exec) for r in rules]
+    domain_fn = _domain_scope_fn()
+    return [evaluate(r, repo, platform, allow_exec, scope_files_fn=domain_fn) for r in rules]
 
 
 def _allow_exec(args) -> bool:
@@ -697,6 +698,66 @@ def _cmd_token(args) -> int:
     except tnt_mod.TntError as exc:
         print(f"[tnt] {exc.message}", file=sys.stderr)
         return exc.exit_code
+
+
+def _make_domain_fn():
+    """域驱动的对象枚举函数（总是可用）——dual-run 的两路之一。"""
+    from .domains import get
+    from .evaluator import repo_excludes
+    adapter = get("repo")
+
+    def _fn(rule, repo):
+        # 与 evaluator.scope_files 同一合成：scope.exclude + 仓级 .govrule.yml
+        excl = tuple(rule.scope.exclude) + repo_excludes(repo, rule.rule_id)
+        return [o.locator for o in adapter.universe(
+            repo.root, {"pattern": rule.scope.pattern, "exclude": list(excl)})]
+
+    return _fn
+
+
+def _domain_scope_fn():
+    """GOVRULE_DOMAIN_V2=1（默认开）→ 域驱动枚举；=0 → 回退 v1 内建（SPEC-002 P0 回退开关）。"""
+    import os
+    if os.environ.get("GOVRULE_DOMAIN_V2", "1") == "0":
+        return None
+    return _make_domain_fn()
+
+
+def _cmd_dual_run(args) -> int:
+    """v1 内建 vs 域驱动：逐规则比对结论与证据——SPEC-002 P0 的零分歧验收。"""
+    rules = load_rules(args.rules)
+    if not args.include_experimental:
+        rules = [r for r in rules if getattr(r, "status", "active") != "experimental"]
+    if args.only:
+        rules = [r for r in rules if args.only in r.rule_id]
+    repo = Repo(args.root, hostname=_resolve_hostname(args.hostname))
+    platform = "nt" if os.name == "nt" else "posix"
+    domain_fn = _make_domain_fn()
+    diffs = []
+    for rule in rules:
+        v1 = evaluate(rule, repo, platform, False, scope_files_fn=None)
+        v2 = evaluate(rule, repo, platform, False, scope_files_fn=domain_fn)
+        f1 = [(f.code, f.path, f.line, f.col, f.message) for f in v1.findings]
+        f2 = [(f.code, f.path, f.line, f.col, f.message) for f in v2.findings]
+        w1 = [f.render() for f in v1.warned]
+        w2 = [f.render() for f in v2.warned]
+        if v1.verdict != v2.verdict or f1 != f2 or w1 != w2 or v1.scanned != v2.scanned:
+            diffs.append({
+                "rule": rule.rule_id,
+                "verdict": [v1.verdict.value, v2.verdict.value],
+                "findings": [len(f1), len(f2)],
+                "scanned": [v1.scanned, v2.scanned],
+                "first_diff": next((f"{x!r} != {y!r}" for x, y in zip(f1, f2) if x != y), ""),
+            })
+    if args.json:
+        print(json.dumps({"rules": len(rules), "diffs": diffs}, ensure_ascii=False, indent=2))
+    else:
+        for d in diffs:
+            print(f"  DIFF {d['rule']}: verdict {d['verdict']} findings {d['findings']} "
+                  f"scanned {d['scanned']} {d['first_diff']}")
+        print(f"== dual-run: {len(rules)} rule(s), {len(diffs)} divergence(s)"
+              f"（GOVRULE_DOMAIN_V2 两路逐规则比对）")
+    return EXIT_OK if not diffs else EXIT_BLOCKING
 
 
 def _cmd_evidence_v2(args) -> int:
@@ -1364,6 +1425,15 @@ def main(argv: list[str] | None = None) -> int:
     kb.add_argument("--index", type=Path, default=None)
     kb.add_argument("--json", action="store_true")
 
+    dr = sub.add_parser("dual-run", allow_abbrev=False,
+                        help="v1 内建 vs 域驱动逐规则比对（SPEC-002 P0 零分歧验收）")
+    dr.add_argument("--rules", type=Path, default=Path("rules"))
+    dr.add_argument("--root", type=Path, default=Path("."))
+    dr.add_argument("--hostname", default="")
+    dr.add_argument("--only", default="")
+    dr.add_argument("--include-experimental", action="store_true")
+    dr.add_argument("--json", action="store_true")
+
     ev = sub.add_parser("evidence-v2", allow_abbrev=False,
                         help="证据 v2：ObjectRef+facts+可复算指针（SPEC-002 P0，并行产物）")
     ev.add_argument("action", choices=["build", "verify"])
@@ -1564,6 +1634,9 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     try:
+        if args.cmd == "dual-run":
+            return _cmd_dual_run(args)
+
         if args.cmd == "evidence-v2":
             return _cmd_evidence_v2(args)
 

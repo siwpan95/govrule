@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## 1.38.0 — 2026-12-06
+
+### P0 收口：GOVRULE_DOMAIN_V2 开关 + dual-run 零分歧验收（SPEC-002 §5）
+
+- `GOVRULE_DOMAIN_V2` 环境变量（**默认开**）：run 的对象枚举走域适配器
+  （Adapter.universe），`=0` 回退 v1 内建——回退开关是 P0 判据之一。
+- 新增 `govrule dual-run`：v1 内建 vs 域驱动**逐规则比对**（findings/verdict/
+  scanned/warned），有分歧即 exit 1。等价性从此**被验证**而不是被假设。
+- evaluator 暴露 `scope_files()` / `repo_excludes()` 公用函数——两路共用同一
+  (pattern, exclude + .govrule.yml) 合成语义；私有函数转公有不改行为。
+- 实测：**19 条规则（含全部 experimental）× 三仓（govrule/allin/allin-PKM）
+  0 分歧**；GOVRULE_DOMAIN_V2=0/1 两态结论逐字一致；全量 **393 passed**。
+- 至此 P0 五件套齐备：Adapter Protocol / domain.yml / repo 适配器 / 证据 v2 /
+  回退开关——「包装而非重写」的内核抽取第一段收口。
+
 ## 1.37.0 — 2026-12-06
 
 ### 证据 v2：ObjectRef + facts + 可复算指针（SPEC-002 §5 P0 第二切片）
