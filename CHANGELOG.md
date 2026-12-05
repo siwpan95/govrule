@@ -1,5 +1,32 @@
 # CHANGELOG
 
+## 2.0.0 — 2026-12-06
+
+### 主版本里程碑：域内核收口（SPEC-002 P0 全五件套）
+
+**为什么是 2.0.0**：1.x 执行的是「六件事骨架」（extractor → predicate → assertion）
+同一套代码路径；2.x 的默认路径已换成**域驱动内核**——Adapter Protocol（universe/
+facts/evidence）+ 证据 v2 三件套。对 CLI 使用者向后兼容（run 输出格式不变），
+但内部架构换了代，且 `GOVRULE_DOMAIN_V2=0` 只能回退到 1.x 的**行为**、不能回退
+到 1.x 的**架构**——按 SemVer 该走 major。
+
+五件套（1.36.0 – 1.38.0 五次 minor 的累积，在此标记为 2.x 基线）：
+
+| 件 | 版本 | 内容 |
+|---|---|---|
+| Adapter Protocol | 1.36.0 | `govrule/domains/`：ObjectRef + 三接口 + 域注册表 |
+| domain.yml | 1.36.0 | `govrule/domain/v1` 结构校验（策略面，不进普通数据） |
+| repo 适配器 | 1.36.0 | universe 与 evaluator 判定域同源；facts input/data 二分；evidence 指针化 |
+| 证据 v2 | 1.37.0 | `govrule evidence-v2 build|verify`：object_id 外键 + 复算复用 digest_bytes |
+| 回退开关 + dual-run | 1.38.0 | `GOVRULE_DOMAIN_V2`（默认开）+ `govrule dual-run` 逐规则零分歧验收 |
+
+**验收基线**（2.x 全仓生效）：19 条规则 × 三仓 0 分歧；开关两态逐字一致；
+全量 393 passed；五仓 `agent check` 全绿。
+
+**2.x 的已知边界**：非 repo 域（docs/release/asset/contract）仍按 SPEC-002 §5 的
+P1–P3 逐域落地；`domain.yml` 的「进摘要/走评审」随 P1 的 dsl_version 2 接。
+
+
 ## 1.38.0 — 2026-12-06
 
 ### P0 收口：GOVRULE_DOMAIN_V2 开关 + dual-run 零分歧验收（SPEC-002 §5）
