@@ -7,6 +7,8 @@
 
 | 编号 | 文档 | 时点 | 一句话 |
 | --- | --- | --- | --- |
+| REC-078 | [记录/2026-12-05-tnt-token-T0实测.md](记录/2026-12-05-tnt-token-T0实测.md) | 2026-12-05 | T0 实测：四仓试点 token、跨仓 verify 抓到 agent 仓 eol 漂移、343 tests 全绿 |
+| SPEC-003 | [规范/SPEC-003-tnt四仓token规范.md](规范/SPEC-003-tnt四仓token规范.md) | 2026-12-05 | tnt token：跨仓引用的最小寻址单元（digest+size 双闸、registry 归 agent、verify/复算纪律） |
 | SPEC-002 | [规范/SPEC-002-通用域拓展计划.md](规范/SPEC-002-通用域拓展计划.md) | 2026-12-05 | 域抽象/适配器/兼容策略与 P0–P4 路线；计划态，未执行 |
 | SPEC-001 | [规范/ROADMAP.md](规范/ROADMAP.md) | 2026-11-26 | M0–M3 阶段定义、退出判据与当前状态 |
 | — | [规范/README.md](规范/README.md) | 2026-11-26 | 规范区的入口与编号规则 |

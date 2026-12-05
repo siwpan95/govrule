@@ -32,6 +32,7 @@ from .facts import Repo, collect_deletions
 from .parser import parse
 from .values import (EXIT_BLOCKING, EXIT_INCOMPLETE, EXIT_OK, EXIT_TOOL_ERROR,
                      Verdict, aggregate_verdicts)
+from . import tnt as tnt_mod
 
 
 def _require_rules(rules_dir: Path) -> None:
@@ -645,6 +646,54 @@ def _cmd_exposure(args) -> int:
     # 超时属于「没做完」（incomplete=3），不属于「用法错误」（2）：
     # JUnit 把超时归 <error>，GitLab 用 job_execution_timeout，都不当 skipped。
     return EXIT_OK if not dropped or getattr(args, "allow_partial", False) else EXIT_INCOMPLETE
+
+def _cmd_token(args) -> int:
+    """tnt token 三动词（SPEC-003 §5）：compute / verify / resolve。
+
+    退出码：0 一致 / 1 双闸不一致 / 2 用法或环境错（fail-closed，不回落猜路径）。
+    """
+    try:
+        if args.action == "compute":
+            target = Path(args.path).resolve()
+            root = tnt_mod.find_repo_root(target)
+            rel = target.relative_to(root).as_posix()
+            token = tnt_mod.compute(root, rel, args.repo, args.domain, args.kind,
+                                    commit=args.commit, revision=args.revision)
+            if args.json:
+                print(json.dumps(token, ensure_ascii=False, indent=2))
+            else:
+                print(token["id"])
+                print(f"  digest: {token['digest']}")
+                print(f"  size:   {token['size']} ({token['shape']})")
+                print(f"  source: {token['source']}")
+                if token.get("revision"):
+                    print(f"  revision: {token['revision']}")
+            return EXIT_OK
+
+        if args.action == "verify":
+            token = tnt_mod.load_token(args.token_file)
+            repo_roots = tnt_mod._repo_roots(list(args.repo_root), args.repos_root)
+            code, msg, detail = tnt_mod.verify(token, repo_roots, strict=args.strict)
+            if args.json:
+                print(json.dumps({"exit": code, "message": msg, **detail},
+                                 ensure_ascii=False, indent=2))
+            else:
+                print(msg)
+            return code
+
+        if args.action == "resolve":
+            entry = tnt_mod.resolve(args.id, args.registry)
+            print(json.dumps(entry, ensure_ascii=False, indent=2))
+            if entry.get("status") == "superseded":
+                print(f"note: 该 token 已被 {entry.get('superseded_by', '?')} 取代（查询仍成功）")
+            return EXIT_OK
+
+        print(f"[tnt] 未知 action：{args.action}", file=sys.stderr)
+        return EXIT_TOOL_ERROR
+    except tnt_mod.TntError as exc:
+        print(f"[tnt] {exc.message}", file=sys.stderr)
+        return exc.exit_code
+
 
 def _cmd_ledger(args) -> int:
     """影子台账的放行判据：**连续 N 次没有漏报**（only_ref=0）。
@@ -1270,6 +1319,31 @@ def main(argv: list[str] | None = None) -> int:
     kb.add_argument("--index", type=Path, default=None)
     kb.add_argument("--json", action="store_true")
 
+    tn = sub.add_parser("token", allow_abbrev=False,
+                        help="tnt token：compute / verify / resolve（SPEC-003，v0）")
+    _tnsub = tn.add_subparsers(dest="action", required=True)
+    _tc = _tnsub.add_parser("compute", help="算一个文件（或目录集合）token：digest 按当前字节，commit 缺省取 HEAD")
+    _tc.add_argument("path", help="文件或目录路径（相对/绝对皆可；目录走集合清单口径）")
+    _tc.add_argument("--repo", required=True, help="仓本名（进 id 与 source，如 govrule）")
+    _tc.add_argument("--domain", required=True, choices=list(tnt_mod.DOMAINS))
+    _tc.add_argument("--kind", required=True, choices=list(tnt_mod.KINDS))
+    _tc.add_argument("--commit", default=None,
+                     help="source 里的 commit（缺省取 HEAD；传空串则 source 不带 commit，strict verify 将 exit 2）")
+    _tc.add_argument("--revision", default="", help="data 类 token 的版本标记（可选）")
+    _tc.add_argument("--json", action="store_true", help="机读：完整 token JSON")
+    _tv = _tnsub.add_parser("verify", help="按 source 重算 digest/size 双闸（strict 必须从 git commit 取回）")
+    _tv.add_argument("token_file", help="token JSON 文件路径；- 从 stdin 读")
+    _tv.add_argument("--repos-root", type=Path, default=None,
+                     help="四仓锚点根（兄弟仓布局，其下按仓本名找 .git 目录）")
+    _tv.add_argument("--repo-root", action="append", default=[], metavar="NAME=PATH",
+                     help="显式指定某仓根（可多次，优先于 --repos-root）")
+    _tv.add_argument("--strict", action="store_true",
+                     help="必须 git show <commit>:<rel> 成功；失败 exit 2（复算历史证据用）")
+    _tv.add_argument("--json", action="store_true")
+    _tr = _tnsub.add_parser("resolve", help="在 registry（agent 仓 tnt-registry.yml，T1 落地）按 id 查条目")
+    _tr.add_argument("id", help="token id（精确匹配）")
+    _tr.add_argument("--registry", required=True, type=Path, help="registry 文件路径")
+
     fl = sub.add_parser("flow", allow_abbrev=False,
                         help="制品流水：从 run record 派生消费/产出事件（幂等）")
     fl.add_argument("action", choices=["build", "list"])
@@ -1436,6 +1510,9 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     try:
+        if args.cmd == "token":
+            return _cmd_token(args)
+
         if args.cmd == "smoke":
             return _cmd_smoke(args)
 
