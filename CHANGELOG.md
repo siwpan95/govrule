@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## 1.35.0 — 2026-12-05
+
+### agent.registry-boundary：tnt registry 结构契约（T1 / 取消特权）
+
+- 新增结构化断言 `registry_boundary(files("tnt-registry.yml"))`：schema v0、tokens
+  非空、每条五字段（id/digest/size/kind/source）齐备、digest `sha256:` 前缀与 64hex、
+  size 正整数、kind/domain 词表、id 的 digest12 与 digest 自洽、superseded 必带
+  superseded_by（append-only 的作废不是删除）。
+- 空 scope = SKIP（observed_contract 同款）：判据只对声明持有 registry 的仓（agent）
+  适用，其余仓自跑不受影响。
+- `rules/agent-registry-boundary.rule` + `F-AGENT-REGISTRY` 诊断码登记；
+  typeck / assertions 双清单同步；16 例新测试，全量 **359 passed**。
+- 对 agent 实测 11 规则 blocking 0 —— 「registry 宿主」进入被审判据覆盖（取消特权）。
+
 ## 1.34.0 — 2026-12-05
 
 ### tnt token：跨仓引用的最小寻址单元（SPEC-003）
