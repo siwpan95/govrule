@@ -1,5 +1,5 @@
-# written: 2026-12-06T07:32:40+08:00 commit: none reason: P0/P2 收口后基线(govrule 2.2.2, 2026-12-06)
-# keys: 146
+# written: 2026-12-06T07:49:46+08:00 commit: none reason: g15 双射修复后（142 g01 死链待分类）
+# keys: 142
 g01.dead-root|CHANGELOG.md|538
 g01.dead-root|CHANGELOG.md|1243
 g01.dead-root|CHANGELOG.md|1517
@@ -142,7 +142,3 @@ g01.dead-root|tests/test_engine.py|1198
 g01.dead-root|tests/test_engine.py|1290
 g01.dead-root|tests/test_engine.py|4670
 g01.dead-root|tests/test_evidence_v2.py|126
-g15.index-bijection|docs/版本策略.md|0
-g15.index-bijection|docs/记录/2026-11-29-弃用遥测调研.md|0
-g15.index-bijection|docs/记录/2026-11-29-日报到月账调研.md|0
-g15.index-bijection|docs/轮换演练手册.md|0

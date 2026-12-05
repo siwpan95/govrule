@@ -11,7 +11,9 @@ rule g15.index-bijection
 code    F-BIJ-LEFT-ONLY
 scope   repo "docs/INDEX.md"
 select  each file
-assert  bijection(md-links(md, noself), files("docs/**/*.md", "docs/INDEX.md"))
+# 历史树除外（2026-12-06 基线普查）：INDEX 明文「不含 历史/（别名 md/）历史树」，
+# 冻结区只读、不再维护——判它等于判历史（与 g13 排除 docs/md/** 同口径）。
+assert  bijection(md-links(md, noself), files("docs/**/*.md", "docs/INDEX.md", "docs/历史/**"))
 # md-links(md)：只比 .md 目标。索引里链的 .yaml/.json/目录不是「文档」，
 # 不加这个过滤会把它们全判成死链（实测 allin 30 条里一半是这种假红）。
 granularity file
