@@ -679,8 +679,35 @@ def _cmd_token(args) -> int:
             return EXIT_OK
 
         if args.action == "verify":
-            token = tnt_mod.load_token(args.token_file)
             repo_roots = tnt_mod._repo_roots(list(args.repo_root), args.repos_root)
+            if args.registry:
+                tokens = tnt_mod.load_registry(Path(args.registry))
+                if not tokens:
+                    print("[tnt] registry 里没有 active token", file=sys.stderr)
+                    return EXIT_ENV
+                buckets: dict[int, list] = {0: [], 1: [], 2: []}
+                for tok in tokens:
+                    code, msg, _ = tnt_mod.verify(tok, repo_roots, strict=args.strict)
+                    buckets.setdefault(code, []).append((tok.get("id", "?"), msg))
+                mism = buckets.get(1, [])
+                envs = buckets.get(2, [])
+                if args.json:
+                    print(json.dumps({
+                        "total": len(tokens), "ok": len(buckets.get(0, [])),
+                        "mismatch": len(mism), "env_error": len(envs),
+                        "problems": [{"id": i, "message": m} for i, m in mism + envs],
+                    }, ensure_ascii=False, indent=2))
+                else:
+                    for i, m in mism:
+                        print(f"  MISMATCH {i}: {m}")
+                    for i, m in envs:
+                        print(f"  ENV-ERR  {i}: {m}")
+                    print(f"== registry verify: {len(tokens)} token(s), ok {len(buckets.get(0, []))}, "
+                          f"mismatch {len(mism)}, env {len(envs)}")
+                if envs:
+                    return EXIT_ENV
+                return EXIT_OK if not mism else EXIT_BLOCKING
+            token = tnt_mod.load_token(args.token_file)
             code, msg, detail = tnt_mod.verify(token, repo_roots, strict=args.strict)
             if args.json:
                 print(json.dumps({"exit": code, "message": msg, **detail},
@@ -1459,7 +1486,10 @@ def main(argv: list[str] | None = None) -> int:
     _tc.add_argument("--revision", default="", help="data 类 token 的版本标记（可选）")
     _tc.add_argument("--json", action="store_true", help="机读：完整 token JSON")
     _tv = _tnsub.add_parser("verify", help="按 source 重算 digest/size 双闸（strict 必须从 git commit 取回）")
-    _tv.add_argument("token_file", help="token JSON 文件路径；- 从 stdin 读")
+    _tv.add_argument("token_file", nargs="?", default=None,
+                     help="token JSON 文件路径；- 从 stdin 读（--registry 模式可省略）")
+    _tv.add_argument("--registry", default=None,
+                     help="registry YAML 路径（agent 的 tnt-registry.yml）——全量复算所有 active token")
     _tv.add_argument("--repos-root", type=Path, default=None,
                      help="四仓锚点根（兄弟仓布局，其下按仓本名找 .git 目录）")
     _tv.add_argument("--repo-root", action="append", default=[], metavar="NAME=PATH",

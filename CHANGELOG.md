@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 2.1.2 — 2026-12-06
+
+### tnt 对接 token：registry 全量复算（`token verify --registry`）
+
+- `token verify --registry <yaml>`：读 agent 的 `tnt-registry.yml`（schema
+  `tnt/registry/v0`），对全部 active token 逐条重算 digest/size；
+  superseded 条目自动跳过（作废不参与执行面）。exit 0 全一致 / 1 有漂移 / 2 环境错。
+- 首次全量复算即抓到真实漂移：`catalog/repos.md` 的 token 是 S3 改头之前的旧内容
+  （5781B→6002B）——按 append-only 纪律旧条 superseded、新条落地，72/72 全绿。
+- 元素级 `schema` 由 registry 口径统一补齐（`tnt/token/v0`），调用方不需要逐条写。
+- 4 例新测试（superseded 过滤 / 坏 schema / 缺失 registry / 篡改捕获）。
+
 ## 2.1.1 — 2026-12-06
 
 ### fix：规则级 severity=warn 真正生效（两条路径都补齐）

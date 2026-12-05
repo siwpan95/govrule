@@ -207,6 +207,40 @@ def _repo_roots(args_names: list[str], repos_root: Path | None) -> dict[str, Pat
     return out
 
 
+def load_registry(path: Path) -> list[dict]:
+    """读 tnt-registry.yml（YAML）→ 可 verify 的 token 列表。
+
+    registry 的元素不带 ``schema``（顶层是 tnt/registry/v0）——
+    tnt 的 verify 要求元素级 ``schema == tnt/token/v0``，这里统一补上。
+    只返回 status=active 的条目（superseded 不参与执行面复算）。
+    """
+    from .yamlite import YamlError, parse_all
+
+    p = Path(path)
+    if not p.is_file():
+        raise TntError(EXIT_ENV, f"registry 不存在：{p}")
+    try:
+        docs = parse_all(p.read_text(encoding="utf-8"))
+    except YamlError as exc:
+        raise TntError(EXIT_ENV, f"registry 解析失败：line {exc.line}: {exc.message}") from None
+    if not docs or not isinstance(docs[0].data, dict):
+        raise TntError(EXIT_ENV, f"registry 顶层不是 mapping：{p}")
+    top = docs[0].data
+    if top.get("schema") != "tnt/registry/v0":
+        raise TntError(EXIT_ENV,
+                       f"registry schema 不是 tnt/registry/v0：{top.get('schema')!r}")
+    tokens = []
+    for item in top.get("tokens") or ():
+        if not isinstance(item, dict):
+            continue
+        if (item.get("status") or "active") != "active":
+            continue
+        tok = dict(item)
+        tok.setdefault("schema", SCHEMA)   # 元素级 schema 由 registry 口径补齐
+        tokens.append(tok)
+    return tokens
+
+
 def verify(token: dict, repo_roots: dict[str, Path], strict: bool = False) -> tuple[int, str, dict]:
     """按 source 重算 digest。返回 (exit_code, message, detail)。
 
