@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## 2.2.2 — 2026-12-06
+
+### fix：索引里的符号链接/子模块不再当「内容文件」枚举（g13 F-DOCS-EXT 误报根因）
+
+- `Repo._tracked_files` 改用 `git ls-files -s`，过滤 **mode 120000（symlink）与
+  160000（gitlink/子模块）**：判「文件扩展名/字节数」对「引用」无意义，其指向的
+  真实文件会以真实路径独立出现在枚举里。
+- 触发场景（VM @DESKTOP-8RSV60V 实测）：allin 的 `docs/md` 改为相对符号链接入库后，
+  `git ls-files` 将其列为文件 → g13.docs-ext 的 filename() 得到 "md" → `F-DOCS-EXT`。
+  本机此前 pass 是**断链巧合**（链接指向 Git Bash 绝对路径），不是正确性。
+- 回归：allin 本机 `12 rule(s) | scanned 3905 | blocking 0 | pass`；全量 **415 passed**。
+
+
 ## 2.2.1 — 2026-12-06
 
 ### fix（严重）：发布包缺 govrule.domains 子包 —— 装态验证抓到的

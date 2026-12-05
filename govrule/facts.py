@@ -123,14 +123,33 @@ class Repo:
             return []
         try:
             out = __import__("subprocess").run(
-                ["git", "ls-files", "-z"], cwd=str(self.root),
+                ["git", "ls-files", "-s", "-z"], cwd=str(self.root),
                 capture_output=True, timeout=60)
         except (OSError, __import__("subprocess").TimeoutExpired):
             return []
         if out.returncode != 0:
             return []
         raw = out.stdout.decode("utf-8", "replace")
-        return [rel for rel in raw.split("\x00") if rel]
+        rels: list[str] = []
+        for entry in raw.split("\x00"):
+            if not entry:
+                continue
+            # 格式：<mode> <object> <stage>\t<path>
+            try:
+                mode, _obj, _stage, rel = entry.split(" ", 3)[0], None, None, None
+            except ValueError:
+                continue
+            parts = entry.split("\t", 1)
+            if len(parts) != 2:
+                continue
+            meta, rel = parts
+            mode = meta.split(" ")[0]
+            # 跳过符号链接(120000)与 gitlink/子模块(160000)：
+            # 它们是"引用"不是内容文件；判扩名/字节数对引用无意义。
+            if mode in ("120000", "160000"):
+                continue
+            rels.append(rel)
+        return rels
 
     def _walk_files(self) -> list[str]:
         acc: list[str] = []
