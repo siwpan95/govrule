@@ -1,5 +1,32 @@
 # CHANGELOG
 
+## 2.2.1 — 2026-12-06
+
+### fix（严重）：发布包缺 govrule.domains 子包 —— 装态验证抓到的
+
+- ``pyproject.toml`` 的 ``packages = ["govrule"]`` 只打主包，**未包含 ``govrule.domains``**
+  ——2.0.0 起的 PyPI 包里域内核（Adapter/证据 v2/dual-run）实际不存在；
+  本机测试全绿是因为跑的是源码。**「发版必须先上 TestPyPI 并装包验证」的第一次实战价值**：
+  TestPyPI 装包后 ``import govrule.domains`` 直接 ModuleNotFoundError。
+- 修：``packages = ["govrule", "govrule.domains"]``；wheel 内容清单纳入发布检查。
+- 验证：新 wheel 解包含 4 个域模块（__init__/repo_domain/docs_domain）；TestPyPI 装包验证通过。
+
+## 2.2.0 — 2026-12-06（TestPyPI 预览：包缺 domains，未上正式，由 2.2.1 取代）
+
+## 2.2.0 — 2026-12-06
+
+### docs 域适配器（SPEC-002 §5 P1）
+
+- 新增 `govrule/domains/docs_domain.py`：文档资产的对象/事实/证据三件套。
+  universe 与 repo 域同一 (pattern, exclude) 语义（dual-run 可比性前提）；
+  facts 在 repo 的超集上增**文档结构事实**（headings/h1/links/code_blocks/
+  text_chars——全部从字节复算，fence 内的链接不计数）；
+  evidence 只给指针（cite=heading:1 或 file:1），不存正文。
+- 注册表已含 `repo`/`docs` 两域；release/asset/contract 域按 P2–P3 后续。
+- 7 例新测试（含 pattern/exclude 同构、fence 边界、确定性、不存正文）；
+  全量 **415 passed**。
+- 发版流程按新纪律执行：**TestPyPI 先行 → 装包验证 → 正式 PyPI**。
+
 ## 2.1.2 — 2026-12-06
 
 ### tnt 对接 token：registry 全量复算（`token verify --registry`）

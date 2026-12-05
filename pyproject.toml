@@ -34,7 +34,7 @@ dev = ["pytest>=8.0", "pip-audit==2.10.1"]
 govrule = "govrule.cli:main"
 
 [tool.setuptools]
-packages = ["govrule"]
+packages = ["govrule", "govrule.domains"]
 
 [tool.setuptools.dynamic]
 version = {attr = "govrule._version.__version__"}

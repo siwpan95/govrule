@@ -14,8 +14,8 @@
 * ``data`` —— 跨运行的参照表（registry/词表/机器分区），记 revision、不并入
   ``input_digest``。
 
-P0 阶段只交付 ``repo`` 域适配器（包装现有 Repo 行为，语义零改动）；
-docs/release/asset/contract 域按 SPEC-002 §5 的 P1–P3 逐域落地。
+已交付：``repo`` 域（P0，包装现有行为语义零改动）、``docs`` 域（P1，文档结构事实）；
+release/asset/contract 域按 SPEC-002 §5 的 P2–P3 落地。
 """
 
 from __future__ import annotations
@@ -93,9 +93,11 @@ def known() -> tuple[str, ...]:
 
 def _bootstrap() -> None:
     # 延迟导入避免环：repo_domain 依赖 facts.Repo，facts 不依赖 domains。
+    from .docs_domain import DocsAdapter
     from .repo_domain import RepoAdapter
 
     register(RepoAdapter())
+    register(DocsAdapter())      # SPEC-002 §5 P1：文档资产域
 
 
 _bootstrap()
