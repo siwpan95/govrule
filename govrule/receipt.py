@@ -32,6 +32,47 @@ STATEMENT_TYPE = "https://in-toto.io/Statement/v1"
 PREDICATE_TYPE = "https://govrule.dev/attestation/receipt/v3"
 
 
+def _delivery_status(verifications: list[dict]) -> str:
+    """交付状态：由验证记录自动汇总（不手填，手填=自吹）。"""
+    if not verifications:
+        return "published"
+    ok = [v for v in verifications if v.get("ok")]
+    bad = [v for v in verifications if not v.get("ok")]
+    if not bad:
+        return "verified"
+    if not ok:
+        return "failed"
+    return "degraded"
+
+
+#: 失败模式字典：verification 的 detail 键 -> 标准模式名。
+#: 模式名为**跨工具共用词表**（双通道/发布工具都认），不是这次会话的临时命名：
+#:   index-lag       索引还没收录（TestPyPI/PyPI 的索引延迟，实测 6-20s）
+#:   digest-mismatch 索引里的摘要与本地制品不一致（传错/被替换）
+#:   missing-module  发布包缺子包（2.2.0 的 govrule.domains 事故）
+#:   upload-reset    上传连接被重置（实测 10054，需重试）
+#:   bom-invalid     配置文件带 BOM 被拒（PS 5.1 写配置的经典坑）
+_DETAIL_TO_MODE = {
+    "not_on_index": "index-lag",
+    "digest_mismatch": "digest-mismatch",
+}
+
+
+def _failure_modes(verifications: list[dict]) -> list[dict]:
+    """只记**实际观测到**的失败模式；空列表 = 无已知失败。"""
+    modes: list[dict] = []
+    for v in verifications:
+        if v.get("ok"):
+            continue
+        detail = v.get("detail") or {}
+        for key, mode in _DETAIL_TO_MODE.items():
+            if detail.get(key):
+                modes.append({"mode": mode, "observed": True,
+                              "phase": v.get("phase", ""),
+                              "evidence": {key: detail[key]}})
+    return modes
+
+
 def body(r: dict) -> dict:
     """业务字段所在层：v3 在 `predicate`，v2 在顶层。
 
@@ -174,6 +215,8 @@ def build(package: str, version: str, artifacts: list[Path], index: str,
         "predicateType": PREDICATE_TYPE,
         # 业务面：我们自己要用的全在这里
         "predicate": {
+            "status": _delivery_status(verifications),
+            "failure_modes": _failure_modes(verifications),
             "receipt_id": _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
                           + "-" + secrets.token_hex(3),
             "at": _now(),
