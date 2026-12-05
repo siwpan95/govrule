@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## 2.1.0 — 2026-12-06
+
+### pkm.entry-boundary：知识资产声明判据（PKM 拆解 S1）
+
+- 新判据 `pkm.entry-boundary` + 断言 `pkm_entry(files("pkm.entry.yml"))`：
+  每仓自持知识资产声明（schema `pkm/entry/v0`），联邦视图只引用、不复制
+  （Backstage Location 纪律：「re-authoring forks the data, guarantees drift」）。
+- 校验：四必填（schema/repo/role/owner）/ assets 非空且**每条 path 在仓内真实可匹配**
+  （声明不存在的资产 = 又一份「两个说法」）/ kind 词表 / freshness（generated·Nd·never）/
+  expires（never·日期·on:条件）/ knowledge.toolkit 明确（none·self·external）。
+- `freshness`/`expires` 承载「时点 + 失效条件」——复盘 P4/P5 的落地位，不另开一套。
+- 五仓声明实测全 pass（agent/allin/allin-governance/govrule/allin-PKM）；
+  11 例新测试；全量 **404 passed**；dual-run 20 规则 0 分歧。
+
 ## 2.0.0 — 2026-12-06
 
 ### 主版本里程碑：域内核收口（SPEC-002 P0 全五件套）

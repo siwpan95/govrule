@@ -1,0 +1,17 @@
+# 审批半边：PKM 知识资产声明（PKM 拆解 S1 / 调研报告 §3）
+#
+# 「拆」的地基：声明权还给各域（每仓自持 pkm.entry.yml），判据交给 govrule。
+# PKM 的联邦视图只**引用**声明，绝不复制（Backstage Location 纪律：
+# re-authoring forks the data, guarantees drift）。
+# 无声明的仓 = 未进入联邦治理（SKIP），不假装通过。
+#
+# freshness / expires 的「时点 + 失效条件」字段即复盘 P4/P5 的落地位——
+# 同一份声明承载，不另开一套。
+
+rule pkm.entry-boundary
+code    F-PKM-ENTRY
+scope   repo "pkm.entry.yml"
+assert  pkm_entry(files("pkm.entry.yml"))
+evidence cite=line.span expected="schema v0 + 四必填 + assets 资产真实存在 + kind/freshness/expires 词表 + toolkit 明确" found=line.text
+severity blocking
+applies platforms=[nt, posix]

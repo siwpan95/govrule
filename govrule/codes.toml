@@ -344,6 +344,12 @@ kind = "finding"
 severity = "error"
 since = "0.96.0"
 
+[codes.F-PKM-ENTRY]
+title = "PKM 知识资产声明违规（schema 漂移 / 缺字段 / 资产不存在 / freshness·expires 口径非法）"
+kind = "finding"
+severity = "error"
+since = "2.1.0"
+
 [codes.F-AGENT-REGISTRY]
 title = "agent 的 tnt registry 结构违规（schema 漂移 / 缺字段 / id 与 digest 不自洽 / append-only 被破坏）"
 kind = "finding"

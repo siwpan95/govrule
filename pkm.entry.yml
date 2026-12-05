@@ -1,0 +1,21 @@
+# 知识资产声明 —— govrule 仓（桥接层：判据 DSL/审批/交付）
+# 联邦视图只引用本文件；本仓是这些资产的唯一权威。
+schema: pkm/entry/v0
+repo: govrule
+role: 桥接层（判据 DSL / 审批 / 交付）
+owner: SIWPAN
+assets:
+  - path: docs/INDEX.md
+    kind: index
+    freshness: never            # 手写索引，索引↔文件双射门禁守
+    expires: never
+  - path: rules/*.rule
+    kind: spec
+    freshness: never
+    expires: on:判据语义变更（dsl_version 升级或判据退役）
+  - path: docs/规范/**
+    kind: spec
+    freshness: 90d
+    expires: never
+knowledge:
+  toolkit: none
