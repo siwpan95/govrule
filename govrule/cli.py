@@ -1591,6 +1591,11 @@ def main(argv: list[str] | None = None) -> int:
     sm.add_argument("--rules", required=True, type=Path)
     sm.add_argument("--platform", default="nt", choices=["nt", "posix"])
 
+    ow = sub.add_parser("owasp", allow_abbrev=False,
+                        help="OWASP MCP Top10 判据族（4 条可机械判 + 6 条如实标不可判）")
+    ow.add_argument("--root", type=Path, default=Path("."))
+    ow.add_argument("--json", action="store_true", help="JSON 输出")
+    ow.add_argument("--no-cred-scan", action="store_true", help="跳过 MCP01 凭据扫描")
     tg = sub.add_parser("triage", allow_abbrev=False,
                         help="按分层列出下一批待抽样（YAML 骨架，人填 outcome）")
     tg.add_argument("--rules", required=True, type=Path)
@@ -1688,6 +1693,25 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "smoke":
             return _cmd_smoke(args)
 
+        if args.cmd == "owasp":
+            import json as _json
+            from .owasp import evaluate
+            root = Path(args.root)
+            if not root.is_dir():
+                print(f"仓根不存在：{root}", file=sys.stderr)
+                return 2
+            report = evaluate(root, with_credentials=not args.no_cred_scan)
+            if args.json:
+                print(_json.dumps(report, ensure_ascii=False, indent=2))
+            else:
+                s = report["summary"]
+                print(f"[owasp-mcp] {report['schema']} | covered {s['covered']} / "
+                      f"partial {s['partial']} / gap {s['gap']} | 机械判 {s['mechanizable']} 条")
+                for r in report["rows"]:
+                    print(f"  {r['id']} {r['status']:<8} {r['title']}（{r['evidence']}）")
+                for f in report["findings"]:
+                    print(f"  !! {f['id']} {f['file']}:{f['line']} {f['detail']}")
+            return 1 if report["findings"] else 0
         if args.cmd == "triage":
             return _cmd_triage(args)
 
