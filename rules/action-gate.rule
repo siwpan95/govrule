@@ -1,0 +1,12 @@
+# 双通道补丁 1 收口（2026-12-06）：proposal 的机械判据。
+# 决策权归 agent（审批/风险表），本判据只守 proposal 的**形状**——
+# 动作来自 allowlist、风险在词表、stop=wait-approval（禁止写完即执行）。
+# 无 proposal 的仓自动 SKIP（scope 为空）。
+rule action.gate
+code    F-ACTION-GATE
+scope   repo "**/*.proposal.json"
+select  each file
+assert  action_gate(files("**/*.proposal.json"))
+evidence cite=line.span expected="schema v1 + action allowlist + risk 词表 + target/stop/evidence" found=line.text
+severity blocking
+applies platforms=[nt, posix]

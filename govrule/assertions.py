@@ -26,7 +26,7 @@ from .facts import (Item, Repo, extract_files, extract_md_commands, extract_md_l
 from .mdparse import DEFAULT_KEYS, first_mismatch, parse as parse_md
 from .values import Verdict
 
-SUPPORTED = {"bijection", "paired_shape", "all_resolve", "all_match", "ledger_ownership", "snapshot_coverage", "observed_contract", "agent_contract", "registry_boundary", "pkm_entry",
+SUPPORTED = {"bijection", "paired_shape", "all_resolve", "all_match", "ledger_ownership", "snapshot_coverage", "observed_contract", "agent_contract", "registry_boundary", "pkm_entry", "action_gate",
              "command_ok", "command_fails",
              "python_ok", "imports_resolve",
              "yaml_ok", "expiry_ok", "capture_exists", "capture_count", "self_identity",
@@ -148,6 +148,10 @@ def _dispatch(rule: Rule, repo: Repo, scope_files: list[str], allow_exec: bool =
     if a.name == "observed_contract":
         from .observed_contract import check as _observed_check
         return _observed_check(rule, repo, scope_files)
+
+    if a.name == "action_gate":
+        from .action_gate import check as _action_check
+        return _action_check(rule, repo, scope_files)
 
     if a.name == "pkm_entry":
         from .pkm_entry import check as _pkm_check

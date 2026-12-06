@@ -344,6 +344,10 @@ kind = "finding"
 severity = "error"
 since = "0.96.0"
 
+[codes.F-ACTION-GATE]
+title = "双通道 proposal 违规（schema/action allowlist/risk 词表/target/stop/evidence）"
+kind = "finding"
+
 [codes.F-PKM-REF-DEAD]
 title = "PKM 知识引用不可解析（knowledge.refs 指向的兄弟仓路径不存在）"
 kind = "finding"
