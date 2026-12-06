@@ -398,7 +398,7 @@ from 'govrule.facts' (unknown location)`。根因两层：仓根目录（不是�
 
 **顺带修掉一条与机器相关的自测误报（不是本次改动引入，是换机后暴露的）。**
 
-`selftest` 的 g20 两条 valid 用例把发布区写成作者机器的 `D:/projects/repos`，
+`selftest` 的 g20 两条 valid 用例把发布区写成作者机器的 `<REPOS_ROOT>`，
 
 换台机器就没有这个目录，ownership 半边必然误报 `F-SELF-OWNERSHIP`——用例本身在判「跑测的机器」。
 
@@ -535,7 +535,7 @@ run record，`run-list` 查不到、订单永远停在 draft，只能靠人事�
 `merge()` 输出每天 `hosts[]` 与带 `host` 前缀的章节；渲染时多机才加前缀，单机保持原样。
 
 ```bash
-govrule monthly draft --month 2026-11   --source DESKTOP-8RSV60V=C:/Users/psw/WorkBuddy   --source DESKTOP-KQABATS=D:/workbuddy   --ledger <本机月账> --out <草稿>
+govrule monthly draft --month 2026-11   --source DESKTOP-8RSV60V=<HOME>/WorkBuddy   --source DESKTOP-KQABATS=D:/workbuddy   --ledger <本机月账> --out <草稿>
 ```
 
 312 → 313 测试（同日两机并列）。
@@ -1240,7 +1240,7 @@ ERP 视角调研的结论很直接：四仓里**没有任何东西回答「这�
 4. g16 门禁**留在 allin**，不随 agent 迁走。
 
 ### 新仓进入发布区的真实连锁（已逐项修完）
-allin 曾一次红了六处：硬编码 `G:/repos`（g01/g09）、未登记（g17）、仓数 78→79（g20）、
+allin 曾一次红了六处：硬编码 `<REPOS_ROOT>`（g01/g09）、未登记（g17）、仓数 78→79（g20）、
 LICENSE/依赖清单（publish_area_gate / repo_hygiene）、facts.json.projects 投影缺条目。
 全部修完才恢复 20/20——这就是「拉动三仓」的实际成本。
 
@@ -1514,7 +1514,7 @@ M1 覆盖率再进一步：新增两个泛化断言，机器事实的**可机械
   叙事行跳过。实测 allin SIWPAN 分区：无门控 287 条，有门控 65 条（差值全是历史叙事与他机文件——后者待主机名注入，ROADMAP 已留 ✗）。
 - `capture_count(files(...), /目录捕获/, /条数捕获/, "dirs|all")`——声称条数 vs 实数条目。
 - 新码 `F-PATH-CONTRADICTS` / `F-CAPTURE-COUNT` 入闭集。
-- **实战首秀**：allin `docs/事实源/机器/SIWPAN/SIWPAN.md` 一条真漂移当场抓出并订正（`D:\projects\allin\...` → `D:\projects\repos\allin\...`，发布区迁移未同步事实源）；订正文案「已不存在」撞否定标记二次判红，改「废止」——极性标记词是受控词汇，写事实源时须避开非极性用途。
+- **实战首秀**：allin `docs/事实源/机器/SIWPAN/SIWPAN.md` 一条真漂移当场抓出并订正（`D:\projects\allin\...` → `<REPOS_ROOT>\allin\...`，发布区迁移未同步事实源）；订正文案「已不存在」撞否定标记二次判红，改「废止」——极性标记词是受控词汇，写事实源时须避开非极性用途。
 - g20 DSL 规则（g20-facts / g20-counts）标 **experimental**：他机分区的机器盲扫（hostname 作用域缺口）未解决前不进默认门禁。
 
 selftest 41 例（+6 g20 用例）/ 216 引擎测试 / conformance 11 例 / 本仓门禁全绿。
@@ -1546,9 +1546,9 @@ g01 的 3 条 only_dsl 分歧逐条人工核实，**全部是真缺陷**（G 盘
 `C:\chrome_profiles` 实测不存在）：
 
 - radio_special_instruments ×7（demo yaml sample_path ×5、download_all.py 模板 ×1、
-  sfx_to_pool.py env 缺省 ×1，全指向 `G:/music`、`G:/tools`）
-- image-scraper ×2（browser.py chrome profile 目录、vendor/cordis.lock provenance 指向 G:/repos）
-- d20-table-link ×1（注释惯例描述「通常是 G:\repos」）
+  sfx_to_pool.py env 缺省 ×1，全指向 `<G_DRIVE>/music`、`<G_DRIVE>/tools`）
+- image-scraper ×2（browser.py chrome profile 目录、vendor/cordis.lock provenance 指向 <REPOS_ROOT>）
+- d20-table-link ×1（注释惯例描述「通常是 <REPOS_ROOT>」）
 
 参照漏判机制：`.lock` 在其 SKIP_EXTENSIONS、yaml 样例行按 report-only 豁免、注释行豁免。
 **处理**：判据不放宽（收窄等于把漏网制度化）；按 gitleaks 惯例（宽扫 + 仓级 allowlist，
@@ -1586,7 +1586,7 @@ REC-041），修复责任在受影响仓——用自己的 `.govrule.yml` 豁免
 
 ### 全舰队影子批次（当前摘要下的第一批新鲜账）+ REC-039
 
-发布区 `D:\projects\repos\` 全部 76 个工作树 × 3 规则（g01/g13/g19，参照 =
+发布区 `<REPOS_ROOT>\` 全部 76 个工作树 × 3 规则（g01/g13/g19，参照 =
 allin-governance `_gatesuite/gates/` 对应脚本），**tracked 口径 + 当前规则摘要**，
 230 条新鲜记录入台账（先前 1135 条全部产生于旧摘要，按 SPEC-001 §3 不计入切换判据）：
 
@@ -1604,7 +1604,7 @@ allin-governance `_gatesuite/gates/` 对应脚本），**tracked 口径 + 当前
   空扫描默认不可信与本项目同向，判据不放宽）。
 - **g01 的 25 条 only_ref** = LIVE_MACHINE_PATH 已声明方向（实测抽样：
   `allin-governance/src/allin_governance/_publish/pypi.py:86` 的
-  `E:\Python314\python.exe`，参照判 machine_bound、本仓不判）。
+  `<TOOLS>/Python314\python.exe`，参照判 machine_bound、本仓不判）。
 - **g19 的 33 条 only_ref** = 参照能解析出断链、本仓不能的方向，**未登记**，
   是下一轮要逐仓取样的真缺口。
 
@@ -1834,9 +1834,9 @@ assumes has_python_files
 
 ## 0.75.1 —— 2026-11-28
 
-### 冒烟清单里写了 `G:/repos`，被自己的 g01 拦下
+### 冒烟清单里写了 `<REPOS_ROOT>`，被自己的 g01 拦下
 ```
-BLOCK corpus/smoke.yml:6: windows: - repo: G:/repos/cordis-snake
+BLOCK corpus/smoke.yml:6: windows: - repo: <REPOS_ROOT>/cordis-snake
 ```
 
 冒烟清单把机器路径写死在仓库里——这正是 g01 禁止的形态，只是这次犯错的是**语料文件**。
@@ -1854,7 +1854,7 @@ BLOCK corpus/smoke.yml:6: windows: - repo: G:/repos/cordis-snake
 新增 `corpus/smoke.yml` + `govrule smoke`。每个仓必须写 `assumes`：
 
 ```
-- repo: G:/repos/cordis-text-game
+- repo: <REPOS_ROOT>/cordis-text-game
   kind: typescript
   assumes: [无 .py 文件时 py.syntax 应不适用, 无 docs 目录时 g19 应不适用]
 ```
@@ -2695,7 +2695,7 @@ DSL 与参照实现，产出对照矩阵。
 首批 4 例（g01）：干净、盘符死根、反斜杠死根、URL 不误判。
 
 ### 写这批用例时踩到的三件事
-1. **fixture 不能依赖本机文件系统**：最初用了 `G:/repos/demo`，而本机 `G:/repos` 真实存在，
+1. **fixture 不能依赖本机文件系统**：最初用了 `<REPOS_ROOT>/demo`，而本机 `<REPOS_ROOT>` 真实存在，
    判据按「活路径」放行——用例假绿。改用不存在的 `Z:`。
 2. **用例目录会被本仓判据自己扫到**：fixture 里的坏样本让 `govrule run` 报 2 条 red。
    与当初 `selftest/**` 同一处理：加入 g01 的 exclude。
@@ -3340,7 +3340,7 @@ g19 合并口径还有 20 条未解释漏报。**这两条都不该现在放行�
 ## 0.13.0 —— 2026-11-27
 
 ### 修：影子比对抓到的一个真漏报
-g01 的正则是 `[A-Za-z]:[\/]`（分隔符只认一个），JS 里 `F:\Libre\program` 这类
+g01 的正则是 `[A-Za-z]:[\/]`（分隔符只认一个），JS 里 `<F_DRIVE>/Libre\program` 这类
 **双反斜杠**路径匹配不到；更糟的是当时还有一条 `exempt escape` 把含 `\` 的行整条放过。
 两处叠加，这类路径从来没被看见过。现在：正则改 `[\/]+`，删掉 `escape` 豁免，
 并按参照实现补了 `fixture` 豁免（测试夹具降级为 warn）。
@@ -3356,9 +3356,9 @@ g01 的正则是 `[A-Za-z]:[\/]`（分隔符只认一个），JS 里 `F:\Libre\p
 那种判据会被直接关掉）与 `REF_COUNTS_MARKDOWN`（文档类计入口径差异）。
 
 ### 修：`is-dead` 两处会让结论反过来
-- **路径抽取贪婪**：`[^\s...]` 一口气吃到中文标点后，`G:\local\D20，D&D）` 的父目录算成
+- **路径抽取贪婪**：`[^\s...]` 一口气吃到中文标点后，`<G_DRIVE>/local\D20，D&D）` 的父目录算成
   `G:`，活路径被判「不dead」。
-- **分隔符没折叠**：`G:\local` 归一化成 `G://local`，`isdir` 返回 False，**活路径被判死根**
+- **分隔符没折叠**：`<G_DRIVE>/local` 归一化成 `<G_DRIVE>//local`，`isdir` 返回 False，**活路径被判死根**
   （假阳性方向，比漏报更伤——它会凭空造出违规）。
 两处都在本次影子比对里暴露。现改为只吃路径形状字符 + 折叠连续分隔符。
 
