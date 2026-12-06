@@ -1656,6 +1656,11 @@ def main(argv: list[str] | None = None) -> int:
     pr.add_argument("--strict", action="store_true", help="有分歧即 exit 1（默认只报告）")
 
     st = sub.add_parser("selftest", allow_abbrev=False, help="证明每条判据在坏输入下真的会红")
+    pr = sub.add_parser("prose", allow_abbrev=False,
+                        help="文本质量判据（T1-T6：无标点/叠字/行话/第X步/整句重复/碎句）")
+    pr.add_argument("action", nargs="?", default="check", help="check（默认）")
+    pr.add_argument("--file", default="", help="要检查的文件")
+    pr.add_argument("--json", action="store_true", help="JSON 输出")
     st.add_argument("--json", action="store_true",
                     help="机读输出：每个数值自带 label 与 definition")
     st.add_argument("--cases", required=True, type=Path, help="用例文件（YAML）")
@@ -1706,6 +1711,21 @@ def main(argv: list[str] | None = None) -> int:
             extra += (["--json"] if args.json else []) + (["--strict"] if args.strict else [])
             return probe_main(extra)
 
+        if args.cmd == "prose":
+            from .prose import check_file
+            f = args.file or ""
+            if not f:
+                print("需要 --file <路径>", file=sys.stderr)
+                return 2
+            findings = check_file(f)
+            if args.json:
+                print(__import__("json").dumps({"file": f, "verdict": "fail" if findings else "pass",
+                                                "findings": findings}, ensure_ascii=False, indent=2))
+            else:
+                print(f"[prose] {f}: {'FAIL' if findings else 'PASS'}")
+                for fd in findings:
+                    print(f"  - {fd['code']}: {fd['detail']}")
+            return 1 if findings else 0
         if args.cmd == "selftest":
             return _cmd_selftest(args)
 
