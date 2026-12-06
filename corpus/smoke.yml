@@ -40,3 +40,8 @@ cases:
     kind: python+js
     assumes: [has_python_files, has_markdown]
     why: 大量二进制资源 + 子项目目录结构，验证扫描不崩
+
+  - repo: ${FLEET}/agent
+    kind: python
+    assumes: [has_python_files, has_docs_dir, has_markdown]
+    why: 五仓控制面本身入冒烟——语料不能全是无关项目，核心仓也要被真实跑一遍

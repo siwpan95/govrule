@@ -1412,6 +1412,10 @@ def main(argv: list[str] | None = None) -> int:
     _ra.add_argument("--expect-yanked", action="append", default=[],
                      help="声明应当已 yank 的版本；未生效即缺口（可重复，缺口时退出码 1）")
     _ra.add_argument("--repo", type=Path, default=None)
+    _rm = _relsub.add_parser("manifest", help="制品清单（wheel/sdist + sha256 + METADATA）+ in-toto Statement")
+    _rm.add_argument("--dist", type=Path, default=Path("dist"))
+    _rm.add_argument("--json", action="store_true", help="JSON 输出（默认摘要）")
+    _rm.add_argument("--check", action="store_true", help="跑 R1-R5 判据（失败 exit 1）")
     _ra.add_argument("--limit", type=int, default=15)
     _ra.add_argument("--json", action="store_true")
     _ry = _relsub.add_parser("yank-recipe", help="打印 yank 的精确操作与事后验证（没有 API）")
@@ -1965,6 +1969,30 @@ def main(argv: list[str] | None = None) -> int:
                 argv += ["--phase", args.phase]
             return _receipt.main(argv)
 
+        if args.cmd == "release" and getattr(args, "action", "") == "manifest":
+            from .domains import release_domain as rd
+            dist = args.dist
+            if not dist.is_dir():
+                print(f"dist 目录不存在：{dist}", file=sys.stderr)
+                return 2
+            mf = rd.manifest(dist)
+            st = rd.statement(mf)
+            if args.json:
+                import json as _json
+                print(_json.dumps(st, ensure_ascii=False, indent=2))
+            else:
+                print(f"[release] {dist}: {len(mf['artifacts'])} 个制品；METADATA "
+                      f"{mf['metadata'].get('name', '?')} {mf['metadata'].get('version', '?')}")
+                for a in mf["artifacts"]:
+                    print(f"  {a['kind']:<6} {a['file']:<40} {a['bytes']:>9} B  {a['sha256'][:16]}…")
+            if args.check:
+                root = Path(args.root) if getattr(args, "root", None) else Path(".")
+                findings = rd.checks(dist, root / "pyproject.toml", root / "govrule" / "_version.py")
+                for fd in findings:
+                    print(f"  - {fd['code']}: {fd['detail']}")
+                print("[release] checks:", "PASS" if not findings else "FAIL")
+                return 1 if findings else 0
+            return 0
         if args.cmd == "release":
             from . import release_health as _release
             argv = [args.action, "--package", args.package]
