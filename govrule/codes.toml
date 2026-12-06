@@ -344,6 +344,10 @@ kind = "finding"
 severity = "error"
 since = "0.96.0"
 
+[codes.F-PKM-REF-DEAD]
+title = "PKM 知识引用不可解析（knowledge.refs 指向的兄弟仓路径不存在）"
+kind = "finding"
+
 [codes.F-PKM-ENTRY]
 title = "PKM 知识资产声明违规（schema 漂移 / 缺字段 / 资产不存在 / freshness·expires 口径非法）"
 kind = "finding"

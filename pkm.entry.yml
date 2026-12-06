@@ -18,4 +18,8 @@ assets:
     freshness: 90d
     expires: never
 knowledge:
+  refs:
+    - repo: agent
+      path: capabilities.yml
+      why: 接口契约（判据被谁调用）
   toolkit: none

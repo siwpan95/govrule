@@ -134,6 +134,29 @@ def check(rule: Rule, repo, scope_files: list[str]) -> RuleResult:
                 "F-PKM-ENTRY", f, 1, 1,
                 f"knowledge.toolkit 口径非法或缺失：{toolkit!r}",
                 expected="none / self / external:<path>", found=toolkit or "缺字段"))
+        # P1-3：knowledge.refs —— 跨仓知识引用（2026-12-06）。
+        # 引用 = 声明「本仓依赖兄弟仓的哪个文件」，联邦视图据此聚合；
+        # 校验：repo/path 必填，且 <仓群根>/<repo>/<path> 必须可解析（fail closed）。
+        refs = knowledge.get("refs") if isinstance(knowledge, dict) else None
+        if refs is not None:
+            if not isinstance(refs, list):
+                findings.append(Diagnostic(
+                    "F-PKM-ENTRY", f, 1, 1, "knowledge.refs 不是列表",
+                    expected="[{repo, path, why?}]", found=type(refs).__name__))
+            else:
+                repos_root = repo.root.resolve().parent
+                for i, r in enumerate(refs):
+                    if not isinstance(r, dict) or not r.get("repo") or not r.get("path"):
+                        findings.append(Diagnostic(
+                            "F-PKM-ENTRY", f, 1, 1, f"knowledge.refs[{i}] 缺 repo/path",
+                            expected="{repo, path, why?}", found=str(r)))
+                        continue
+                    target = repos_root / str(r["repo"]) / str(r["path"])
+                    if not target.exists():
+                        findings.append(Diagnostic(
+                            "F-PKM-REF-DEAD", f, 1, 1,
+                            f"知识引用不可解析：{r['repo']}:{r['path']}",
+                            expected="<仓群根>/<repo>/<path> 存在", found=str(target)))
 
     return RuleResult(rule.rule_id, Verdict.FAIL if findings else Verdict.PASS,
                       scanned=len(scope_files), findings=findings,
